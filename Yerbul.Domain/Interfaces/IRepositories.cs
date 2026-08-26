@@ -1,0 +1,66 @@
+namespace Yerbul.Domain.Interfaces;
+using Yerbul.Domain.Entities;
+
+public interface IUserRepository {
+    Task<User?> GetByIdAsync(int id);
+    Task<User?> GetByEmailAsync(string email);
+    Task<int> AddAsync(User user);
+    Task UpdateAsync(User user);
+}
+
+public interface IProfileRepository {
+    Task<Profile?> GetByUserIdAsync(int userId);
+    Task<int> AddAsync(Profile profile);
+    Task UpdateAsync(Profile profile);
+}
+
+public interface IBusinessRepository {
+    Task<Business?> GetByIdAsync(int id);
+    Task<IEnumerable<Business>> GetAllActiveAsync(int? cityId, int? districtId, int? categoryId = null, string? search = null);
+    Task<int> AddAsync(Business business);
+    Task UpdateAsync(Business business);
+    Task DeleteAsync(int id);
+}
+
+public interface ICampaignRepository {
+    Task<Campaign?> GetByIdAsync(int id);
+    Task<IEnumerable<Campaign>> GetByBusinessIdAsync(int businessId);
+    Task<IEnumerable<Campaign>> GetActiveCampaignsAsync();
+    Task<int> AddAsync(Campaign campaign);
+    Task UpdateAsync(Campaign campaign);
+}
+
+public interface ICategoryRepository {
+    Task<IEnumerable<Category>> GetAllAsync();
+    Task<Category?> GetBySlugAsync(string slug);
+}
+
+public interface ILocationRepository {
+    Task<IEnumerable<City>> GetCitiesAsync();
+    Task<IEnumerable<District>> GetDistrictsByCityAsync(int cityId);
+    Task<IEnumerable<Neighborhood>> GetNeighborhoodsByDistrictAsync(int districtId);
+}
+
+public interface IReviewRepository {
+    Task<IEnumerable<Review>> GetByBusinessIdAsync(int businessId);
+    Task<int> AddAsync(Review review);
+    Task UpdateStatusAsync(int id, bool isApproved);
+}
+
+public interface ITranslationQueueRepository {
+    Task<IEnumerable<TranslationQueue>> GetPendingAsync(int limit);
+    Task AddAsync(TranslationQueue queue);
+    Task UpdateStatusAsync(int id, string status, string? errorMessage = null);
+}
+
+public interface IContentTranslationRepository {
+    Task<ContentTranslation?> GetTranslationAsync(string entityType, int entityId, string fieldName, string langCode);
+    Task UpsertAsync(ContentTranslation translation);
+}
+
+public interface IAIScoreRepository {
+    Task<BusinessAIScore?> GetByBusinessIdAsync(int businessId);
+    Task UpsertAsync(BusinessAIScore score);
+}
+
+// Daha fazla repository ihtiyaca göre eklenecektir.

@@ -1,0 +1,1 @@
+UPDATE Businesses SET Name = REPLACE(Name, N'Åž', N'Ş'); UPDATE Businesses SET Name = REPLACE(Name, N'ÅŸ', N'ş'); UPDATE Businesses SET Name = REPLACE(Name, N'Ä±', N'ı'); UPDATE Businesses SET Name = REPLACE(Name, N'ÄŸ', N'ğ');

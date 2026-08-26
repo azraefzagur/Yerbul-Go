@@ -1,0 +1,63 @@
+# Build outputs
+**/[Bb]in/
+**/[Oo]bj/
+artifacts/
+TestResults/
+coverage/
+coverage.*
+
+# Visual Studio and user-specific files
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.rsuser
+
+# Visual Studio Code local workspace settings
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.example.json
+
+# JetBrains IDEs
+.idea/
+*.sln.iml
+
+# Logs, runtime output, and temporary files
+*.log
+*.log.*
+*.tmp
+*.temp
+*.bak
+*.swp
+*.pid
+*.cache
+run-error.txt
+/test*.json
+
+# ASP.NET Core Data Protection keys
+**/App_Data/Keys/
+
+# Local configuration and secrets
+**/appsettings*.json
+!**/appsettings.example.json
+**/secrets.json
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.snk
+*.pem
+*.key
+
+# NuGet and package outputs
+packages/
+*.nupkg
+*.snupkg
+
+# Operating-system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
