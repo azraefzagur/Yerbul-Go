@@ -25,6 +25,12 @@ public class LocationsController : ControllerBase {
         return Ok(districts);
     }
 
+    [HttpGet("cities/{cityId}/tax-offices")]
+    public async Task<IActionResult> GetTaxOffices(int cityId) {
+        var offices = await _locationRepository.GetTaxOfficesByCityAsync(cityId);
+        return Ok(offices);
+    }
+
     [HttpGet("districts/{districtId}/neighborhoods")]
     public async Task<IActionResult> GetNeighborhoods(int districtId) {
         var neighborhoods = await _locationRepository.GetNeighborhoodsByDistrictAsync(districtId);

@@ -42,7 +42,7 @@ public class GeminiAIClient : IAIClient
 {
   ""action"": ""search"" | ""plan"" | ""followup"" | ""chat"" | ""decision"" | ""discovery"",
   ""searchParams"": { 
-    ""category"": ""Kafe|Restoran|Market|Eczane|Hastane|ATM|Akaryakıt|Alışveriş|Spor|Eğlence"", 
+    ""category"": ""Kafe|Restoran|Market|Alışveriş|Spor"", 
     ""query"": ""extracted raw query"",
     ""maxDistanceKm"": 1.0, 
     ""preferHighRating"": true,

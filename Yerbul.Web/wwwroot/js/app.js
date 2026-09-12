@@ -1,4 +1,11 @@
 const icons = {
+    coffee: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><line x1="6" y1="2" x2="6" y2="4"/><line x1="10" y1="2" x2="10" y2="4"/><line x1="14" y1="2" x2="14" y2="4"/></svg>',
+    utensils: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>',
+    cart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>',
+    bed: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="M6 8v9"/></svg>',
+    dumbbell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.4 14.4 9.6 9.6M18.5 2.1l3.4 3.4M2.1 18.5l3.4 3.4M21.2 5.5l-2.8-2.8M5.5 21.2l-2.8-2.8M18.4 8.5 15.5 5.6M8.5 18.4l-2.9-2.9"/></svg>',
+    medical: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M2 12h20"/></svg>',
+    home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
     pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12Z"/><circle cx="12" cy="9" r="2.5"/></svg>',
     search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
     spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M13 2 9 10l-7 3 7 3 4 8 4-8 5-3-5-3-4-8Z"/><path d="M19 2v5"/><path d="M21.5 4.5h-5"/></svg>',
@@ -36,65 +43,73 @@ window.yerbulMapState = {
     translateY: 0
 };
 
-window.calculateMapPosition = function(lat, lng) {
-    if (!lat || !lng) return null;
-    // Bounding box for Beşiktaş/Nişantaşı demo data
-    const minLat = 41.0350, maxLat = 41.0600;
-    const minLng = 28.9850, maxLng = 29.0150;
-    
-    // Y maps to Lat (inverted, since Top is 0 at maxLat)
-    const top = ((maxLat - lat) / (maxLat - minLat)) * 100;
-    
-    // X maps to Lng (Left is 0 at minLng)
-    const left = ((lng - minLng) / (maxLng - minLng)) * 100;
-    
-    return { 
-        top: Math.max(2, Math.min(98, top)), 
-        left: Math.max(2, Math.min(98, left)) 
-    };
-};
+window.calculateMapPosition = function(lat, lng) { return null; };
 
 window.renderMapMarkers = function() {
-    const pinsContainer = document.getElementById('dynamic-map-pins');
-    if (!pinsContainer) return;
-    
-    let html = '';
+    if (!window.mapInstance || !window.maplibregl) return;
+
+    // Clear existing markers
+    if (window.yerbulMapState.markers) {
+        window.yerbulMapState.markers.forEach(m => m.remove());
+    }
+    window.yerbulMapState.markers = [];
     
     // Day plan polyline
+    if (window.mapInstance.getSource('plan-route')) {
+        window.mapInstance.removeLayer('plan-route-line');
+        window.mapInstance.removeSource('plan-route');
+    }
+    
     if (window.yerbulMapState.isPlan && window.yerbulMapState.currentBusinesses.length > 1) {
-        const validStops = window.yerbulMapState.currentBusinesses.filter(b => b.latitude && b.longitude);
-        if (validStops.length > 1) {
-            html += `<svg xmlns="http://www.w3.org/2000/svg" class="plan-polyline" style="position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1;">`;
-            for (let i = 0; i < validStops.length - 1; i++) {
-                const pos1 = window.calculateMapPosition(validStops[i].latitude, validStops[i].longitude);
-                const pos2 = window.calculateMapPosition(validStops[i+1].latitude, validStops[i+1].longitude);
-                if (pos1 && pos2) {
-                    html += `<line x1="${pos1.left}%" y1="${pos1.top}%" x2="${pos2.left}%" y2="${pos2.top}%" stroke="var(--primary)" stroke-width="3" stroke-dasharray="6,6" opacity="0.8" />`;
+        const path = window.yerbulMapState.currentBusinesses.filter(b => b.latitude && b.longitude).map(b => [b.longitude, b.latitude]);
+        if (path.length > 1) {
+            window.mapInstance.addSource('plan-route', {
+                'type': 'geojson',
+                'data': {
+                    'type': 'Feature',
+                    'properties': {},
+                    'geometry': { 'type': 'LineString', 'coordinates': path }
                 }
-            }
-            html += `</svg>`;
+            });
+            window.mapInstance.addLayer({
+                'id': 'plan-route-line',
+                'type': 'line',
+                'source': 'plan-route',
+                'layout': { 'line-join': 'round', 'line-cap': 'round' },
+                'paint': { 'line-color': '#3b82f6', 'line-width': 4, 'line-dasharray': [2, 2] }
+            });
         }
     }
 
-    // Render pins
+    const bounds = new maplibregl.LngLatBounds();
+    let hasBounds = false;
+
+    // Render new markers
     window.yerbulMapState.currentBusinesses.forEach((b, idx) => {
         if (!b.latitude || !b.longitude) {
             console.warn(`[YerbulMap] Business ${b.name} (${b.id}) has no coordinates, omitting from map.`);
             return;
         }
-        const pos = window.calculateMapPosition(b.latitude, b.longitude);
-        if (!pos) return;
+        
+        bounds.extend([b.longitude, b.latitude]);
+        hasBounds = true;
         
         let pinClass = "pin";
-        let icon = icons.mapPin || "📍";
-        const cat = (b.category || '').toLowerCase();
+        let icon = icons.pin;
         
-        if (cat.includes("market")) { pinClass += " market"; icon = "🛒"; }
-        else if (cat.includes("restoran")) { pinClass += " restaurant"; icon = "🍽️"; }
-        else if (cat.includes("kafe") || cat.includes("cafe")) { pinClass += " cafe"; icon = "☕"; }
-        else if (cat.includes("eczane") || cat.includes("sağlık") || cat.includes("hastane")) { pinClass += " health"; icon = "🏥"; }
+        let catObj = window.yerbulMapState.categories ? window.yerbulMapState.categories.find(c => c.id === b.categoryId) : null;
+        let cat = (catObj ? catObj.name : '').toLowerCase();
+        let mapIconId = catObj ? catObj.mapIcon : '';
+
+        if (mapIconId === "cart" || cat.includes("market")) { pinClass += " market"; icon = icons.cart; }
+        else if (mapIconId === "restaurant" || cat.includes("restoran")) { pinClass += " restaurant"; icon = icons.utensils; }
+        else if (mapIconId === "coffee" || cat.includes("kafe") || cat.includes("cafe")) { pinClass += " cafe"; icon = icons.coffee; }
+        else if (mapIconId === "medical" || cat.includes("eczane") || cat.includes("sağlık") || cat.includes("hastane")) { pinClass += " health"; icon = icons.medical; }
+        else if (mapIconId === "gym" || cat.includes("spor")) { pinClass += " gym"; icon = icons.dumbbell; }
+        else if (mapIconId === "hotel" || cat.includes("otel") || cat.includes("konaklama")) { pinClass += " hotel"; icon = icons.home; }
+        else { pinClass += " default"; icon = icons.pin; }
         
-        let label = window.yerbulMapState.isPlan ? (idx + 1) : icon;
+        let label = window.yerbulMapState.isPlan ? (idx + 1) : `<div class="icon-inner">${icon}</div>`;
         let badge = b.hasCampaign ? `<div class="campaign-badge" style="position:absolute; top:-4px; right:-4px; background:var(--primary); width:12px; height:12px; border-radius:50%; border:2px solid #fff;"></div>` : '';
         
         let markerStyle = window.yerbulMapState.isPlan 
@@ -107,66 +122,53 @@ window.renderMapMarkers = function() {
         let distanceStr = b.distance ? `<span>${b.distance} km</span>` : '';
         let ratingStr = b.rating ? `<span>⭐ ${b.rating}</span>` : '';
 
-        html += `
-            <div class="${pinClass}" data-business-id="${b.id}" style="top: ${pos.top}%; left: ${pos.left}%; position: absolute; cursor: pointer; z-index: ${isSelected ? 100 : 10};" onclick="handleMarkerClick(${b.id})">
-                <div class="aura"></div>
-                ${badge}
-                <div class="pin-marker" style="${markerStyle}">${label}</div>
-                <div class="pin-card" id="popup-${b.id}">
-                    <strong>${b.name}</strong>
-                    <div style="font-size:12px; color:var(--muted); display:flex; gap:6px; flex-wrap: wrap;">
-                        <span>${b.category || ''}</span>
-                        ${distanceStr}
-                        ${ratingStr}
-                    </div>
-                    <div style="display:flex; gap:6px; margin-top:8px;">
-                        <button class="outline-button" onclick="event.stopPropagation(); gotoBusinessDetail(${b.id})" style="flex:1; height:32px; font-size:12px; padding:6px 10px;">Detay</button>
-                        <button class="outline-button" onclick="event.stopPropagation(); window.toggleFavoriteAction(this, ${b.id}, '${(b.name||'').replace(/'/g,"\\'")}', ${b.categoryId||null}, ${b.rating||0}, '${b.coverImagePath||''}', null, null)" style="flex:1; height:32px; font-size:12px; padding:6px 10px;">Kaydet</button>
-                    </div>
+        // Create DOM element for MapLibre Marker
+        const div = document.createElement('div');
+        div.className = pinClass;
+        div.dataset.businessId = String(b.id);
+        div.style.zIndex = isSelected ? "100" : "10";
+        // MapLibre uses DOM markers directly
+        div.onclick = (e) => { e.stopPropagation(); window.handleMarkerClick(b.id); };
+        
+        div.innerHTML = `
+            <div class="aura"></div>
+            ${badge}
+            <div class="pin-marker" style="${markerStyle}">${label}</div>
+            <div class="pin-card" id="popup-${b.id}">
+                <strong>${b.name}</strong>
+                <div style="font-size:12px; color:var(--muted); display:flex; gap:6px; flex-wrap: wrap;">
+                    <span>${b.categoryName || b.category || ''}</span>
+                    ${distanceStr}
+                    ${ratingStr}
+                </div>
+                <div style="display:flex; gap:6px; margin-top:8px;">
+                    <button class="outline-button" onclick="event.stopPropagation(); window.history.pushState({}, '', '/business-detail?id=${b.id}'); route();" style="flex:1; height:32px; font-size:12px; padding:6px 10px;">Detay</button>
+                    <button class="outline-button" onclick="event.stopPropagation(); window.toggleFavoriteAction(this, ${b.id}, '${(b.name||'').replace(/'/g,"\'").replace(/"/g,"&quot;")}', ${b.categoryId||null}, ${b.rating||0}, '${b.coverImagePath||''}', null, null)" style="flex:1; height:32px; font-size:12px; padding:6px 10px;">Kaydet</button>
                 </div>
             </div>
         `;
+        
+        const marker = new maplibregl.Marker({ element: div, anchor: 'bottom' })
+            .setLngLat([b.longitude, b.latitude])
+            .addTo(window.mapInstance);
+        
+        window.yerbulMapState.markers.push(marker);
     });
     
-    pinsContainer.innerHTML = html;
-    
-    // Fit Bounds CSS Transform
-    const validCount = window.yerbulMapState.currentBusinesses.filter(b => b.latitude && b.longitude).length;
-    if (validCount >= 2 && validCount <= 10) {
-        // Find bounding box of points in percentage space
-        let minT = 100, maxT = 0, minL = 100, maxL = 0;
-        window.yerbulMapState.currentBusinesses.forEach(b => {
-            if (b.latitude && b.longitude) {
-                const p = window.calculateMapPosition(b.latitude, b.longitude);
-                if (p) {
-                    if (p.top < minT) minT = p.top;
-                    if (p.top > maxT) maxT = p.top;
-                    if (p.left < minL) minL = p.left;
-                    if (p.left > maxL) maxL = p.left;
-                }
-            }
-        });
-        
-        const centerTop = (minT + maxT) / 2;
-        const centerLeft = (minL + maxL) / 2;
-        
-        const heightPct = maxT - minT;
-        const widthPct = maxL - minL;
-        const maxSpread = Math.max(heightPct, widthPct, 10);
-        
-        // Target scale (we want the spread to fill ~60% of the view, clamped)
-        let targetScale = 60 / maxSpread;
-        targetScale = Math.max(1, Math.min(3, targetScale));
-        
-        window.yerbulMapState.zoomScale = targetScale;
-        // Move transform origin to the center of the bounds
-        pinsContainer.style.transformOrigin = `${centerLeft}% ${centerTop}%`;
-        pinsContainer.style.transform = `scale(${targetScale})`;
-        pinsContainer.style.transition = 'transform 0.5s ease-out';
-    } else {
-        window.yerbulMapState.zoomScale = 1;
-        pinsContainer.style.transform = `scale(1) translate(0, 0)`;
-        pinsContainer.style.transformOrigin = `center center`;
+    // Fit Bounds if not explicitly zoomed by user
+    if (hasBounds && !window.yerbulMapState.selectedBusinessId) {
+        if (window.yerbulMapState.currentBusinesses.length === 1) {
+            window.mapInstance.setCenter(bounds.getCenter());
+            window.mapInstance.setZoom(15);
+        } else {
+            window.mapInstance.fitBounds(bounds, { padding: 50, maxZoom: 16 });
+        }
+    } else if (window.yerbulMapState.selectedBusinessId) {
+        // Just center on selected
+        const sel = window.yerbulMapState.currentBusinesses.find(b => String(b.id) === window.yerbulMapState.selectedBusinessId);
+        if (sel && sel.latitude && sel.longitude) {
+            window.mapInstance.flyTo({ center: [sel.longitude, sel.latitude], zoom: 16 });
+        }
     }
     
     bindHoverEffects();
@@ -228,7 +230,15 @@ function topbar() {
     </header>`;
 }
 
-function bottomNav(active = "home") {
+function bottomNav(active = "home", accountType = "individual") {
+    if (accountType === "business") {
+        return `<nav class="bottom-nav floating">
+            <a class="nav-item ${active === "home" ? "active home" : ""}" href="/"><span class="nav-icon">${icons.grid}</span><span>Panel</span></a>
+            <a class="nav-item ${active === "campaigns" ? "active campaigns" : ""}" href="#" onclick="alert('Yakında!'); return false;"><span class="nav-icon">${icons.ticket}</span><span>Kampanyalarım</span></a>
+            <a class="nav-item ${active === "menu" ? "active" : ""}" href="#" onclick="alert('Yakında!'); return false;"><span class="nav-icon">${icons.grid}</span><span>Menüm</span></a>
+            <a class="nav-item ${active === "business-profile" ? "active" : ""}" href="#" onclick="window.history.pushState({}, '', '/business-profile'); route(); return false;"><span class="nav-icon">${icons.building}</span><span>İşletmem</span></a>
+        </nav>`;
+    }
     return `<nav class="bottom-nav floating">
         <a class="nav-item ${active === "home" ? "active home" : ""}" href="/"><span class="nav-icon">${icons.home}</span><span>Anasayfa</span></a>
         <a class="nav-item ${active === "campaigns" ? "active campaigns" : ""}" href="/campaigns"><span class="nav-icon">${icons.ticket}</span><span>Kampanyalar</span></a>
@@ -237,7 +247,268 @@ function bottomNav(active = "home") {
     </nav>`;
 }
 
-function renderHome(active = "home") {
+
+window.loadMapCategory = async function(categoryId) {
+    try {
+        const url = categoryId === 'all' ? '/api/businesses' : `/api/businesses?categoryId=${categoryId}`;
+        const res = await fetch(url);
+        if (res.ok) {
+            window.yerbulMapState.currentBusinesses = await res.json();
+            window.yerbulMapState.isPlan = false;
+            window.renderMapMarkers();
+        }
+    } catch(e) {
+        console.error("Map data fetch failed:", e);
+    }
+};
+
+window.handleMapFilterClick = function(btn, categoryId) {
+    // UI Update
+    document.querySelectorAll('.map-filter-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    
+    // Fetch and render markers
+    window.loadMapCategory(categoryId);
+};
+
+async function renderHome(active = "home") {
+    let prefCats = [];
+    let allCats = [];
+    let profileData = null;
+    let businessData = null;
+
+    // Temporary loading shell
+    app.innerHTML = `<div class="app-shell">${topbar()}<main class="home-layout" style="display:flex; justify-content:center; align-items:center;"><div class="spinner"></div></main>${bottomNav("home")}</div>`;
+
+    try {
+        const catRes = await fetch('/api/categories');
+        if (catRes.ok) { allCats = await catRes.json(); window.yerbulMapState.categories = allCats; }
+        
+        if (isAuthenticated()) {
+            const meRes = await fetch('/api/auth/me', { cache: 'no-store' });
+            if (meRes.ok) {
+                profileData = await meRes.json();
+                if (profileData.preferences) {
+                    try {
+                        const prefs = typeof profileData.preferences === 'string' ? JSON.parse(profileData.preferences) : profileData.preferences;
+                        prefCats = prefs.preferredCategories || [];
+                    } catch(e) {}
+                }
+                if (profileData.accountType === "business") {
+                    try {
+                        const bRes = await fetch('/api/businesses/me', { cache: 'no-store' });
+                        if (bRes.ok) {
+                            businessData = await bRes.json();
+                        }
+                    } catch (e) {}
+                }
+            }
+        }
+    } catch(e) {}
+
+    // Safe fallback if empty preferredCategories or not logged in
+    if (prefCats.length === 0) {
+        prefCats = allCats.slice(0, 3).map(c => ({ id: c.id, name: c.name }));
+    }
+
+    const preferredCatIds = prefCats.map(c => c.id);
+    const otherCats = allCats.filter(c => !preferredCatIds.includes(c.id));
+
+    let filterHtml = `<button class="map-filter-btn active" onclick="window.handleMapFilterClick(this, 'all')"><span class="filter-icon">${icons.target}</span> Tümü</button>`;
+    
+    prefCats.forEach(c => {
+        filterHtml += `<button class="map-filter-btn" onclick="window.handleMapFilterClick(this, ${c.id})">${getCategoryIcon(c.name)} ${c.name}</button>`;
+    });
+
+    if (otherCats.length > 0) {
+        filterHtml += `
+            <div style="position:relative;" class="more-dropdown-container">
+                <button class="more" onclick="this.nextElementSibling.classList.toggle('show'); event.stopPropagation();">${icons.link} Daha Fazlası ${icons.chevron}</button>
+                <div class="more-dropdown" style="display:none; position:absolute; top:100%; right:0; background:#fff; box-shadow:0 4px 12px rgba(0,0,0,0.1); border-radius:8px; padding:8px; z-index:100; min-width:150px; flex-direction:column; gap:4px;">
+                    ${otherCats.map(c => `<button class="map-filter-btn outline-button" onclick="window.handleMapFilterClick(this, ${c.id}); this.parentElement.classList.remove('show');" style="border:none; justify-content:flex-start; text-align:left; width:100%; font-size: 13px;">${getCategoryIcon(c.name)} ${c.name}</button>`).join('')}
+                </div>
+            </div>
+            <style>
+                .more-dropdown.show { display: flex !important; }
+            </style>
+        `;
+    }
+
+    // Close dropdown when clicking outside
+    document.addEventListener('click', (e) => {
+        if (!e.target.closest('.more-dropdown-container')) {
+            document.querySelectorAll('.more-dropdown').forEach(d => d.classList.remove('show'));
+        }
+    }, {once: true}); // attach loosely or handled dynamically
+
+
+    const isBusiness = profileData?.accountType === "business";
+    const accountType = profileData?.accountType || "individual";
+
+    if (isBusiness) {
+        // Business Dashboard Logic
+        let businessName = "Bilgi Bulunamadı";
+        let businessCategory = "Kategori Belirtilmedi";
+        let isApprovedText = "Onay Bekliyor";
+        
+        if (businessData) {
+            businessName = businessData.name || businessName;
+            const bCat = allCats.find(c => c.id === businessData.categoryId);
+            businessCategory = bCat ? bCat.name : businessCategory;
+            isApprovedText = businessData.isApproved ? "Onaylı İşletme" : "Onay Bekliyor";
+        } else if (profileData) {
+            businessName = profileData.fullName ? profileData.fullName + " İşletmesi" : businessName;
+            const pCat = allCats.find(c => c.id === parseInt(profileData.businessType));
+            businessCategory = pCat ? pCat.name : businessCategory;
+        }
+
+        let completedFields = 0;
+        let totalFields = 5;
+        const missingFields = [];
+        
+        if (businessData && businessData.address && businessData.address.trim().length > 0) completedFields++; else missingFields.push("Açık adres eksik");
+        if (profileData && profileData.phone) completedFields++; else missingFields.push("Telefon");
+        if (businessData && businessData.latitude && businessData.longitude) completedFields++; else missingFields.push("Harita konumu doğrulanmadı");
+        if (businessData && (businessData.logoPath || businessData.coverImagePath)) completedFields++; else missingFields.push("İşletme Görseli / Logo");
+        if (businessData && businessData.openTime && businessData.closeTime) completedFields++; else missingFields.push("Çalışma Saatleri");
+        
+        const completionPercentage = Math.round((completedFields / totalFields) * 100);
+
+        const alerts = [];
+        if (completionPercentage < 100) alerts.push("İşletme profiliniz eksik, lütfen tamamlayın.");
+
+        app.innerHTML = `<div class="app-shell">
+            ${topbar()}
+            <main class="home-layout">
+                <section class="left-panel" style="position: relative;">
+                    <div class="chat-header">
+                        <div class="mascot-small">
+                            <model-viewer src="/yeri.glb" autoplay style="width: 100%; height: 100%; background-color: transparent;"></model-viewer>
+                        </div>
+                        <div class="header-text">
+                            <h1>Yeri ile Keşfet</h1>
+                            <p>İşletmene özel asistanın</p>
+                        </div>
+                    </div>
+                    <div class="chat-scroll" data-chat-scroll style="padding-bottom: 120px;">
+                        <div class="message ai">
+                            <div class="msg-content">Merhaba! İşletmenle ilgili bana danışmak istediğin bir şey var mı?<span class="msg-time">${new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</span></div>
+                        </div>
+                    </div>
+                    
+                    <div class="chat-input-area" style="position: absolute; bottom: 0; left: 0; right: 0; background: #f8fafc; padding: 12px; border-top: 1px solid var(--line);">
+                        <form class="chat-form" data-yeri-search>
+                            <input type="text" placeholder="Yeri'ye işletmeni sor..." style="width: 100%; border: none; background: #fff; padding: 12px 48px 12px 16px; border-radius: 24px; box-shadow: 0 2px 8px rgba(0,0,0,0.05);">
+                            <button type="submit" class="send-btn" aria-label="Gönder" style="position: absolute; right: 16px; bottom: 16px; width: 36px; height: 36px; border-radius: 50%; background: var(--primary); color: #fff; border: none; display: flex; align-items: center; justify-content: center; cursor: pointer;">${icons.send}</button>
+                        </form>
+                    </div>
+                </section>
+                <section class="dashboard-wrapper" style="flex: 1; position: relative; display: flex; flex-direction: column; overflow: hidden; background: #E8EDF3;">
+                    <div class="dashboard-section" style="padding: 24px; overflow-y: auto; width: 100%; flex: 1;">
+                    
+                    <div class="dashboard-header" style="background: #fff; padding: 24px; border-radius: 16px; margin-bottom: 24px; border: 1px solid #DCE3EA; box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06); display: flex; align-items: center; gap: 16px;">
+                        <div style="width: 64px; height: 64px; border-radius: 50%; background: var(--primary-light); display: flex; align-items: center; justify-content: center; color: var(--primary); overflow: hidden;">
+                            ${businessData && businessData.logoPath ? `<img src="${businessData.logoPath}?t=${Date.now()}" style="width: 100%; height: 100%; object-fit: contain;" onerror="this.style.display='none'; this.parentElement.innerHTML='${icons.building.replace(/'/g, "\\'")}';" />` : icons.building}
+                        </div>
+                        <div>
+                            <h2 style="margin: 0; font-size: 24px; color: var(--text);">${businessName}</h2>
+                            <div style="display: flex; gap: 12px; margin-top: 8px; font-size: 14px; color: var(--subtext);">
+                                <span style="display: flex; align-items: center; gap: 4px;">${icons.grid} ${businessCategory}</span>
+                                <span style="display: flex; align-items: center; gap: 4px; color: var(--success);">${icons.check} ${isApprovedText}</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+                        <div class="dashboard-card" style="background: #fff; padding: 20px; border-radius: 16px; border: 1px solid #DCE3EA; box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06); display: flex; flex-direction: column; height: 100%;">
+                            <h3 style="margin: 0 0 12px 0; font-size: 16px;">İşletme Profilini Tamamla</h3>
+                            <div style="margin-bottom: 12px;">
+                                <div style="display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 13px; font-weight: 500;">
+                                    <span>Tamamlanma Oranı</span>
+                                    <span>%${completionPercentage}</span>
+                                </div>
+                                <div style="height: 6px; background: #EEF2F6; border-radius: 999px; overflow: hidden; border: 1px solid #D5DEE8;">
+                                    <div style="height: 100%; width: ${completionPercentage}%; background: var(--primary); border-radius: 999px;"></div>
+                                </div>
+                            </div>
+                            ${missingFields.length > 0 ? `
+                            <ul style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px;">
+                                ${missingFields.map(field => `
+                                    <li style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--subtext);">
+                                        <span style="color: #ef4444; width: 14px; height: 14px;">${icons.target || ''}</span> Eksik: ${field}
+                                    </li>
+                                `).join('')}
+                            </ul>
+                            <button class="primary-button" onclick="window.history.pushState({}, '', '/business-profile'); route(); return false;" style="margin-top: auto; margin-left: auto; width: auto; padding: 6px 16px; font-size: 13px;">Profili Düzenle</button>
+                            ` : `<p style="color: var(--success); font-size: 13px; margin: 0; padding: 8px; background: #f0fdf4; border-radius: 8px;">Tebrikler! Profiliniz tamamen dolu.</p>`}
+                        </div>
+
+                        <div class="dashboard-card" style="background: #fff; padding: 20px; border-radius: 16px; border: 1px solid #DCE3EA; box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06); display: flex; flex-direction: column; height: 100%;">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+                                <h3 style="margin: 0; font-size: 16px;">İstatistikler</h3>
+                                <select style="border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font-size: 12px; color: var(--subtext); background: #f8fafc; cursor: pointer; height: fit-content;">
+                                    <option>Son 7 Gün</option>
+                                    <option>Son 30 Gün</option>
+                                    <option>Tüm Zamanlar</option>
+                                </select>
+                            </div>
+
+                            <!-- Toplam Görüntülenme (Donut / Metric) -->
+                            <div style="display: flex; align-items: center; gap: 16px; padding: 16px; background: #f0fdfa; border-radius: 12px; margin-bottom: 12px; border: 1px solid #ccfbf1;">
+                                <div style="position: relative; width: 56px; height: 56px; border-radius: 50%; background: conic-gradient(#e2e8f0 100%, transparent 0); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                                    <div style="width: 44px; height: 44px; background: #f0fdfa; border-radius: 50%;"></div>
+                                </div>
+                                <div>
+                                    <div style="font-size: 13px; color: #0f766e; font-weight: 500; margin-bottom: 2px;">Toplam Görüntülenme</div>
+                                    <div style="font-size: 24px; font-weight: 700; color: var(--text); line-height: 1;">—</div>
+                                    <div style="font-size: 12px; color: #0f766e; opacity: 0.8; margin-top: 2px;">Henüz veri yok</div>
+                                </div>
+                            </div>
+
+                            <!-- Günlük Görüntülenme (Bar chart placeholder) -->
+                            <div style="padding: 12px; background: #f8fafc; border-radius: 12px; margin-bottom: 12px; border: 1px solid var(--line);">
+                                <div style="font-size: 12px; color: var(--subtext); margin-bottom: 12px; font-weight: 500;">Günlük Görüntülenme</div>
+                                <div style="display: flex; align-items: flex-end; justify-content: space-between; height: 40px; padding: 0 6px;">
+                                    <div style="width: 10%; height: 100%; background: #e2e8f0; border-radius: 3px 3px 0 0; opacity: 0.4;"></div>
+                                    <div style="width: 10%; height: 100%; background: #e2e8f0; border-radius: 3px 3px 0 0; opacity: 0.4;"></div>
+                                    <div style="width: 10%; height: 100%; background: #e2e8f0; border-radius: 3px 3px 0 0; opacity: 0.4;"></div>
+                                    <div style="width: 10%; height: 100%; background: #e2e8f0; border-radius: 3px 3px 0 0; opacity: 0.4;"></div>
+                                    <div style="width: 10%; height: 100%; background: #e2e8f0; border-radius: 3px 3px 0 0; opacity: 0.4;"></div>
+                                    <div style="width: 10%; height: 100%; background: #e2e8f0; border-radius: 3px 3px 0 0; opacity: 0.4;"></div>
+                                    <div style="width: 10%; height: 100%; background: #e2e8f0; border-radius: 3px 3px 0 0; opacity: 0.4;"></div>
+                                </div>
+                                <div style="display: flex; justify-content: space-between; margin-top: 6px; font-size: 10px; color: #94a3b8; padding: 0 6px;">
+                                    <span>Pzt</span><span>Sal</span><span>Çar</span><span>Per</span><span>Cum</span><span>Cmt</span><span>Paz</span>
+                                </div>
+                            </div>
+
+                            <!-- Two small metric cards -->
+                            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: auto;">
+                                <div style="padding: 12px; background: #eff6ff; border-radius: 12px; border: 1px solid #dbeafe;">
+                                    <div style="display: flex; align-items: center; gap: 6px; color: #1d4ed8; margin-bottom: 6px;">
+                                        <div style="width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; background: #dbeafe; border-radius: 4px;">${icons.heart || icons.star || ''}</div> 
+                                        <span style="font-size: 12px; font-weight: 500;">Kaydedilme</span>
+                                    </div>
+                                    <div style="font-size: 20px; font-weight: 700; color: var(--text);">—</div>
+                                </div>
+                                <div style="padding: 12px; background: #fff1f2; border-radius: 12px; border: 1px solid #ffe4e6;">
+                                    <div style="display: flex; align-items: center; gap: 6px; color: #be123c; margin-bottom: 6px;">
+                                        <div style="width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; background: #ffe4e6; border-radius: 4px;">${icons.ticket || ''}</div>
+                                        <span style="font-size: 12px; font-weight: 500;">Kampanya Gös.</span>
+                                    </div>
+                                    <div style="font-size: 20px; font-weight: 700; color: var(--text);">—</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    </div>
+                    <div style="position: absolute; bottom: 0; left: 0; right: 0; display: flex; justify-content: center; pointer-events: none; z-index: 100;">
+                        ${bottomNav(active, accountType).replace('class="bottom-nav floating"', 'class="bottom-nav floating" style="position: relative; left: auto; transform: none; bottom: 24px; pointer-events: auto;"')}
+                    </div>
+                </section>
+            </main>
+        </div>`;
+    } else {
     app.innerHTML = `<div class="app-shell">
         ${topbar()}
         <main class="home-layout">
@@ -272,22 +543,16 @@ function renderHome(active = "home") {
             </section>
             <section class="map-section">
                 <div class="map-filters">
-                    <button class="active"><span class="filter-icon">${icons.target}</span> Tümü</button>
-                    <button>${icons.ticket} Market</button>
-                    <button>${icons.pin} Restoran</button>
-                    <button>${icons.grid} Kafe</button>
-                    <button>${icons.building} Eczane</button>
-                    <button class="more">${icons.link} Daha Fazlası ${icons.chevron}</button>
+                    ${filterHtml}
                 </div>
-                <div class="map-frame">
-                    <iframe src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d12041.5!2d28.97!3d41.01!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x0%3A0x0!2zNDHCsDAwJzM2LjAiTiAyOMKwNTgnMTIuMCJF!5e0!3m2!1str!2str!4v1700000000000!5m2!1str!2str" width="100%" height="100%" style="border:0; position:absolute; inset:0; pointer-events:none;" allowfullscreen="" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
-                    <div class="map-pins" id="dynamic-map-pins">
-                        <!-- Dynamic map pins will be injected here -->
+                <div class="map-frame" style="position:relative;">
+                    <div id="yerbul-map" style="width: 100%; height: 100%; position: absolute; inset: 0;"></div>
+                    <div class="map-pins" id="dynamic-map-pins" style="display:none; pointer-events:none;">
+                        <!-- Hidden container for fallback or temporary elements -->
                     </div>
                 </div>
                 <div class="map-controls-right">
                     <button class="map-control" aria-label="Genişlet">${icons.expand}</button>
-                    <button class="map-control" aria-label="Konum">${icons.target}</button>
                     <div class="zoom-controls">
                         <button class="map-control">${icons.plus}</button>
                         <button class="map-control">${icons.minus}</button>
@@ -297,9 +562,11 @@ function renderHome(active = "home") {
                 <div class="map-mascot">
                     <model-viewer src="/yeri.glb" style="width: 100%; height: 100%; background-color: transparent;"></model-viewer>
                 </div>
+                <div style="position: absolute; bottom: 0; left: 0; right: 0; display: flex; justify-content: center; pointer-events: none; z-index: 100;">
+                    ${bottomNav(active, accountType).replace('class="bottom-nav floating"', 'class="bottom-nav floating" style="position: relative; left: auto; transform: none; bottom: 24px; pointer-events: auto;"')}
+                </div>
             </section>
         </main>
-        ${bottomNav(active)}
     </div>`;
     
     // Quick Prompt listeners
@@ -318,6 +585,33 @@ function renderHome(active = "home") {
 
     bindGlobalActions();
 
+    // Properly initialize MapLibre on every home render
+    const mapEl = document.getElementById("yerbul-map");
+    if (mapEl) {
+        // Since SPA routing destroys and recreates the DOM container,
+        // we must destroy the old map instance and create a new one bound to the new DOM node.
+        if (window.mapInstance) {
+            window.mapInstance.remove();
+            window.mapInstance = null;
+        }
+        window.mapInstance = new maplibregl.Map({
+            container: 'yerbul-map',
+            style: 'https://tiles.openfreemap.org/styles/positron', // Clean OpenFreeMap roadmap style
+            center: [29.0010, 41.0450],
+            zoom: 14,
+            attributionControl: true
+        });
+        
+        window.mapInstance.on('load', () => {
+            // Force resize in case container dimensions changed during SPA render
+            window.mapInstance.resize();
+            // Load initial map pins
+            window.loadMapCategory('all');
+        });
+    }
+
+
+    }
     if (active === "home") {
         fetchNearbyInsights();
     }
@@ -423,6 +717,13 @@ function renderAuth(mode = "start") {
                 <button class="primary-button" type="button" data-login-complete>Giriş Yap</button>
             </form>`);
         bindLoginButtons();
+        fetch('/api/categories').then(r => r.json()).then(cats => {
+            const grid = document.getElementById('dynamic-interests');
+            if(grid) {
+                grid.innerHTML = cats.map(c => interest(c.id, c.name, c.image || 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=500&q=80')).join('');
+                bindInterestCards();
+            }
+        });
         return;
     }
 
@@ -441,13 +742,34 @@ function renderAuth(mode = "start") {
     if (mode === "personal" || mode === "business") {
         const businessFields = mode === "business" ? `
             <div class="field"><label>İşletme Türü *</label><div class="radio-row"><label><input type="radio" checked> Şahıs Şirketi</label><label><input type="radio"> Limited veya Anonim Şirketi</label></div></div>
-            <div class="form-row">${selectField("Vergi Dairesi İli *", "İl seçin", "", true)}${field("Vergi Dairesi *", "", "Vergi Dairesi", "text", true)}</div>
-            <div class="form-row">${field("Vergi Kimlik No *", "", "1234567890", "text", true)}${field("TC Kimlik No *", "", "12345678901", "text", true)}</div>` : "";
+            <div class="form-row" style="display:grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+                ${selectField("Vergi Dairesi İli *", "İl seçin", "tax-city", true)}
+                ${selectField("Vergi Dairesi *", "Önce il seçin", "tax-office", true)}
+            </div>
+            <div class="form-row" style="display:grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+                ${field("Vergi Kimlik No *", "", "1234567890", "text", true)}
+                ${field("TC Kimlik No *", "", "12345678901", "text", true)}
+            </div>
+            <div class="field">
+                <label>İşletme Kategorisi *</label>
+                <div class="input-wrap select-wrap">
+                    <select data-category-select required><option value="">Kategori seçin</option></select>
+                    ${icons.chevron}
+                </div>
+            </div>` : "";
         authShell(`${brand("brand-card")}
             <h1 class="auth-title">${mode === "business" ? "Kurumsal Hesap" : "Bireysel Hesap"}</h1>
             <p class="auth-subtitle">${mode === "business" ? "İşletme bilgilerinizi girin" : "Kişisel bilgilerinizi girin"}</p>
             <form class="form-stack">
+                ${mode === "business" ? `
+                <div class="form-row" style="display:grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+                    ${field("Yetkili Kişi Ad Soyad *", icons.user, "Adınız Soyadınız", "text", true)}
+                    ${field("İşletme Adı / Ticari Unvan *", icons.building, "İşletme Adı", "text", true)}
+                </div>
+                ${field("Açık Adres *", icons.mapPin, "Mahalle, cadde, sokak, bina no...", "text", true)}
+                ` : `
                 ${field("İsim Soyisim *", icons.user, "Adınız Soyadınız", "text", true)}
+                `}
                 ${field("E-posta *", icons.mail, "ornek@email.com", "email", true)}
                 ${passwordField("Şifre *", true, true)}
                 ${field(`Telefon ${mode === "business" ? "*" : "(opsiyonel)"}`, icons.phone, "05XX XXX XX XX", "tel", mode === "business")}
@@ -460,6 +782,7 @@ function renderAuth(mode = "start") {
         bindLoginButtons();
         bindLocationSelects();
         bindPasswordRules();
+        if (mode === "business") bindBusinessFormExtra();
         return;
     }
 
@@ -488,18 +811,20 @@ function renderAuth(mode = "start") {
             <div class="step-icon">${icons.spark}</div>
             <h2 class="auth-title">İlgi alanlarını seç</h2>
             <p class="auth-subtitle">Sana en uygun işletme ve kampanyaları önerebilmemiz için ilgilendiğin kategorileri seç. (En az 1)</p>
-            <div class="interest-grid">
-                ${interest("Oto Servis", "https://images.unsplash.com/photo-1487754180451-c456f719a1fc?auto=format&fit=crop&w=500&q=80")}
-                ${interest("Kuaför", "https://images.unsplash.com/photo-1521590832167-7bcbfaa6381f?auto=format&fit=crop&w=500&q=80")}
-                ${interest("Spor Salonu", "https://images.unsplash.com/photo-1534438327276-14e5300c3a48?auto=format&fit=crop&w=500&q=80")}
-                ${interest("Eczane", "https://images.unsplash.com/photo-1587854692152-cbe660dbde88?auto=format&fit=crop&w=500&q=80")}
-                ${interest("Market", "https://images.unsplash.com/photo-1604719312566-8912e9227c6a?auto=format&fit=crop&w=500&q=80")}
-                ${interest("Çiçekçi", "https://images.unsplash.com/photo-1496062031456-07b8f162a322?auto=format&fit=crop&w=500&q=80")}
+            <div class="interest-grid" id="dynamic-interests">
+                <div class="spinner"></div><p>Kategoriler yükleniyor...</p>
             </div>
             <div class="selected-count" data-selected-count>0 kategori seçildi</div>
             <button class="primary-button" type="button" data-login-complete data-validate-step="interests">Hesap Oluştur</button>`, true);
         bindInterestCards();
         bindLoginButtons();
+        fetch('/api/categories').then(r => r.json()).then(cats => {
+            const grid = document.getElementById('dynamic-interests');
+            if(grid) {
+                grid.innerHTML = cats.map(c => interest(c.id, c.name, c.image || 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=500&q=80')).join('');
+                bindInterestCards();
+            }
+        });
         return;
     }
 
@@ -537,13 +862,13 @@ function selectField(label, placeholder, role = "", required = false) {
     return `<div class="field"><label>${label}</label><div class="input-wrap select-wrap"><select${attr}${required ? " required" : ""}><option value="">${placeholder}</option></select>${icons.chevron}</div></div>`;
 }
 
-function pillSet(title, items, extra = "") {
-    return `<div class="field"><label>${title}</label><div class="pill-grid ${extra}" data-pill-group>${items.map((item) => `<button class="pill" type="button">${item}</button>`).join("")}</div></div>`;
+function pillSet(title, items, extra = "", selectedValue = null) {
+    return `<div class="field"><label>${title}</label><div class="pill-grid ${extra}" data-pill-group>${items.map((item) => `<button class="pill ${item === selectedValue ? 'active' : ''}" type="button">${item}</button>`).join("")}</div></div>`;
 }
 
-function interest(name, image) {
+function interest(id, name, image, isSelected = false) {
     const style = image ? ` style="background-image:url('${image}')"` : "";
-    return `<button class="interest-card" type="button">
+    return `<button class="interest-card ${isSelected ? 'selected' : ''}" type="button" data-id="${id}" data-name="${name}">
         <span class="interest-card-inner">
             <span class="interest-face interest-front"><span>${name}</span></span>
             <span class="interest-face interest-back"${style}><span>${name}</span><span class="check">${icons.check}</span></span>
@@ -558,6 +883,8 @@ function bindAuthButtons() {
             
             if (button.dataset.validateStep === "profile") {
                 window.registrationData = collectRegistrationData();
+            } else if (button.dataset.validateStep === "intro") {
+                window.registrationData = { ...(window.registrationData || {}), ...collectIntroData() };
             }
             
             renderAuth(button.dataset.auth);
@@ -565,13 +892,94 @@ function bindAuthButtons() {
     });
 }
 
+
+window.loadTaxOffices = async function(cityId, officeSelect) {
+    console.log('tax city id:', cityId);
+    if (!cityId) {
+        officeSelect.innerHTML = '<option value="">Önce il seçin</option>';
+        officeSelect.disabled = true;
+        return;
+    }
+    officeSelect.innerHTML = '<option value="">Yükleniyor...</option>';
+    officeSelect.disabled = true;
+    try {
+        const url = `/api/locations/cities/${cityId}/tax-offices`;
+        console.log('tax office URL:', url);
+        
+        const res = await fetch(url, { cache: "no-store" });
+        
+        console.log('status:', res.status);
+        console.log('content-type:', res.headers.get('content-type'));
+        
+        if (!res.ok) throw new Error(`API hatası: ${res.status} ${res.statusText}`);
+        
+        // Ensure we only parse as JSON if the content type is actually JSON
+        const contentType = res.headers.get("content-type");
+        if (contentType && contentType.indexOf("application/json") === -1) {
+            const text = await res.text();
+            console.error("Beklenmeyen yanıt (JSON değil):", text.substring(0, 100));
+            throw new Error("Sunucu JSON yerine HTML/Text döndürdü (Bkz. Console)");
+        }
+        
+        const offices = await res.json();
+        console.log('tax offices response:', offices);
+        
+        officeSelect.innerHTML = '<option value="">Vergi dairesi seçin</option>';
+        if (Array.isArray(offices) && offices.length > 0) {
+            offices.forEach(o => {
+                officeSelect.insertAdjacentHTML('beforeend', `<option value="${o.id}">${o.name}</option>`);
+            });
+            officeSelect.disabled = false;
+        } else {
+            officeSelect.innerHTML = '<option value="">Vergi dairesi bulunamadı</option>';
+        }
+    } catch(e) {
+        console.error("Tax office fetch error:", e);
+        officeSelect.innerHTML = `<option value="">Hata: ${e.message}</option>`;
+    }
+}
+
+function bindBusinessFormExtra() {
+    const taxCitySelect = document.querySelector("[data-tax-city-select]");
+    const taxOfficeSelect = document.querySelector("[data-tax-office-select]");
+    const categorySelect = document.querySelector("[data-category-select]");
+
+    if (taxCitySelect && taxOfficeSelect) {
+        taxOfficeSelect.disabled = true;
+        loadCities().then(cities => {
+            taxCitySelect.innerHTML = '<option value="">İl seçin</option>';
+            cities.forEach(city => {
+                taxCitySelect.insertAdjacentHTML('beforeend', `<option value="${city.id}">${city.name}</option>`);
+            });
+        });
+        taxCitySelect.addEventListener("change", (e) => {
+            const selectedCityId = e.target.value;
+            window.loadTaxOffices(selectedCityId, taxOfficeSelect);
+        });
+    }
+
+    if (categorySelect) {
+        fetch('/api/categories')
+            .then(r => r.json())
+            .then(cats => {
+                cats.forEach(c => categorySelect.insertAdjacentHTML('beforeend', `<option value="${c.id}">${c.name}</option>`));
+            })
+            .catch(e => console.error("Category fetch error:", e));
+    }
+}
+
 function collectRegistrationData() {
     const form = document.querySelector(".form-stack");
     if (!form) return {};
 
+    const accountType = document.querySelector(".auth-title")?.innerText.includes("Kurumsal") ? "business" : "individual";
+
     return {
-        accountType: document.querySelector(".auth-title")?.innerText.includes("Kurumsal") ? "business" : "individual",
+        accountType: accountType,
         fullName: form.querySelector('input[placeholder="Adınız Soyadınız"]')?.value,
+        businessName: accountType === "business" ? form.querySelector('input[placeholder="İşletme Adı"]')?.value : null,
+        address: accountType === "business" ? form.querySelector('input[placeholder="Mahalle, cadde, sokak, bina no..."]')?.value : null,
+        categoryId: accountType === "business" ? (form.querySelector("[data-category-select]")?.value ? parseInt(form.querySelector("[data-category-select]").value) : null) : null,
         email: form.querySelector('input[type="email"]')?.value,
         password: form.querySelector('input[type="password"]')?.value,
         phone: form.querySelector('input[type="tel"]')?.value,
@@ -580,7 +988,8 @@ function collectRegistrationData() {
         district: form.querySelector("[data-district-select] option:checked")?.text,
         districtId: form.querySelector("[data-district-select] option:checked")?.value,
         businessType: form.querySelector('input[type="radio"]:checked')?.parentElement.innerText.trim(),
-        taxOffice: form.querySelector('input[placeholder="Vergi Dairesi"]')?.value,
+        taxOffice: form.querySelector("[data-tax-office-select] option:checked")?.value ? form.querySelector("[data-tax-office-select] option:checked")?.text : null,
+        taxCity: form.querySelector("[data-tax-city-select] option:checked")?.value ? form.querySelector("[data-tax-city-select] option:checked")?.text : null,
         taxNumber: form.querySelector('input[placeholder="1234567890"]')?.value,
         tcKimlikNo: form.querySelector('input[placeholder="12345678901"]')?.value
     };
@@ -743,6 +1152,8 @@ function bindLoginButtons() {
                 } else {
                     if (button.dataset.validateStep === "profile") {
                         window.registrationData = collectRegistrationData();
+                    } else if (button.dataset.validateStep === "interests") {
+                        window.registrationData = { ...(window.registrationData || {}), ...collectInterestsData() };
                     }
                     const data = window.registrationData || {};
                     response = await fetch("/api/auth/register", {
@@ -1131,6 +1542,71 @@ function bindGlobalActions() {
         });
     }
 
+    // --- Map Controls: Zoom ---
+    const zoomControls = document.querySelectorAll('.zoom-controls .map-control');
+    if (zoomControls.length >= 2) {
+        const changeMapZoom = (delta) => {
+            if (window.mapInstance) {
+                window.mapInstance.zoomTo(window.mapInstance.getZoom() + delta, {duration: 300});
+            }
+        };
+        const zIn = zoomControls[0].cloneNode(true);
+        const zOut = zoomControls[1].cloneNode(true);
+        zoomControls[0].parentNode.replaceChild(zIn, zoomControls[0]);
+        zoomControls[1].parentNode.replaceChild(zOut, zoomControls[1]);
+        
+        zIn.addEventListener('click', () => changeMapZoom(1));
+        zOut.addEventListener('click', () => changeMapZoom(-1));
+    }
+
+    // --- Map Controls: Locate Me ---
+    const locateBtn = document.querySelector('.locate-me-btn');
+    if (locateBtn) {
+        const newLocateBtn = locateBtn.cloneNode(true);
+        locateBtn.parentNode.replaceChild(newLocateBtn, locateBtn);
+        newLocateBtn.addEventListener('click', () => {
+            if (!navigator.geolocation) {
+                alert("Tarayıcınız konum özelliğini desteklemiyor.");
+                return;
+            }
+            newLocateBtn.innerHTML = `<span class="spinner" style="width:14px; height:14px; border-width:2px; margin-right:4px;"></span> Aranıyor...`;
+            
+            navigator.geolocation.getCurrentPosition((pos) => {
+                const lat = pos.coords.latitude;
+                const lng = pos.coords.longitude;
+                
+                if (window.mapInstance) {
+                    window.mapInstance.flyTo({ center: [lng, lat], zoom: 16 });
+                    
+                    if (window.yerbulMapState.userMarker) {
+                        window.yerbulMapState.userMarker.setLngLat([lng, lat]);
+                    } else {
+                        const userPin = document.createElement('div');
+                        userPin.className = 'user-location-marker';
+                        userPin.style.zIndex = '10000';
+                        userPin.innerHTML = `
+                            <div class="user-location-visual">
+                                <svg viewBox="0 0 24 24" fill="currentColor">
+                                  <path d="M12,2A2,2 0 0,1 14,4A2,2 0 0,1 12,6A2,2 0 0,1 10,4A2,2 0 0,1 12,2M10.5,7H13.5A2,2 0 0,1 15.5,9V14.5H14V22H10V14.5H8.5V9A2,2 0 0,1 10.5,7Z"/>
+                                </svg>
+                            </div>
+                        `;
+                        
+                        window.yerbulMapState.userMarker = new maplibregl.Marker({ element: userPin, anchor: 'bottom' })
+                            .setLngLat([lng, lat])
+                            .addTo(window.mapInstance);
+                    }
+                }
+                
+                newLocateBtn.innerHTML = `${icons.target} Konum Bulundu`;
+                setTimeout(() => { newLocateBtn.innerHTML = `${icons.target} Konumumu Bul`; }, 3000);
+            }, (err) => {
+                newLocateBtn.innerHTML = `${icons.target} Konumumu Bul`;
+                alert("Konum alınamadı. Lütfen tarayıcı ayarlarına izin verin.");
+            });
+        });
+    }
+
     bindHoverEffects();
 }
 
@@ -1248,6 +1724,11 @@ function bindHoverEffects() {
     
     pins.forEach(pin => {
         pin.addEventListener("mouseenter", () => window.highlightBusinessPin(pin.dataset.businessId));
+        pin.addEventListener("mouseleave", () => {
+            if (window.yerbulMapState.selectedBusinessId !== pin.dataset.businessId) {
+                pin.classList.remove("selected", "hovered");
+            }
+        });
     });
 }
 
@@ -1470,7 +1951,15 @@ async function renderBusiness() {
     }
 }
 
-function renderProfile() {
+
+window.removeFavorite = function(id) {
+    let favs = getFavorites();
+    favs = favs.filter(f => f.id !== id);
+    localStorage.setItem("yerbul:favorites", JSON.stringify(favs));
+    renderProfile();
+}
+
+async function renderProfile() {
     const favs = getFavorites();
     const categoryMap = {1: 'Restoran', 2: 'Kafe', 7: 'Market', 8: 'Eczane'};
     
@@ -1511,26 +2000,154 @@ function renderProfile() {
                     <button class="outline-button" onclick="window.history.pushState({}, '', '/business-detail?id=${f.id}'); route();" style="flex: 1; padding: 6px; font-size: 12px;">
                         Detay
                     </button>
+                    <button class="outline-button" onclick="window.removeFavorite(${f.id})" style="padding: 6px 12px; font-size: 12px; color: #ef4444; border-color: #fca5a5;">
+                        Kaldır
+                    </button>
                 </div>
             </div>`;
         }).join('');
     }
 
+    let profileData = null;
+    let preferences = {};
+    if (isAuthenticated()) {
+        try {
+            app.innerHTML = `<div class="app-shell">${topbar()}<main class="content-page"><div class="spinner"></div></main>${bottomNav("profile")}</div>`;
+            const res = await fetch('/api/auth/me', { cache: 'no-store' });
+            if (res.ok) {
+                profileData = await res.json();
+                if (profileData.preferences) {
+                    try {
+                        preferences = typeof profileData.preferences === 'string' ? JSON.parse(profileData.preferences) : profileData.preferences;
+                    } catch(err) {
+                        console.error("Failed to parse preferences:", err);
+                        preferences = {};
+                    }
+                }
+            } else {
+                console.error("GET /api/auth/me returned", res.status);
+            }
+        } catch(e) {
+            console.error("GET /api/auth/me error:", e);
+        }
+    }
+
+    const ageRange = preferences.ageRange || "";
+    const gender = preferences.gender || "";
+    const campaignFrequency = preferences.campaignFrequency || "";
+    const budgetPreference = preferences.budgetPreference || "";
+    const hobby = preferences.hobby || "";
+    const prefCats = preferences.preferredCategories || [];
+
     app.innerHTML = `<div class="app-shell">
         ${topbar()}
         <main class="content-page"><div class="content-wrap profile-panel">
-            <aside class="profile-side"><div class="avatar">${icons.user}</div><h2>Kullanıcı</h2><p>Normal Kullanıcı</p></aside>
+            <aside class="profile-side"><div class="avatar">${icons.user}</div><h2>${profileData?.fullName || 'Kullanıcı'}</h2><p>${profileData?.accountType === 'business' ? 'Kurumsal' : 'Bireysel'} Hesap</p></aside>
             <section class="profile-main">
                 <h1 style="margin-bottom: 24px; color: var(--primary-dark);">Kaydettiklerim</h1>
-                <div class="favorite-list" style="display: block;">
+                <div class="favorite-list" style="display: block; margin-bottom: 40px;">
                     ${favListHtml}
                 </div>
+                
+                <h1 style="margin-bottom: 16px; font-size: 20px; color: var(--primary-dark);">Tercihlerim</h1>
+                <div class="preferences-section" style="background: #fff; padding: 20px; border-radius: 12px; border: 1px solid var(--line);">
+                    <style>
+                        .compact-preferences { display: grid; grid-template-columns: 1fr; gap: 16px; margin-bottom: 20px; }
+                        @media (min-width: 768px) { .compact-preferences { grid-template-columns: 1fr 1fr; } }
+                        .compact-preferences .field { margin-bottom: 0; }
+                        .compact-preferences .pill-grid { gap: 6px; }
+                        .compact-preferences .pill { padding: 6px 12px; font-size: 13px; min-height: 36px; }
+                        .compact-preferences input { padding: 8px 12px; font-size: 13px; height: 38px; }
+                        .compact-preferences-cats { grid-column: 1 / -1; }
+                        .compact-preferences-cats .interest-grid { display: flex; flex-wrap: wrap; gap: 8px; grid-template-columns: none; }
+                        .compact-preferences-cats .interest-card { width: auto; height: auto; aspect-ratio: auto; border-radius: 20px; padding: 6px 16px; border: 1px solid var(--line); background: #f8fafc; }
+                        .compact-preferences-cats .interest-card.selected { background: var(--primary-light); border-color: var(--primary); }
+                        .compact-preferences-cats .interest-card-inner { position: static; width: auto; height: auto; }
+                        .compact-preferences-cats .interest-face { position: static; width: auto; height: auto; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 500; color: #475569; background: none; box-shadow: none; padding: 0; border: none; }
+                        .compact-preferences-cats .interest-back { display: none; }
+                        .compact-preferences-cats .interest-card.selected .interest-back { display: flex; color: var(--primary-dark); }
+                        .compact-preferences-cats .interest-card.selected .interest-front { display: none; }
+                        .compact-preferences-cats .interest-face span { margin-top: 0; }
+                        .compact-preferences-cats .interest-face .check { width: 14px; height: 14px; margin-left: 6px; background: var(--primary-dark); }
+                    </style>
+                    <form id="preferences-form">
+                        <div class="compact-preferences">
+                            ${pillSet("Yaş aralığın", ["18-24", "25-34", "35-44", "45+"], "", ageRange)}
+                            ${pillSet("Cinsiyet", ["Kadın", "Erkek", "Belirtmek istemiyorum"], "", gender)}
+                            ${pillSet("Kampanya Sıklığı", ["Günlük", "Haftalık", "Ara sıra"], "", campaignFrequency)}
+                            ${pillSet("Bütçe", ["Ekonomik", "Orta", "Premium"], "", budgetPreference)}
+                            <div class="field" style="grid-column: 1 / -1;"><label>İlgi/hobi (opsiyonel)</label><div class="input-wrap"><input type="text" id="pref-hobby" placeholder="Örn: spor, kahve, sohbet, sinema" value="${hobby}"></div></div>
+                            <div class="field compact-preferences-cats"><label>Tercih edilen kategoriler</label>
+                                <div class="interest-grid" id="profile-interests">
+                                    <div class="spinner"></div><p>Kategoriler yükleniyor...</p>
+                                </div>
+                            </div>
+                        </div>
+                        <button type="button" class="primary-button" id="save-preferences-btn" style="width: 100%; max-width: 250px;">Tercihleri Kaydet</button>
+                    </form>
+                </div>
+
             </section>
         </div></main>
         ${isAuthenticated() ? yeriMascot() : ""}
         ${bottomNav("profile")}
     </div>`;
     bindGlobalActions();
+
+    bindPillGroups();
+    fetch('/api/categories').then(r => r.json()).then(cats => {
+        const grid = document.getElementById('profile-interests');
+        if (grid) {
+            grid.innerHTML = cats.map(c => {
+                const isSelected = prefCats.find(pc => pc.id == c.id) != null;
+                return interest(c.id, c.name, c.image || 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=500&q=80', isSelected);
+            }).join('');
+            bindInterestCards();
+        }
+    });
+
+    document.getElementById('save-preferences-btn')?.addEventListener('click', async (e) => {
+            const btn = e.target;
+            const orig = btn.innerText;
+            btn.innerText = "Kaydediliyor...";
+            btn.disabled = true;
+            
+            const getPillValue = (labelText) => {
+                const labels = Array.from(document.querySelectorAll('#preferences-form .field label'));
+                const label = labels.find(l => l.innerText.includes(labelText));
+                return label ? label.parentElement.querySelector('.pill.active')?.innerText : undefined;
+            };
+
+            const safePrefs = {
+                ageRange: getPillValue("Yaş aralığın"),
+                gender: getPillValue("Cinsiyet"),
+                campaignFrequency: getPillValue("Kampanya Sıklığı"),
+                budgetPreference: getPillValue("Bütçe"),
+                hobby: document.getElementById('pref-hobby')?.value,
+                preferredCategories: Array.from(document.querySelectorAll('#profile-interests .interest-card.selected')).map(c => ({
+                    id: parseInt(c.dataset.id),
+                    name: c.dataset.name
+                }))
+            };
+
+            try {
+                const res = await fetch('/api/auth/me/preferences', {
+                    method: 'PUT',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(safePrefs)
+                });
+                if (res.ok) {
+                    btn.innerText = "Kaydedildi!";
+                    setTimeout(() => { btn.innerText = orig; btn.disabled = false; }, 2000);
+                } else {
+                    btn.innerText = "Hata oluştu";
+                    setTimeout(() => { btn.innerText = orig; btn.disabled = false; }, 2000);
+                }
+            } catch(err) {
+                btn.innerText = "Bağlantı hatası";
+                setTimeout(() => { btn.innerText = orig; btn.disabled = false; }, 2000);
+            }
+        });
 }
 
 function renderChat() {
@@ -1550,8 +2167,7 @@ function renderChat() {
         ${isAuthenticated() ? yeriMascot() : ""}
         ${bottomNav()}
     </div>`;
-    bindGlobalActions();
-}
+    bindGlobalActions();}
 
 function renderUnderConstruction(activeMenu) {
     app.innerHTML = `<div class="app-shell">
@@ -1565,8 +2181,7 @@ function renderUnderConstruction(activeMenu) {
         ${isAuthenticated() ? yeriMascot() : ""}
         ${bottomNav(activeMenu)}
     </div>`;
-    bindGlobalActions();
-}
+    bindGlobalActions();}
 
 let currentCampaigns = [];
 
@@ -1580,12 +2195,8 @@ async function renderCampaigns() {
                         <h1>Kampanyalar</h1>
                         <p>Yakınındaki işletmelerin güncel fırsatlarını keşfet.</p>
                     </div>
-                    <div class="campaign-filters" data-campaign-filters>
+                    <div class="campaign-filters" data-campaign-filters id="dynamic-campaign-filters">
                         <button class="filter-chip active" data-category="Tümü">Tümü</button>
-                        <button class="filter-chip" data-category="Market">Market</button>
-                        <button class="filter-chip" data-category="Restoran">Restoran</button>
-                        <button class="filter-chip" data-category="Kafe">Kafe</button>
-                        <button class="filter-chip" data-category="Eczane">Eczane</button>
                     </div>
                 </div>
                 
@@ -1607,6 +2218,24 @@ async function renderCampaigns() {
             e.target.classList.add('active');
             fetchAndRenderCampaigns(e.target.dataset.category);
         });
+    });
+
+    fetch('/api/categories').then(r => r.json()).then(cats => {
+        const filters = document.getElementById('dynamic-campaign-filters');
+        if(filters) {
+            cats.forEach(c => {
+                const btn = document.createElement('button');
+                btn.className = 'filter-chip';
+                btn.dataset.category = c.name;
+                btn.innerText = c.name;
+                btn.addEventListener('click', (e) => {
+                    document.querySelectorAll('.filter-chip').forEach(b => b.classList.remove('active'));
+                    e.target.classList.add('active');
+                    fetchAndRenderCampaigns(e.target.dataset.category);
+                });
+                filters.appendChild(btn);
+            });
+        }
     });
 
     await fetchAndRenderCampaigns("Tümü");
@@ -2014,6 +2643,7 @@ function showCampaignDetail(campaign) {
 
 function route() {
     const path = window.location.pathname.toLowerCase();
+    if (path.includes("business-profile")) return renderBusinessProfile();
     if (path.includes("auth")) return renderAuth("start");
     if (path.includes("profile")) return renderProfile();
     if (path.includes("business-detail")) return renderBusiness();
@@ -2030,11 +2660,16 @@ function route() {
 
 document.addEventListener("DOMContentLoaded", route);
 
+
+
+
+
 // ==========================================
 // CATEGORIES MODULE
 // ==========================================
 
 function getCategoryIcon(name) {
+    if (!name) return icons.target;
     if (name.includes('Market')) return icons.ticket;
     if (name.includes('Restoran')) return icons.pin;
     if (name.includes('Kafe')) return icons.grid;
@@ -2046,6 +2681,7 @@ function getCategoryIcon(name) {
 }
 
 function getCategorySubtitle(name) {
+    if (!name) return 'Mekanları keşfet';
     const subs = {
         'Market': 'Yakındaki marketleri keşfet',
         'Kafe': 'Kahve ve çalışma mekanları',
@@ -2081,7 +2717,7 @@ async function renderCategories() {
                         
                         <div style="position: relative; max-width: 500px; margin: 0 auto;">
                             <form id="cat-search-form" onsubmit="event.preventDefault(); const q=document.getElementById('cat-search').value.trim(); if(q) { window.history.pushState({}, '', '/categories?q=' + encodeURIComponent(q)); route(); }">
-                                <input type="text" id="cat-search" placeholder="Market, kafe, hastane veya bir yer ara..." 
+                                <input type="text" id="cat-search" placeholder="Market, kafe veya bir yer ara..." 
                                     style="width: 100%; height: 54px; padding: 0 48px 0 20px; border-radius: 12px; border: 1px solid var(--line); font-size: 15px; box-shadow: 0 4px 12px rgba(0,0,0,0.03);">
                                 <button type="submit"
                                     style="position: absolute; right: 8px; top: 8px; width: 38px; height: 38px; border-radius: 8px; border: none; background: var(--primary); color: white; display: grid; place-items: center; cursor: pointer;">
@@ -2117,12 +2753,8 @@ async function renderCategories() {
                             ${[
                                 { label: 'Kahve içmek istiyorum', cat: 'Kafe' },
                                 { label: 'Acıktım', cat: 'Restoran' },
-                                { label: 'Nöbetçi eczane lazım', cat: 'Eczane' },
                                 { label: 'Alışveriş yapacağım', cat: 'Alışveriş' },
-                                { label: 'ATM bul', cat: 'ATM' },
-                                { label: 'Sağlık hizmeti', cat: 'Hastane' },
-                                { label: 'Eğlenmek istiyorum', cat: 'Eğlence' }
-                            ].map(n => {
+                                ].map(n => {
                                 const matchedCat = categories.find(c => c.name === n.cat);
                                 const onclick = matchedCat ? `window.history.pushState({}, '', '/categories?id=${matchedCat.id}'); route();` : `alert('Yakında!')`;
                                 return `
@@ -2293,3 +2925,716 @@ function renderBusinessResultCard(business, hasCampaign) {
     </div>`;
 }
 
+
+function collectIntroData() {
+    const getPillValue = (labelText) => {
+        const labels = Array.from(document.querySelectorAll('.field label'));
+        const label = labels.find(l => l.innerText.includes(labelText));
+        return label ? label.parentElement.querySelector('.pill.active')?.innerText : undefined;
+    };
+    return {
+        preferences: {
+            ageRange: getPillValue("Yaş aralığın"),
+            gender: getPillValue("Cinsiyet"),
+            campaignFrequency: getPillValue("Ne sıklıkla"),
+            budgetPreference: getPillValue("Bütçe tercihin"),
+            hobby: document.querySelector('input[placeholder="Örn: spor, kahve, sohbet, sinema"]')?.value
+        }
+    };
+}
+
+function collectInterestsData() {
+    const selected = Array.from(document.querySelectorAll('.interest-card.selected')).map(c => ({
+        id: parseInt(c.dataset.id),
+        name: c.dataset.name
+    }));
+    const prefs = (window.registrationData && window.registrationData.preferences) ? window.registrationData.preferences : {};
+    prefs.preferredCategories = selected;
+    return { preferences: prefs };
+}
+
+
+
+function showToast(message) {
+    let toast = document.getElementById("global-toast");
+    if (!toast) {
+        toast = document.createElement("div");
+        toast.id = "global-toast";
+        toast.style.cssText = "position:fixed; bottom:80px; left:50%; transform:translateX(-50%); background:#334155; color:#fff; padding:12px 24px; border-radius:30px; font-size:14px; z-index:9999; opacity:0; transition:opacity 0.3s ease; box-shadow:0 4px 12px rgba(0,0,0,0.15); pointer-events:none;";
+        document.body.appendChild(toast);
+    }
+    toast.innerText = message;
+    toast.style.opacity = "1";
+    setTimeout(() => { toast.style.opacity = "0"; }, 3000);
+}
+
+// --- BUSINESS PROFILE ---
+
+async function renderBusinessProfile() {
+    app.innerHTML = `<div class="app-shell">
+        <main class="content-page" style="padding-bottom: 100px; background: #E8EDF3; min-height: 100vh;">
+            <div class="content-wrap" style="max-width: 900px; margin: 0 auto; padding: 24px 16px;">
+                
+                <!-- Header with Save -->
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; position: sticky; top: 0; z-index: 50; background: #E8EDF3; padding: 8px 0;">
+                    <h2 style="margin: 0; color: var(--primary-dark); font-size: 22px;">İşletmem</h2>
+                    <button id="bp-save-all-btn" class="primary-button" onclick="bpSaveAll()" style="width: auto; padding: 10px 28px; font-size: 14px; font-weight: 600;">Tüm Değişiklikleri Kaydet</button>
+                </div>
+                
+                <div id="bp-loading" style="text-align:center; padding: 40px; color: var(--muted);">Yükleniyor...</div>
+                
+                <div id="bp-content" style="display: none; flex-direction: column; gap: 8px;">
+                    
+                    <!-- Accordion: İşletme Bilgileri -->
+                    <div class="bp-accordion-card" style="background: #FFF; border: 1px solid #DCE3EA; border-radius: 12px; box-shadow: 0 2px 8px rgba(15,23,42,0.04); overflow: hidden;">
+                        <div class="bp-acc-header" onclick="bpToggleSection('bp-sec-info')" style="padding: 16px 20px; cursor: pointer; display:flex; justify-content:space-between; align-items:center; user-select:none;">
+                            <h3 style="margin: 0; font-size: 15px; font-weight: 600; color: var(--text);">İşletme Bilgileri</h3>
+                            <span class="bp-chevron" id="bp-chev-bp-sec-info" style="transition: transform 0.2s; display:inline-block;">▼</span>
+                        </div>
+                        <div id="bp-sec-info" class="bp-acc-body" style="padding: 0 20px 20px 20px;">
+                            <div class="field" style="margin-bottom:12px;">
+                                <label>İşletme Adı / Ticari Unvan</label>
+                                <input type="text" id="bp-name" class="input-field" style="width:100%;" />
+                            </div>
+                            <div class="field" style="margin-bottom:12px;">
+                                <label>Kategori</label>
+                                <select id="bp-category" class="input-field" style="width:100%;"><option value="">Yükleniyor...</option></select>
+                            </div>
+                            <div class="field" style="margin-bottom:0;">
+                                <label>İşletme Telefonu</label>
+                                <input type="tel" id="bp-phone" class="input-field" style="width:100%;" />
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Accordion: Adres & Konum -->
+                    <div class="bp-accordion-card" style="background: #FFF; border: 1px solid #DCE3EA; border-radius: 12px; box-shadow: 0 2px 8px rgba(15,23,42,0.04); overflow: hidden;">
+                        <div class="bp-acc-header" onclick="bpToggleSection('bp-sec-address')" style="padding: 16px 20px; cursor: pointer; display:flex; justify-content:space-between; align-items:center; user-select:none;">
+                            <h3 style="margin: 0; font-size: 15px; font-weight: 600; color: var(--text);">Adres & Konum</h3>
+                            <span class="bp-chevron" id="bp-chev-bp-sec-address" style="transition: transform 0.2s; display:inline-block;">▶</span>
+                        </div>
+                        <div id="bp-sec-address" class="bp-acc-body" style="display:none; padding: 0 20px 20px 20px;">
+                            <div class="field" style="margin-bottom:12px;">
+                                <label>İl</label>
+                                <select id="bp-city" class="input-field" style="width:100%;" onchange="bpLoadDistricts()"></select>
+                            </div>
+                            <div class="field" style="margin-bottom:12px;">
+                                <label>İlçe</label>
+                                <select id="bp-district" class="input-field" style="width:100%;" onchange="bpLoadNeighborhoods()"></select>
+                            </div>
+                            <div class="field" style="margin-bottom:12px; position:relative;">
+                                <label>Mahalle</label>
+                                <input type="text" id="bp-neighborhood-search" class="input-field" style="width:100%;" placeholder="Ara veya seç..." autocomplete="off" onfocus="document.getElementById('bp-neighborhood-dropdown').style.display='block'" oninput="bpFilterNeighborhoods(this.value)" />
+                                <input type="hidden" id="bp-neighborhood-id" />
+                                <div id="bp-neighborhood-dropdown" style="display:none; position:absolute; top:100%; left:0; right:0; max-height:200px; overflow-y:auto; background:#fff; border:1px solid #ddd; border-radius: 8px; z-index:100; box-shadow: 0 4px 12px rgba(0,0,0,0.1);"></div>
+                            </div>
+                            <div class="field" style="margin-bottom:12px;">
+                                <label>Açık Adres</label>
+                                <textarea id="bp-address" class="input-field" style="width:100%; min-height: 60px; resize: vertical;"></textarea>
+                            </div>
+                            <div style="margin-bottom: 8px; display:flex; justify-content:space-between; align-items:center;">
+                                <label style="font-weight:600; font-size:13px;">Haritada Doğrula</label>
+                                <button class="outline-button" onclick="bpUseMyLocation()" style="padding: 4px 12px; font-size: 12px;">${icons.target} Konumumu Kullan</button>
+                            </div>
+                            <div id="bp-map" style="width:100%; height: 200px; border-radius: 8px; border: 1px solid #DCE3EA; background: #eee;"></div>
+                            <input type="hidden" id="bp-lat" />
+                            <input type="hidden" id="bp-lng" />
+                        </div>
+                    </div>
+                    
+                    <!-- Accordion: Yetkili / Hesap Bilgileri -->
+                    <div class="bp-accordion-card" style="background: #FFF; border: 1px solid #DCE3EA; border-radius: 12px; box-shadow: 0 2px 8px rgba(15,23,42,0.04); overflow: hidden;">
+                        <div class="bp-acc-header" onclick="bpToggleSection('bp-sec-auth')" style="padding: 16px 20px; cursor: pointer; display:flex; justify-content:space-between; align-items:center; user-select:none;">
+                            <h3 style="margin: 0; font-size: 15px; font-weight: 600; color: var(--text);">Yetkili / Hesap Bilgileri</h3>
+                            <span class="bp-chevron" id="bp-chev-bp-sec-auth" style="transition: transform 0.2s; display:inline-block;">▶</span>
+                        </div>
+                        <div id="bp-sec-auth" class="bp-acc-body" style="display:none; padding: 0 20px 20px 20px;">
+                            <div class="field" style="margin-bottom:12px;">
+                                <label>Yetkili Kişi Ad Soyad</label>
+                                <input type="text" id="bp-fullname" class="input-field" style="width:100%;" />
+                            </div>
+                            <div class="field" style="margin-bottom:12px;">
+                                <label>Yetkili Telefonu</label>
+                                <input type="tel" id="bp-profile-phone" class="input-field" style="width:100%;" />
+                            </div>
+                            <div class="field" style="margin-bottom:12px;">
+                                <label>TC Kimlik No</label>
+                                <input type="text" id="bp-tc" class="input-field" style="width:100%;" placeholder="Maskelenmiş gösterilir" />
+                            </div>
+                            <div class="field" style="margin-bottom:12px;">
+                                <label>İşletme Türü</label>
+                                <select id="bp-bustype" class="input-field" style="width:100%;">
+                                    <option value="">Seçiniz</option>
+                                    <option value="sole">Şahıs Şirketi</option>
+                                    <option value="corp">Limited veya Anonim Şirketi</option>
+                                </select>
+                            </div>
+                            <hr style="border:0; border-top: 1px solid #E8EDF3; margin: 16px 0;" />
+                            <div class="field" style="margin-bottom:12px;">
+                                <label>E-posta (Hesap)</label>
+                                <div style="display:flex; gap: 8px;">
+                                    <input type="email" id="bp-email" class="input-field" style="flex:1;" readonly />
+                                    <button class="outline-button" onclick="bpEditEmail()" style="padding: 0 12px; font-size: 13px;">Değiştir</button>
+                                </div>
+                            </div>
+                            <button class="outline-button" onclick="bpEditPassword()" style="width:100%; font-size: 13px;">Şifre Değiştir</button>
+                        </div>
+                    </div>
+                    
+                    <!-- Accordion: Vergi Bilgileri -->
+                    <div class="bp-accordion-card" style="background: #FFF; border: 1px solid #DCE3EA; border-radius: 12px; box-shadow: 0 2px 8px rgba(15,23,42,0.04); overflow: hidden;">
+                        <div class="bp-acc-header" onclick="bpToggleSection('bp-sec-tax')" style="padding: 16px 20px; cursor: pointer; display:flex; justify-content:space-between; align-items:center; user-select:none;">
+                            <h3 style="margin: 0; font-size: 15px; font-weight: 600; color: var(--text);">Vergi Bilgileri</h3>
+                            <span class="bp-chevron" id="bp-chev-bp-sec-tax" style="transition: transform 0.2s; display:inline-block;">▶</span>
+                        </div>
+                        <div id="bp-sec-tax" class="bp-acc-body" style="display:none; padding: 0 20px 20px 20px;">
+                            <div class="field" style="margin-bottom:12px;">
+                                <label>Vergi Dairesi İli</label>
+                                <select id="bp-taxcity" class="input-field" style="width:100%;" onchange="bpLoadTaxOffices()"></select>
+                            </div>
+                            <div class="field" style="margin-bottom:12px;">
+                                <label>Vergi Dairesi</label>
+                                <select id="bp-taxoffice" class="input-field" style="width:100%;"></select>
+                            </div>
+                            <div class="field" style="margin-bottom:0;">
+                                <label>Vergi Kimlik No</label>
+                                <input type="text" id="bp-taxno" class="input-field" style="width:100%;" />
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Accordion: İşletme Logosu -->
+                    <div class="bp-accordion-card" style="background: #FFF; border: 1px solid #DCE3EA; border-radius: 12px; box-shadow: 0 2px 8px rgba(15,23,42,0.04); overflow: hidden;">
+                        <div class="bp-acc-header" onclick="bpToggleSection('bp-sec-logo')" style="padding: 16px 20px; cursor: pointer; display:flex; justify-content:space-between; align-items:center; user-select:none;">
+                            <h3 style="margin: 0; font-size: 15px; font-weight: 600; color: var(--text);">İşletme Logosu</h3>
+                            <span class="bp-chevron" id="bp-chev-bp-sec-logo" style="transition: transform 0.2s; display:inline-block;">▶</span>
+                        </div>
+                        <div id="bp-sec-logo" class="bp-acc-body" style="display:none; padding: 0 20px 20px 20px;">
+                            <div style="display:flex; gap: 16px; align-items:center;">
+                                <div id="bp-logo-container" style="width:80px; height:80px; border-radius:12px; border:2px dashed #DCE3EA; display:flex; align-items:center; justify-content:center; overflow:hidden; background:#f8fafc; flex-shrink:0;">
+                                    <span id="bp-logo-placeholder" style="color:#94a3b8; font-size:11px; text-align:center;">Logo yok</span>
+                                    <img id="bp-logo-preview" style="width:100%; height:100%; object-fit:contain; display:none;" />
+                                </div>
+                                <div style="flex:1;">
+                                    <input type="file" id="bp-logo-file" accept=".jpg,.jpeg,.png,.webp" style="font-size:13px; margin-bottom:8px;" onchange="bpHandleLogoSelect(this)" />
+                                    <p style="font-size:11px; color:var(--muted); margin:0;">Maksimum 5MB. JPG, PNG, WEBP.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Accordion: Çalışma Saatleri -->
+                    <div class="bp-accordion-card" style="background: #FFF; border: 1px solid #DCE3EA; border-radius: 12px; box-shadow: 0 2px 8px rgba(15,23,42,0.04); overflow: hidden;">
+                        <div class="bp-acc-header" onclick="bpToggleSection('bp-sec-hours')" style="padding: 16px 20px; cursor: pointer; display:flex; justify-content:space-between; align-items:center; user-select:none;">
+                            <h3 style="margin: 0; font-size: 15px; font-weight: 600; color: var(--text);">Çalışma Saatleri</h3>
+                            <span class="bp-chevron" id="bp-chev-bp-sec-hours" style="transition: transform 0.2s; display:inline-block;">▶</span>
+                        </div>
+                        <div id="bp-sec-hours" class="bp-acc-body" style="display:none; padding: 0 20px 20px 20px;">
+                            <div style="display:flex; gap:16px;">
+                                <div class="field" style="flex:1;">
+                                    <label>Açılış</label>
+                                    <input type="time" id="bp-open" class="input-field" style="width:100%;" />
+                                </div>
+                                <div class="field" style="flex:1;">
+                                    <label>Kapanış</label>
+                                    <input type="time" id="bp-close" class="input-field" style="width:100%;" />
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                </div>
+            </div>
+        </main>
+        ${bottomNav("business-profile", "business")}
+    </div>`;
+    
+    await bpLoadInitialData();
+}
+
+let bpMap = null;
+let bpMarker = null;
+let bpNeighborhoodsCache = [];
+let bpLogoChanged = false;
+
+function bpToggleSection(sectionId) {
+    const section = document.getElementById(sectionId);
+    const chevron = document.getElementById('bp-chev-' + sectionId);
+    if (!section) return;
+    
+    const isOpen = section.style.display !== 'none';
+    
+    // Close all sections first (accordion behavior)
+    document.querySelectorAll('.bp-acc-body').forEach(el => {
+        el.style.display = 'none';
+    });
+    document.querySelectorAll('.bp-chevron').forEach(el => {
+        el.textContent = '▶';
+    });
+    
+    if (!isOpen) {
+        section.style.display = 'block';
+        if (chevron) chevron.textContent = '▼';
+        
+        // If opening the map section, init or resize the map
+        if (sectionId === 'bp-sec-address') {
+            setTimeout(() => {
+                if (!window._bpMapInitialized) {
+                    bpInitMap(window._bpInitLat, window._bpInitLng);
+                } else if (bpMap) {
+                    bpMap.resize();
+                }
+            }, 150);
+        }
+    }
+}
+
+function bpHandleLogoSelect(input) {
+    if (input.files && input.files[0]) {
+        bpLogoChanged = true;
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            const preview = document.getElementById('bp-logo-preview');
+            const placeholder = document.getElementById('bp-logo-placeholder');
+            preview.src = e.target.result;
+            preview.style.display = 'block';
+            if (placeholder) placeholder.style.display = 'none';
+        }
+        reader.readAsDataURL(input.files[0]);
+    }
+}
+
+async function bpLoadInitialData() {
+    try {
+        const [profileRes, businessRes, catsRes, citiesRes] = await Promise.all([
+            fetch("/api/auth/me", { cache: 'no-store' }),
+            fetch("/api/businesses/me", { cache: 'no-store' }),
+            fetch("/api/categories"),
+            fetch("/api/locations/cities")
+        ]);
+
+        if (profileRes.status === 401 || businessRes.status === 401) {
+            logout();
+            return;
+        }
+
+        const profile = await profileRes.json();
+        const business = await businessRes.json();
+        const cats = await catsRes.json();
+        const cities = await citiesRes.json();
+
+        // Populate category select — API already filters IsActive=1, no need to check isActive
+        const catSelect = document.getElementById("bp-category");
+        catSelect.innerHTML = `<option value="">Seçiniz</option>`;
+        cats.forEach(c => {
+            catSelect.innerHTML += `<option value="${c.id}">${c.name}</option>`;
+        });
+        
+        const citySelect = document.getElementById("bp-city");
+        const taxCitySelect = document.getElementById("bp-taxcity");
+        citySelect.innerHTML = `<option value="">Seçiniz</option>`;
+        taxCitySelect.innerHTML = `<option value="">Seçiniz</option>`;
+        cities.forEach(c => {
+            citySelect.innerHTML += `<option value="${c.id}">${c.name}</option>`;
+            taxCitySelect.innerHTML += `<option value="${c.id}">${c.name}</option>`;
+        });
+
+        // Profile fields
+        document.getElementById("bp-fullname").value = profile.fullName || "";
+        document.getElementById("bp-profile-phone").value = profile.phone || "";
+        if(profile.tcKimlikNo) document.getElementById("bp-tc").value = "********" + profile.tcKimlikNo.slice(-3);
+        if(profile.businessType) document.getElementById("bp-bustype").value = profile.businessType;
+        document.getElementById("bp-email").value = profile.email || "";
+        
+        // Tax info
+        if (profile.taxCity) {
+            const tCity = cities.find(c => c.name === profile.taxCity);
+            if (tCity) {
+                taxCitySelect.value = tCity.id;
+                await bpLoadTaxOffices(tCity.id, profile.taxOffice);
+            }
+        }
+        document.getElementById("bp-taxno").value = profile.taxNumber || "";
+
+        // Business fields
+        document.getElementById("bp-name").value = business.name || "";
+        if (business.categoryId) {
+            catSelect.value = business.categoryId;
+        }
+        document.getElementById("bp-phone").value = business.phone || "";
+        
+        // Address cascade
+        if (business.cityId) {
+            citySelect.value = business.cityId;
+            await bpLoadDistricts(business.cityId, business.districtId);
+            if (business.districtId) {
+                await bpLoadNeighborhoods(business.districtId, business.neighborhoodId);
+            }
+        }
+        document.getElementById("bp-address").value = business.address || "";
+        
+        // Logo
+        const preview = document.getElementById("bp-logo-preview");
+        const placeholder = document.getElementById("bp-logo-placeholder");
+        if (business.logoPath) {
+            preview.src = business.logoPath + "?t=" + Date.now();
+            preview.style.display = "block";
+            if (placeholder) placeholder.style.display = "none";
+        } else {
+            preview.style.display = "none";
+            if (placeholder) placeholder.style.display = "block";
+        }
+        bpLogoChanged = false;
+        
+        // Hours
+        if (business.openTime) document.getElementById("bp-open").value = business.openTime.substring(0,5);
+        if (business.closeTime) document.getElementById("bp-close").value = business.closeTime.substring(0,5);
+
+        // Show content
+        document.getElementById("bp-loading").style.display = "none";
+        document.getElementById("bp-content").style.display = "flex";
+        
+        // Map
+        setTimeout(() => {
+            if (document.getElementById("bp-sec-address").style.display !== 'none') {
+                bpInitMap(business.latitude, business.longitude);
+            } else {
+                // Store coords for lazy init
+                window._bpInitLat = business.latitude;
+                window._bpInitLng = business.longitude;
+                window._bpMapInitialized = false;
+            }
+        }, 100);
+
+    } catch(e) {
+        console.error("Error loading business profile:", e);
+        const loadingDiv = document.getElementById("bp-loading");
+        if (loadingDiv) {
+            loadingDiv.innerHTML = `<div style="color:var(--danger); margin-bottom:12px;">İşletme bilgileri yüklenemedi.</div><button class="outline-button" onclick="bpLoadInitialData()">Tekrar Dene</button>`;
+        } else {
+            showToast("Veriler yüklenirken hata oluştu.");
+        }
+    }
+}
+
+async function bpLoadTaxOffices(cityId, preselectName) {
+    if(!cityId) cityId = document.getElementById("bp-taxcity").value;
+    const toSelect = document.getElementById("bp-taxoffice");
+    toSelect.innerHTML = `<option value="">Seçiniz</option>`;
+    if(!cityId) return;
+    
+    try {
+        const res = await fetch(`/api/locations/cities/${cityId}/tax-offices`);
+        const offices = await res.json();
+        offices.forEach(o => {
+            toSelect.innerHTML += `<option value="${o.name}">${o.name}</option>`;
+        });
+        if(preselectName) toSelect.value = preselectName;
+    } catch(e) { console.error("Tax offices load error:", e); }
+}
+
+async function bpLoadDistricts(cityId, preselectId) {
+    if(!cityId) cityId = document.getElementById("bp-city").value;
+    const distSelect = document.getElementById("bp-district");
+    distSelect.innerHTML = `<option value="">Seçiniz</option>`;
+    document.getElementById("bp-neighborhood-search").value = "";
+    document.getElementById("bp-neighborhood-id").value = "";
+    bpNeighborhoodsCache = [];
+    if(!cityId) return;
+    
+    try {
+        const res = await fetch(`/api/locations/cities/${cityId}/districts`);
+        const districts = await res.json();
+        districts.forEach(d => {
+            distSelect.innerHTML += `<option value="${d.id}">${d.name}</option>`;
+        });
+        if(preselectId) {
+            distSelect.value = preselectId;
+        }
+    } catch(e) { console.error("Districts load error:", e); }
+}
+
+async function bpLoadNeighborhoods(distId, preselectId) {
+    if(!distId) distId = document.getElementById("bp-district").value;
+    document.getElementById("bp-neighborhood-search").value = "";
+    document.getElementById("bp-neighborhood-id").value = "";
+    if(!distId) {
+        bpNeighborhoodsCache = [];
+        return;
+    }
+    
+    try {
+        const res = await fetch(`/api/locations/districts/${distId}/neighborhoods`);
+        bpNeighborhoodsCache = await res.json();
+        if(preselectId) {
+            const n = bpNeighborhoodsCache.find(x => x.id == preselectId);
+            if(n) {
+                document.getElementById("bp-neighborhood-search").value = n.name;
+                document.getElementById("bp-neighborhood-id").value = n.id;
+            }
+        }
+    } catch(e) { console.error("Neighborhoods load error:", e); }
+}
+
+function bpFilterNeighborhoods(q) {
+    const dropdown = document.getElementById("bp-neighborhood-dropdown");
+    dropdown.innerHTML = "";
+    if(!q) { dropdown.style.display="none"; return; }
+    
+    const filtered = bpNeighborhoodsCache.filter(n => n.name.toLowerCase().includes(q.toLowerCase())).slice(0,20);
+    if(filtered.length === 0) {
+        dropdown.innerHTML = `<div style="padding:8px 12px; color:#999; font-size:13px;">Sonuç bulunamadı</div>`;
+    } else {
+        filtered.forEach(n => {
+            const div = document.createElement("div");
+            div.style.cssText = "padding:8px 12px; cursor:pointer; border-bottom:1px solid #f1f5f9; font-size:13px;";
+            div.innerText = n.name;
+            div.onmouseenter = () => div.style.background = "#f1f5f9";
+            div.onmouseleave = () => div.style.background = "#fff";
+            div.onmousedown = (e) => {
+                e.preventDefault();
+                document.getElementById("bp-neighborhood-search").value = n.name;
+                document.getElementById("bp-neighborhood-id").value = n.id;
+                dropdown.style.display="none";
+            };
+            dropdown.appendChild(div);
+        });
+    }
+    dropdown.style.display="block";
+}
+
+document.addEventListener("click", (e) => {
+    const search = document.getElementById("bp-neighborhood-search");
+    const drop = document.getElementById("bp-neighborhood-dropdown");
+    if(search && drop && e.target !== search && !drop.contains(e.target)) {
+        drop.style.display = "none";
+    }
+});
+
+function bpInitMap(lat, lng) {
+    if (bpMap) { bpMap.remove(); bpMap = null; bpMarker = null; }
+    
+    let center = [35.3213, 39.0590];
+    let zoom = 5;
+    if(lat && lng) {
+        center = [parseFloat(lng), parseFloat(lat)];
+        zoom = 14;
+        document.getElementById("bp-lat").value = lat;
+        document.getElementById("bp-lng").value = lng;
+    }
+    
+    bpMap = new maplibregl.Map({
+        container: 'bp-map',
+        style: 'https://tiles.openfreemap.org/styles/positron',
+        center: center,
+        zoom: zoom
+    });
+    
+    if(lat && lng) {
+        bpMarker = new maplibregl.Marker({ draggable: true, color: "#2563eb" })
+            .setLngLat([parseFloat(lng), parseFloat(lat)])
+            .addTo(bpMap);
+            
+        bpMarker.on('dragend', () => {
+            const lngLat = bpMarker.getLngLat();
+            document.getElementById("bp-lat").value = lngLat.lat;
+            document.getElementById("bp-lng").value = lngLat.lng;
+        });
+    }
+    
+    bpMap.on('click', (e) => {
+        if(!bpMarker) {
+            bpMarker = new maplibregl.Marker({ draggable: true, color: "#2563eb" })
+                .setLngLat(e.lngLat)
+                .addTo(bpMap);
+            bpMarker.on('dragend', () => {
+                const lngLat = bpMarker.getLngLat();
+                document.getElementById("bp-lat").value = lngLat.lat;
+                document.getElementById("bp-lng").value = lngLat.lng;
+            });
+        } else {
+            bpMarker.setLngLat(e.lngLat);
+        }
+        document.getElementById("bp-lat").value = e.lngLat.lat;
+        document.getElementById("bp-lng").value = e.lngLat.lng;
+    });
+    
+    window._bpMapInitialized = true;
+}
+
+function bpUseMyLocation() {
+    // Lazy init map if needed
+    if (!window._bpMapInitialized) {
+        bpInitMap(null, null);
+    }
+    if(navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition((pos) => {
+            const lat = pos.coords.latitude;
+            const lng = pos.coords.longitude;
+            if (bpMap) bpMap.flyTo({ center: [lng, lat], zoom: 15 });
+            if(!bpMarker) {
+                bpMarker = new maplibregl.Marker({ draggable: true, color: "#2563eb" })
+                    .setLngLat([lng, lat])
+                    .addTo(bpMap);
+                bpMarker.on('dragend', () => {
+                    const lngLat = bpMarker.getLngLat();
+                    document.getElementById("bp-lat").value = lngLat.lat;
+                    document.getElementById("bp-lng").value = lngLat.lng;
+                });
+            } else {
+                bpMarker.setLngLat([lng, lat]);
+            }
+            document.getElementById("bp-lat").value = lat;
+            document.getElementById("bp-lng").value = lng;
+        }, () => {
+            showToast("Konum alınamadı.");
+        });
+    }
+}
+
+async function bpSaveAll() {
+    const btn = document.getElementById("bp-save-all-btn");
+    const origText = btn.innerText;
+    btn.innerText = "Kaydediliyor...";
+    btn.disabled = true;
+    btn.style.opacity = "0.7";
+
+    const errors = [];
+
+    try {
+        // 1. Upload Logo if changed
+        if (bpLogoChanged) {
+            const fileInput = document.getElementById("bp-logo-file");
+            if (fileInput && fileInput.files[0]) {
+                const formData = new FormData();
+                formData.append("file", fileInput.files[0]);
+                formData.append("type", "logo");
+                
+                const logoRes = await fetch("/api/businesses/me/upload", {
+                    method: "POST",
+                    body: formData
+                });
+                if (!logoRes.ok) {
+                    const errData = await logoRes.json().catch(() => ({}));
+                    errors.push("Logo: " + (errData.message || "Yüklenemedi"));
+                }
+            }
+        }
+
+        // 2. Save Profile Data
+        const tcVal = document.getElementById("bp-tc").value;
+        const citySel = document.getElementById("bp-taxcity");
+        let taxCityVal = citySel.options[citySel.selectedIndex]?.text;
+        if(taxCityVal === "Seçiniz") taxCityVal = null;
+        
+        const profilePayload = {
+            fullName: document.getElementById("bp-fullname").value || null,
+            phone: document.getElementById("bp-profile-phone").value || null,
+            businessType: document.getElementById("bp-bustype").value || null,
+            taxCity: taxCityVal,
+            taxOffice: document.getElementById("bp-taxoffice").value || null,
+            taxNumber: document.getElementById("bp-taxno").value || null
+        };
+        if(tcVal && !tcVal.includes("*")) {
+            profilePayload.tcKimlikNo = tcVal;
+        }
+
+        const pRes = await fetch("/api/auth/me/profile", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(profilePayload)
+        });
+        if (!pRes.ok) {
+            const errData = await pRes.json().catch(() => ({}));
+            errors.push("Yetkili bilgileri: " + (errData.message || "Kaydedilemedi"));
+        }
+
+        // 3. Save Business Data
+        const lat = document.getElementById("bp-lat").value;
+        const lng = document.getElementById("bp-lng").value;
+        const businessPayload = {
+            name: document.getElementById("bp-name").value || null,
+            categoryId: parseInt(document.getElementById("bp-category").value) || null,
+            phone: document.getElementById("bp-phone").value || null,
+            cityId: parseInt(document.getElementById("bp-city").value) || null,
+            districtId: parseInt(document.getElementById("bp-district").value) || null,
+            neighborhoodId: parseInt(document.getElementById("bp-neighborhood-id").value) || null,
+            address: document.getElementById("bp-address").value || null,
+            latitude: lat ? parseFloat(lat) : null,
+            longitude: lng ? parseFloat(lng) : null,
+            openTime: document.getElementById("bp-open").value || null,
+            closeTime: document.getElementById("bp-close").value || null
+        };
+
+        const bRes = await fetch("/api/businesses/me", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(businessPayload)
+        });
+        if (!bRes.ok) {
+            const errData = await bRes.json().catch(() => ({}));
+            errors.push("İşletme bilgileri: " + (errData.message || "Kaydedilemedi"));
+        }
+
+        if (errors.length > 0) {
+            showToast("Hata: " + errors.join(", "));
+        } else {
+            showToast("İşletme bilgileriniz güncellendi.");
+        }
+        
+        // Reload to resync with DB
+        await bpLoadInitialData();
+
+    } catch (e) {
+        console.error("Save error:", e);
+        showToast(e.message || "Kaydetme işlemi başarısız.");
+    } finally {
+        btn.innerText = origText;
+        btn.disabled = false;
+        btn.style.opacity = "1";
+    }
+}
+
+function bpEditEmail() {
+    const newEmail = prompt("Yeni e-posta adresini girin:");
+    if(newEmail) {
+        fetch("/api/auth/me/email", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ newEmail })
+        }).then(async res => {
+            if (res.ok) {
+                document.getElementById("bp-email").value = newEmail;
+                showToast("E-posta güncellendi.");
+            } else {
+                const err = await res.json().catch(() => ({}));
+                showToast(err.message || "E-posta güncellenemedi.");
+            }
+        });
+    }
+}
+
+function bpEditPassword() {
+    const current = prompt("Mevcut şifrenizi girin:");
+    if(!current) return;
+    const newP = prompt("Yeni şifrenizi girin (en az 6 karakter):");
+    if(!newP) return;
+    const confirmP = prompt("Yeni şifrenizi tekrar girin:");
+    if(newP !== confirmP) {
+        showToast("Şifreler eşleşmiyor!");
+        return;
+    }
+    fetch("/api/auth/me/password", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currentPassword: current, newPassword: newP, confirmPassword: confirmP })
+    }).then(async res => {
+        if(res.ok) showToast("Şifreniz güncellendi.");
+        else {
+            const err = await res.json().catch(() => ({}));
+            showToast(err.message || "Şifre güncellenemedi.");
+        }
+    });
+}
+
+// --- END BUSINESS PROFILE ---

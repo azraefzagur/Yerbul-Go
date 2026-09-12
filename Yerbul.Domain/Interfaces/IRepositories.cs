@@ -16,6 +16,7 @@ public interface IProfileRepository {
 
 public interface IBusinessRepository {
     Task<Business?> GetByIdAsync(int id);
+    Task<Business?> GetByOwnerIdAsync(int ownerUserId);
     Task<IEnumerable<Business>> GetAllActiveAsync(int? cityId, int? districtId, int? categoryId = null, string? search = null);
     Task<int> AddAsync(Business business);
     Task UpdateAsync(Business business);
@@ -39,6 +40,7 @@ public interface ILocationRepository {
     Task<IEnumerable<City>> GetCitiesAsync();
     Task<IEnumerable<District>> GetDistrictsByCityAsync(int cityId);
     Task<IEnumerable<Neighborhood>> GetNeighborhoodsByDistrictAsync(int districtId);
+    Task<IEnumerable<TaxOffice>> GetTaxOfficesByCityAsync(int cityId);
 }
 
 public interface IReviewRepository {

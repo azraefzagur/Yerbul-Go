@@ -85,7 +85,7 @@ public class ChatController : ControllerBase
         else if ((msg.Contains("kafe") || msg.Contains("kahve") ? 1 : 0) + 
                  (msg.Contains("restoran") || msg.Contains("yemek") ? 1 : 0) + 
                  (msg.Contains("market") || msg.Contains("alışveriş") ? 1 : 0) + 
-                 (msg.Contains("eczane") ? 1 : 0) >= 2) {
+                 (msg.Contains("kafe") ? 1 : 0) >= 2) {
             
             var activities = new List<(string Cat, int Index)>();
             int idxKafe = Math.Min(msg.IndexOf("kafe") == -1 ? int.MaxValue : msg.IndexOf("kafe"), msg.IndexOf("kahve") == -1 ? int.MaxValue : msg.IndexOf("kahve"));
@@ -97,8 +97,7 @@ public class ChatController : ControllerBase
             int idxMarket = Math.Min(msg.IndexOf("market") == -1 ? int.MaxValue : msg.IndexOf("market"), msg.IndexOf("alışveriş") == -1 ? int.MaxValue : msg.IndexOf("alışveriş"));
             if (idxMarket != int.MaxValue) activities.Add(("Market", idxMarket));
             
-            int idxEczane = msg.IndexOf("eczane");
-            if (idxEczane != -1) activities.Add(("Eczane", idxEczane));
+            
             
             var orderedActivities = activities.OrderBy(a => a.Index).Select(a => a.Cat).ToList();
             intent = new ChatIntent { Action = "plan", PlanParams = new PlanParams { Preferences = orderedActivities } };
@@ -106,7 +105,7 @@ public class ChatController : ControllerBase
         else if (msg.Contains("plan yap") || msg.Contains("rota oluştur") || msg.Contains("plan oluştur")) {
             intent = new ChatIntent { Action = "plan", PlanParams = new PlanParams { Preferences = new List<string> { "kahve", "gezmek", "yemek" } } };
         }
-        else if (msg.Contains("kafe") || msg.Contains("market") || msg.Contains("restoran") || msg.Contains("eczane") || msg.Contains("kahve") || msg.Contains("yemek") || msg.Contains("gez")) {
+        else if (msg.Contains("kafe") || msg.Contains("market") || msg.Contains("restoran") || msg.Contains("kahve") || msg.Contains("yemek") || msg.Contains("gez")) {
             bool isDecision = msg.Contains("iyi") || msg.Contains("puan") || msg.Contains("uzak olmasın") || msg.Contains("uygun") || msg.Contains("kampanya");
             intent = new ChatIntent { 
                 Action = isDecision ? "decision" : "search", 
@@ -115,7 +114,7 @@ public class ChatController : ControllerBase
             if (msg.Contains("kafe") || msg.Contains("kahve")) intent.SearchParams.Category = "Kafe";
             else if (msg.Contains("market")) intent.SearchParams.Category = "Market";
             else if (msg.Contains("restoran") || msg.Contains("yemek")) intent.SearchParams.Category = "Restoran";
-            else if (msg.Contains("eczane")) intent.SearchParams.Category = "Eczane";
+            
 
             if (msg.Contains("iyi") || msg.Contains("puan")) intent.SearchParams.PreferHighRating = true;
             if (msg.Contains("kampanya")) intent.SearchParams.PreferCampaign = true;
@@ -394,7 +393,7 @@ public class ChatController : ControllerBase
                     if (prefLower.Contains("coffee") || prefLower.Contains("kafe") || prefLower.Contains("kahve")) { mappedCatId = 2; expectedCatName = "Kafe"; }
                     else if (prefLower.Contains("food") || prefLower.Contains("yemek") || prefLower.Contains("restoran") || prefLower.Contains("restaurant")) { mappedCatId = 1; expectedCatName = "Restoran"; }
                     else if (prefLower.Contains("shopping") || prefLower.Contains("market") || prefLower.Contains("alışveriş")) { mappedCatId = 7; expectedCatName = "Market"; }
-                    else if (prefLower.Contains("health") || prefLower.Contains("eczane") || prefLower.Contains("pharmacy")) { mappedCatId = 8; expectedCatName = "Eczane"; }
+                    
                     else if (prefLower.Contains("sightseeing") || prefLower.Contains("gezmek")) {
                         // Attempt fallback to Kafe or Restoran for sightseeing since we have no tourist spots in DB
                         mappedCatId = index % 2 == 0 ? 2 : 1; 

@@ -46,6 +46,11 @@ public class BusinessRepository : IBusinessRepository {
         return await conn.QuerySingleOrDefaultAsync<Business>("SELECT * FROM Businesses WHERE Id = @Id", new { Id = id });
     }
 
+    public async Task<Business?> GetByOwnerIdAsync(int ownerUserId) {
+        using var conn = _factory.CreateConnection();
+        return await conn.QuerySingleOrDefaultAsync<Business>("SELECT * FROM Businesses WHERE OwnerUserId = @OwnerUserId", new { OwnerUserId = ownerUserId });
+    }
+
     public async Task<IEnumerable<Business>> GetAllActiveAsync(int? cityId, int? districtId, int? categoryId = null, string? search = null) {
         using var conn = _factory.CreateConnection();
         var sql = "SELECT * FROM Businesses WHERE IsActive = 1 AND IsApproved = 1";
@@ -66,7 +71,13 @@ public class BusinessRepository : IBusinessRepository {
 
     public async Task UpdateAsync(Business business) {
         using var conn = _factory.CreateConnection();
-        var sql = @"UPDATE Businesses SET Name = @Name, Description = @Description, Phone = @Phone,
+        var sql = @"UPDATE Businesses SET 
+                    Name = @Name, Description = @Description, Phone = @Phone,
+                    CategoryId = @CategoryId, Address = @Address,
+                    CityId = @CityId, DistrictId = @DistrictId, NeighborhoodId = @NeighborhoodId,
+                    Latitude = @Latitude, Longitude = @Longitude,
+                    OpenTime = @OpenTime, CloseTime = @CloseTime,
+                    LogoPath = @LogoPath, CoverImagePath = @CoverImagePath,
                     IsApproved = @IsApproved, IsActive = @IsActive, UpdatedAt = @UpdatedAt
                     WHERE Id = @Id";
         await conn.ExecuteAsync(sql, business);
@@ -90,6 +101,11 @@ public class LocationRepository : ILocationRepository {
     public async Task<IEnumerable<District>> GetDistrictsByCityAsync(int cityId) {
         using var conn = _factory.CreateConnection();
         return await conn.QueryAsync<District>("SELECT * FROM Districts WHERE CityId = @CityId ORDER BY Name ASC", new { CityId = cityId });
+    }
+
+        public async Task<IEnumerable<TaxOffice>> GetTaxOfficesByCityAsync(int cityId) {
+        using var conn = _factory.CreateConnection();
+        return await conn.QueryAsync<TaxOffice>("SELECT * FROM TaxOffices WHERE CityId = @CityId AND IsActive = 1 ORDER BY Name ASC", new { CityId = cityId });
     }
 
     public async Task<IEnumerable<Neighborhood>> GetNeighborhoodsByDistrictAsync(int districtId) {

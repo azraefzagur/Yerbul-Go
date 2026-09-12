@@ -20,6 +20,9 @@ Proje, varsayılan olarak yerel SQL Server kurulumunuza (`.`) bağlanır ve `Yer
    - `database/001_create_tables.sql`
    - `database/002_seed_data.sql`
    - `database/003_seed_locations.sql`
+   - `database/004_add_lat_lon.sql`
+   - `database/fix_categories.sql`
+   - `database/005_seed_demo_businesses.sql`
 
 *(Eğer veritabanı bağlantı cümlenizi değiştirmek isterseniz, `Yerbul.Web/appsettings.json` dosyası içerisindeki `DefaultConnection` ayarını güncelleyebilirsiniz.)*
 
