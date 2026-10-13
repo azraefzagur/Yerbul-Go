@@ -3155,6 +3155,114 @@ svg {
     border-color: var(--muted);
 }
 
+/* Business follow cards and count */
+.follow-business-card,
+.followed-business-card {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 16px;
+    background: var(--surface-primary);
+    border: 1px solid var(--border-primary);
+    border-radius: 14px;
+    color: var(--text-primary);
+}
+
+.follow-business-card:hover,
+.followed-business-main:hover {
+    background: var(--surface-hover);
+}
+
+.followed-business-card {
+    margin-bottom: 12px;
+    justify-content: space-between;
+}
+
+.followed-business-main {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-width: 0;
+    flex: 1;
+    border-radius: 8px;
+}
+
+.follow-business-logo {
+    width: 64px;
+    height: 64px;
+    flex: 0 0 64px;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border-radius: 50%;
+    background: var(--surface-secondary);
+    color: var(--accent-primary);
+}
+
+.follow-business-logo img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.follow-business-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    flex: 1;
+}
+
+.follow-business-copy strong {
+    overflow-wrap: anywhere;
+}
+
+.follow-business-copy small,
+.follow-count {
+    color: var(--text-muted);
+    font-size: 13px;
+}
+
+.follow-toggle {
+    min-width: 140px;
+    padding: 10px 14px;
+}
+
+.follow-toggle:disabled {
+    opacity: .6;
+    cursor: wait;
+}
+
+.follow-empty {
+    padding: 32px 20px;
+    text-align: center;
+    background: var(--surface-primary);
+    border: 1px solid var(--border-primary);
+    border-radius: 14px;
+    color: var(--text-muted);
+}
+
+.follow-search-pages {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 24px;
+    color: var(--text-muted);
+}
+
+@media (max-width: 580px) {
+    .followed-business-card {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .followed-business-card .follow-toggle {
+        width: 100%;
+    }
+}
+
 
 /* MENU STYLES */
 .menu-page-container {
@@ -4791,6 +4899,49 @@ body.menu-modal-open {
 }
 
 /* 11. Business Detail Page */
+[data-theme="dark"] .business-detail-page .business-detail-near {
+    background: var(--surface-secondary) !important;
+    color: var(--text-secondary) !important;
+}
+
+[data-theme="dark"] .business-detail-page .business-detail-high {
+    background: var(--success-background) !important;
+    color: var(--success-text) !important;
+}
+
+[data-theme="dark"] .business-detail-page .business-detail-promo {
+    background: var(--warning-background) !important;
+    color: var(--warning-text) !important;
+}
+
+[data-theme="dark"] .business-detail-page .business-detail-insight,
+[data-theme="dark"] .business-detail-page .business-detail-campaign {
+    background: var(--surface-elevated) !important;
+    border-color: var(--border-primary) !important;
+}
+
+[data-theme="dark"] .business-detail-page .business-detail-insight h3,
+[data-theme="dark"] .business-detail-page .business-detail-insight p {
+    color: var(--text-primary) !important;
+}
+
+[data-theme="dark"] .business-detail-page .business-detail-campaign h3,
+[data-theme="dark"] .business-detail-page .business-detail-campaign span {
+    color: var(--warning-text) !important;
+}
+
+[data-theme="dark"] .business-detail-page .business-detail-campaign .primary-button {
+    background: var(--warning-background) !important;
+    border-color: var(--warning-text) !important;
+    color: var(--warning-text) !important;
+}
+
+[data-theme="dark"] .business-detail-page .business-detail-call {
+    background: var(--success-background) !important;
+    border-color: var(--success-text) !important;
+    color: var(--success-text) !important;
+}
+
 [data-theme="dark"] .business-header {
     background: var(--surface-primary);
     border-color: var(--border-primary);

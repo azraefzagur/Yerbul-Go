@@ -1,7 +1,10 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
 
 namespace Yerbul.Web.Controllers.Admin;
 
+[Authorize(Policy = "ActiveAdmin")]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("Admin/[controller]")]
 public class PopupAdsController : Controller {
     
@@ -12,14 +15,10 @@ public class PopupAdsController : Controller {
     }
 
     [HttpGet("Create")]
-    public IActionResult Create() {
-        return View();
-    }
+    public IActionResult Create() => NotFound();
 
     [HttpPost("Create")]
-    public IActionResult Create(string title, string linkUrl, string targetPages) {
-        // Yeni popup reklam DB'ye eklenir
-        TempData["SuccessMessage"] = "Yeni reklam başarıyla eklendi.";
-        return RedirectToAction("Index");
-    }
+    [ValidateAntiForgeryToken]
+    public IActionResult Create(string title, string linkUrl, string targetPages) =>
+        StatusCode(StatusCodes.Status501NotImplemented, new { Message = "Popup reklam oluşturma bu sürümde kullanılamıyor." });
 }

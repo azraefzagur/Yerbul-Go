@@ -1,0 +1,16 @@
+@model Yerbul.Domain.Entities.AdminBusinessCounts
+@{
+    ViewData["Title"] = "Genel Bakış";
+    ViewData["AdminSection"] = "dashboard";
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+}
+
+<div class="admin-page-heading">
+    <h1>Genel Bakış</h1>
+    <p>İşletme başvurularının güncel durumu</p>
+</div>
+<div class="admin-summary-grid">
+    <a class="admin-summary-card" href="/admin/businesses?status=pending"><span>Onay Bekleyen</span><strong>@Model.Pending</strong></a>
+    <a class="admin-summary-card" href="/admin/businesses?status=approved"><span>Onaylanan</span><strong>@Model.Approved</strong></a>
+    <a class="admin-summary-card" href="/admin/businesses?status=rejected"><span>Reddedilen</span><strong>@Model.Rejected</strong></a>
+</div>

@@ -1,43 +1,63 @@
+using System.Security.Claims;
+using System.IdentityModel.Tokens.Jwt;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Yerbul.Domain.Interfaces;
+using Yerbul.Web.Models;
 
 namespace Yerbul.Web.Controllers.Admin;
 
-[Route("Admin/[controller]")]
-public class BusinessesController : Controller {
-    
-    private readonly IBusinessRepository _businessRepository;
+[Authorize(Policy = "ActiveAdmin")]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+[Route("admin/businesses")]
+public sealed class BusinessesController : Controller {
+    private readonly IAdminBusinessRepository _applications;
+    public BusinessesController(IAdminBusinessRepository applications) => _applications = applications;
 
-    public BusinessesController(IBusinessRepository businessRepository) {
-        _businessRepository = businessRepository;
+    [HttpGet("")]
+    public async Task<IActionResult> Index([FromQuery] string status = "pending") {
+        if (status is not ("pending" or "approved" or "rejected")) return BadRequest();
+        ViewData["Status"] = status;
+        ViewData["Counts"] = await _applications.GetCountsAsync();
+        var applications = await _applications.GetApplicationsAsync(status);
+        return View("~/Views/AdminBusinesses/Index.cshtml", applications);
     }
 
-    [HttpGet]
-    public async Task<IActionResult> Index() {
-        // Normalde sadece "Bekleyen" işletmeler getirilir
-        // Mock veri dönüyoruz, altyapı tamam
-        ViewBag.PendingCount = 5;
-        return View();
+    [HttpGet("{id:int}")]
+    public async Task<IActionResult> Details(int id) {
+        var application = await _applications.GetApplicationAsync(id);
+        if (application == null) return NotFound();
+        var decisions = await _applications.GetDecisionsAsync(id);
+        return View("~/Views/AdminBusinesses/Details.cshtml", new AdminBusinessDetailViewModel(application, decisions));
     }
 
-    [HttpPost("Approve/{id}")]
-    public async Task<IActionResult> Approve(int id) {
-        // var business = await _businessRepository.GetByIdAsync(id);
-        // business.IsApproved = true;
-        // await _businessRepository.UpdateAsync(business);
-        
-        TempData["SuccessMessage"] = "İşletme başarıyla onaylandı.";
-        return RedirectToAction("Index");
-    }
+    [HttpPost("{id:int}/approve")]
+    [ValidateAntiForgeryToken]
+    public Task<IActionResult> Approve(int id) => Decide(id, "approved", null);
 
-    [HttpPost("Reject/{id}")]
-    public async Task<IActionResult> Reject(int id, string reason) {
-        // var business = await _businessRepository.GetByIdAsync(id);
-        // business.IsApproved = false;
-        // business.RejectionReason = reason;
-        // await _businessRepository.UpdateAsync(business);
-        
-        TempData["SuccessMessage"] = "İşletme reddedildi.";
-        return RedirectToAction("Index");
+    [HttpPost("{id:int}/reject")]
+    [ValidateAntiForgeryToken]
+    public Task<IActionResult> Reject(int id, [FromForm] string? reason) => Decide(id, "rejected", reason);
+
+    private async Task<IActionResult> Decide(int id, string decision, string? reason) {
+        if (decision == "rejected" && (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > 1000)) {
+            TempData["ErrorMessage"] = "Ret gerekçesi 1–1000 karakter olmalıdır.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+        var idClaim = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue(JwtRegisteredClaimNames.Sub);
+        if (!int.TryParse(idClaim, out var adminId)) return Forbid();
+
+        try {
+            var decided = await _applications.DecideAsync(id, adminId, decision, reason);
+            if (!decided) {
+                TempData["ErrorMessage"] = "Başvuru beklemede değil veya bulunamadı; işlem yapılmadı.";
+                return RedirectToAction(nameof(Details), new { id });
+            }
+        } catch (UnauthorizedAccessException) {
+            return Forbid();
+        }
+
+        TempData["SuccessMessage"] = decision == "approved" ? "İşletme onaylandı." : "İşletme gerekçesiyle reddedildi.";
+        return RedirectToAction(nameof(Details), new { id });
     }
 }

@@ -1,20 +1,18 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Yerbul.Domain.Interfaces;
 
 namespace Yerbul.Web.Controllers.Admin;
 
-// Not: [Authorize(Roles = "admin")] eklenmelidir.
-[Route("Admin/[controller]")]
-public class DashboardController : Controller {
-    
-    [HttpGet]
-    public IActionResult Index() {
-        // İstatistikler (Mock)
-        ViewBag.TotalBusinesses = 1250;
-        ViewBag.PendingApprovals = 45;
-        ViewBag.TranslationQueue = 120;
-        ViewBag.AvgAIScore = 8.4;
-        
-        return View();
-        // View("Index", "_AdminLayout") olarak dönecektir.
-    }
+[Authorize(Policy = "ActiveAdmin")]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+[Route("admin")]
+public sealed class DashboardController : Controller {
+    private readonly IAdminBusinessRepository _applications;
+    public DashboardController(IAdminBusinessRepository applications) => _applications = applications;
+
+    [HttpGet("")]
+    [HttpGet("dashboard")]
+    public async Task<IActionResult> Index() =>
+        View("~/Views/AdminDashboard/Index.cshtml", await _applications.GetCountsAsync());
 }

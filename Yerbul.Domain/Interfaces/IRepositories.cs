@@ -6,6 +6,7 @@ public interface IUserRepository {
     Task<User?> GetByEmailAsync(string email);
     Task<int> AddAsync(User user);
     Task UpdateAsync(User user);
+    Task<bool> UpdatePasswordHashAsync(int userId, string expectedHash, string newHash);
 }
 
 public interface IProfileRepository {
@@ -21,6 +22,15 @@ public interface IBusinessRepository {
     Task<int> AddAsync(Business business);
     Task UpdateAsync(Business business);
     Task DeleteAsync(int id);
+}
+
+public interface IBusinessFollowRepository {
+    Task<(IEnumerable<FollowedBusinessSummary> Items, int Total)> SearchAsync(string query, int page, int pageSize);
+    Task<IEnumerable<FollowedBusinessSummary>> GetFollowingAsync(int userId);
+    Task<int> GetFollowerCountAsync(int businessId);
+    Task<bool> IsFollowingAsync(int userId, int businessId);
+    Task<bool> FollowAsync(int userId, int businessId);
+    Task UnfollowAsync(int userId, int businessId);
 }
 
 public interface ICampaignRepository {

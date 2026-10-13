@@ -19,17 +19,17 @@ public class BusinessesController : ControllerBase {
         return Ok(businesses);
     }
 
-    [HttpGet("{id}")]
+    [HttpGet("{id:int}")]
     public async Task<IActionResult> GetBusiness(int id) {
         var business = await _businessRepository.GetByIdAsync(id);
-        if (business == null) return NotFound();
+        if (business == null || !business.IsActive || !business.IsApproved) return NotFound();
         return Ok(business);
     }
 
-    [HttpGet("{id}/menu")]
+    [HttpGet("{id:int}/menu")]
     public async Task<IActionResult> GetBusinessMenu(int id, [FromServices] Yerbul.Domain.Interfaces.IMenuRepository menuRepository) {
         var business = await _businessRepository.GetByIdAsync(id);
-        if (business == null) return NotFound(new { Message = "İşletme bulunamadı." });
+        if (business == null || !business.IsActive || !business.IsApproved) return NotFound(new { Message = "İşletme bulunamadı." });
 
         var categories = await menuRepository.GetCategoriesByBusinessIdAsync(id);
         var categoriesWithItems = new System.Collections.Generic.List<object>();

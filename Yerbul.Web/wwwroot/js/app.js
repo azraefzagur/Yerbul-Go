@@ -148,7 +148,7 @@ window.renderMapMarkers = function() {
                     ${ratingStr}
                 </div>
                 <div style="display:flex; gap:6px; margin-top:8px;">
-                    <button class="outline-button" onclick="event.stopPropagation(); window.history.pushState({}, '', '/business-detail?id=${b.id}'); route();" style="flex:1; height:32px; font-size:12px; padding:6px 10px;">Detay</button>
+                    <button class="outline-button" onclick="event.stopPropagation(); window.openBusinessDetail(${b.id});" style="flex:1; height:32px; font-size:12px; padding:6px 10px;">Detay</button>
                     <button class="outline-button" onclick="event.stopPropagation(); window.toggleFavoriteAction(this, ${b.id}, '${(b.name||'').replace(/'/g,"\'").replace(/"/g,"&quot;")}', ${b.categoryId||null}, ${b.rating||0}, '${b.coverImagePath||''}', null, null)" style="flex:1; height:32px; font-size:12px; padding:6px 10px;">Kaydet</button>
                 </div>
             </div>
@@ -896,7 +896,7 @@ window.renderFrequentVisitsModalContent = function() {
                         <button type="button" class="frequent-modal-btn-focus" onclick="window.focusBusinessOnMap(${b.id}); window.closeFrequentVisitsModal();">
                             ${icons.target} Haritada Göster
                         </button>
-                        <button type="button" class="frequent-modal-btn-detail" onclick="window.history.pushState({}, '', '/business-detail?id=${b.id}'); route(); window.closeFrequentVisitsModal();">
+                        <button type="button" class="frequent-modal-btn-detail" onclick="window.openBusinessDetail(${b.id}); window.closeFrequentVisitsModal();">
                             Detaylar
                         </button>
                     </div>
@@ -944,6 +944,10 @@ async function renderHome(active = "home") {
                 window.profileCache = null;
             } else if (meRes.ok) {
                 profileData = await meRes.json();
+                if (profileData.role === 'admin' && profileData.redirectUrl === '/admin') {
+                    window.location.assign('/admin');
+                    return;
+                }
                 window.profileCache = window.profileCache || {};
                 window.profileCache.profileData = profileData;
                 if (profileData.preferences) {
@@ -1045,13 +1049,14 @@ async function renderHome(active = "home") {
         // Business Dashboard Logic
         let businessName = "Bilgi Bulunamadı";
         let businessCategory = "Kategori Belirtilmedi";
-        let isApprovedText = "Onay Bekliyor";
+        let isApprovedText = "Onay Bekleniyor";
+        const rejectionReason = businessData?.rejectionReason?.trim() || "";
         
         if (businessData) {
             businessName = businessData.name || businessName;
             const bCat = allCats.find(c => c.id === businessData.categoryId);
             businessCategory = bCat ? bCat.name : businessCategory;
-            isApprovedText = businessData.isApproved ? 'Onaylı İşletme' : 'Onay Bekliyor';
+            isApprovedText = businessData.isApproved ? 'Onaylı İşletme' : rejectionReason ? 'Başvuru Reddedildi' : 'Onay Bekleniyor';
         } else if (profileData) {
             businessName = profileData.fullName ? profileData.fullName + " İşletmesi" : businessName;
             const pCat = allCats.find(c => c.id === parseInt(profileData.businessType));
@@ -1110,8 +1115,10 @@ async function renderHome(active = "home") {
                             <h2 style="margin: 0; font-size: 24px; color: var(--text); overflow-wrap: anywhere;">${businessName}</h2>
                             <div style="display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; font-size: 14px; color: var(--subtext);">
                                 <span style="display: flex; align-items: center; gap: 4px;">${icons.grid} ${businessCategory}</span>
-                                <span style="display: flex; align-items: center; gap: 4px; color: ${businessData?.isApproved ? 'var(--success-text)' : 'var(--text-muted)'};">${icons.check} ${isApprovedText}</span>
+                                <span style="display: flex; align-items: center; gap: 4px; color: ${businessData?.isApproved ? 'var(--success-text)' : rejectionReason ? 'var(--danger-text)' : 'var(--warning-text)'};">${icons.check} ${isApprovedText}</span>
+                                ${businessData ? '<span id="dashboard-follower-count" class="follow-count" hidden></span>' : ''}
                             </div>
+                            <p id="dashboard-approval-reason" hidden style="margin: 8px 0 0; color: var(--danger-text); font-size: 13px;"></p>
                         </div>
                     </div>
 
@@ -1204,6 +1211,24 @@ async function renderHome(active = "home") {
                 </section>
             </main>
         </div>`;
+        if (rejectionReason) {
+            const reasonLabel = document.getElementById('dashboard-approval-reason');
+            if (reasonLabel) {
+                reasonLabel.textContent = `Ret gerekçesi: ${rejectionReason}`;
+                reasonLabel.hidden = false;
+            }
+        }
+        if (businessData) {
+            fetch('/api/businesses/me/follower-count', { cache: 'no-store', credentials: 'same-origin', headers: getAuthHeaders() })
+                .then(res => res.ok ? res.json() : null)
+                .then(data => {
+                    const label = document.getElementById('dashboard-follower-count');
+                    if (label && data) {
+                        label.textContent = `${Number(data.followerCount) || 0} takipçi`;
+                        label.hidden = false;
+                    }
+                }).catch(() => {});
+        }
     } else {
     app.innerHTML = `<div class="app-shell home-shell">
         ${topbar()}
@@ -1372,7 +1397,7 @@ async function fetchNearbyInsights() {
                         if (data.actionType === "map_focus") {
                             btnHtml = `<button class="outline-button" onclick="focusBusinessOnMap(${data.businessId})" style="font-size:12px; padding:6px 10px;">📍 Haritada Göster</button>`;
                         } else if (data.actionType === "detail") {
-                            btnHtml = `<button class="outline-button" onclick="window.history.pushState({}, '', '/business-detail?id=${data.businessId}'); route();" style="font-size:12px; padding:6px 10px;">🔍 Detay</button>`;
+                            btnHtml = `<button class="outline-button" onclick="window.openBusinessDetail(${data.businessId});" style="font-size:12px; padding:6px 10px;">🔍 Detay</button>`;
                         } else if (data.actionType === "campaigns") {
                             btnHtml = `<button class="outline-button" onclick="window.history.pushState({}, '', '/campaigns'); route();" style="font-size:12px; padding:6px 10px;">🎟️ Kampanyaları Gör</button>`;
                         } else if (data.actionType === "category_search") {
@@ -1905,8 +1930,13 @@ function bindLoginButtons() {
                     throw new Error(err.message || "Bir hata oluştu.");
                 }
 
+                const authResult = await response.json();
                 localStorage.removeItem("yerbul:token");
                 localStorage.setItem(AUTH_KEY, "true");
+                if (authResult.redirectUrl === "/admin") {
+                    window.location.assign("/admin");
+                    return;
+                }
                 window.history.pushState({}, "", "/");
                 renderHome("home");
             } catch (error) {
@@ -2093,7 +2123,7 @@ function bindGlobalActions() {
                                 <button class="primary-button" onclick="focusBusinessOnMap(${b.id})" style="flex:1; height:32px; padding:0 8px; font-size:12px; display:flex; justify-content:center; align-items:center; gap:4px;">
                                     ${icons.target} Haritada Göster
                                 </button>
-                                <button class="outline-button" onclick="window.history.pushState({}, '', '/business-detail?id=${b.id}'); route();" style="flex:1; height:32px; padding:0 8px; font-size:12px;">
+                                <button class="outline-button" onclick="window.openBusinessDetail(${b.id});" style="flex:1; height:32px; padding:0 8px; font-size:12px;">
                                     Detay
                                 </button>
                                 <button class="outline-button ${isFav ? 'saved' : ''}" onclick="window.toggleFavoriteAction(this, ${b.id}, '${bNameSafe}', ${b.categoryId || 0}, ${b.rating || 8}, '${bImgSafe}', '${b.openTime || ''}', '')" style="height:32px; padding:0 10px; color:${favColor};">
@@ -2143,7 +2173,7 @@ function bindGlobalActions() {
                             <button class="primary-button" onclick="focusBusinessOnMap(${data.winner.id})" style="flex: 1; height:32px; padding:0 8px; font-size: 12px; display: flex; justify-content: center; align-items: center; gap: 4px; background: #f59e0b; border-color: #f59e0b; color: white;">
                                 ${icons.target} Haritada Göster
                             </button>
-                            <button class="outline-button" onclick="window.history.pushState({}, '', '/business-detail?id=${data.winner.id}'); route();" style="flex: 1; height:32px; padding:0 8px; font-size: 12px; border-color: #fcd34d; color: #b45309;">
+                            <button class="outline-button" onclick="window.openBusinessDetail(${data.winner.id});" style="flex: 1; height:32px; padding:0 8px; font-size: 12px; border-color: #fcd34d; color: #b45309;">
                                 Detay
                             </button>
                         </div>
@@ -2220,7 +2250,7 @@ function bindGlobalActions() {
                                 <button class="outline-button" onclick="focusBusinessOnMap(${item.id})" style="flex: 1; height:28px; padding: 0 4px; font-size: 11px;">
                                     Haritada Göster
                                 </button>
-                                <button class="outline-button" onclick="window.history.pushState({}, '', '/business-detail?id=${item.id}'); route();" style="flex: 1; height:28px; padding: 0 4px; font-size: 11px;">
+                                <button class="outline-button" onclick="window.openBusinessDetail(${item.id});" style="flex: 1; height:28px; padding: 0 4px; font-size: 11px;">
                                     Detay
                                 </button>
                             </div>
@@ -2239,8 +2269,7 @@ function bindGlobalActions() {
                     setTimeout(() => focusBusinessOnMap(data.businessId), 500);
                 } else if (data.action === "open_detail" && data.businessId) {
                     setTimeout(() => {
-                        window.history.pushState({}, '', '/business-detail?id=' + data.businessId); 
-                        route();
+                        window.openBusinessDetail(data.businessId);
                     }, 500);
                 } else if (data.action === "favorite" && data.businessId) {
                     setTimeout(() => {
@@ -2536,12 +2565,60 @@ function yeriMascot() {
     </aside>`;
 }
 
+function getBusinessDetailSource(source) {
+    if (!source || typeof source.url !== 'string') return null;
+    try {
+        const url = new URL(source.url, window.location.origin);
+        if (url.origin !== window.location.origin) return null;
+        const path = url.pathname.toLowerCase().replace(/\/$/, '') || '/';
+        const active = {
+            '/': 'home', '/index.html': 'home', '/ai-chat': 'home',
+            '/categories': 'categories', '/campaigns': 'campaigns',
+            '/profile': 'profile', '/profile.html': 'profile'
+        }[path];
+        if (!active) return null;
+        const profileSections = ['profile-info', 'preferences', 'following', 'saved-campaigns', 'saved-businesses', 'saved-routes'];
+        return {
+            url: url.pathname + url.search,
+            active,
+            profileSection: active === 'profile' && profileSections.includes(source.profileSection) ? source.profileSection : 'profile-info'
+        };
+    } catch (_) {
+        return null;
+    }
+}
+
+window.openBusinessDetail = function(id) {
+    const businessId = Number(id);
+    if (!Number.isInteger(businessId) || businessId <= 0) return;
+    const source = getBusinessDetailSource({
+        url: window.location.pathname + window.location.search,
+        profileSection: window.activeProfileSection
+    });
+    if (source?.active === 'profile') {
+        window.history.replaceState({ ...(window.history.state || {}), profileSection: source.profileSection }, '', window.location.href);
+    }
+    window.history.pushState({ businessDetailSource: source }, '', `/business-detail?id=${businessId}`);
+    route();
+};
+
+window.backFromBusinessDetail = function() {
+    if (getBusinessDetailSource(window.history.state?.businessDetailSource)) {
+        window.history.back();
+    } else {
+        window.history.replaceState({}, '', '/categories');
+        route();
+    }
+};
+
 async function renderBusiness() {
     const params = new URLSearchParams(window.location.search);
     const id = parseInt(params.get("id"));
+    const detailSource = getBusinessDetailSource(window.history.state?.businessDetailSource);
+    const detailUrl = window.location.href;
     
     if (!id) {
-        app.innerHTML = `<div class="app-shell"><main class="content-page" style="padding: 2rem;"><h1>İşletme ID bulunamadı</h1><button class="outline-button" onclick="window.history.back()">Geri Dön</button></main></div>`;
+        app.innerHTML = `<div class="app-shell"><main class="content-page" style="padding: 2rem;"><h1>İşletme ID bulunamadı</h1><button class="outline-button" onclick="window.backFromBusinessDetail()">Geri Dön</button></main></div>`;
         return;
     }
 
@@ -2552,6 +2629,11 @@ async function renderBusiness() {
         if (!response.ok) throw new Error("İşletme bulunamadı");
         
         const business = await response.json();
+        let followInfo = null;
+        try {
+            const followRes = await fetch(`/api/businesses/${id}/follow`, { cache: 'no-store', credentials: 'same-origin' });
+            if (followRes.ok) followInfo = await followRes.json();
+        } catch (_) {}
         
         const categoryMap = {1: 'Restoran', 2: 'Kafe', 7: 'Market', 8: 'Eczane'};
         const categoryName = categoryMap[business.categoryId] || 'İşletme';
@@ -2582,7 +2664,7 @@ async function renderBusiness() {
                 hasCampaign = businessCampaigns.length > 0;
                 if (hasCampaign) {
                     activeCampaignHtml = `
-                        <div class="panel" style="margin-top: 24px; border: 1px solid #fed7aa; background: #fff7ed; padding: 20px; border-radius: 16px;">
+                        <div class="panel business-detail-campaign" style="margin-top: 24px; border: 1px solid #fed7aa; background: #fff7ed; padding: 20px; border-radius: 16px;">
                             <h3 style="margin: 0 0 16px 0; color: #ea580c; font-size: 16px; display: flex; align-items: center; gap: 8px;">
                                 ${icons.spark} Bu işletmede fırsat var
                             </h3>
@@ -2632,12 +2714,14 @@ async function renderBusiness() {
         const bizImgSafe = (imageUrl || '').replace(/'/g, "\\'");
         const bizAddrSafe = (business.address || '').replace(/'/g, "\\'");
 
+        if (window.location.href !== detailUrl) return;
         app.innerHTML = `<div class="app-shell">
             ${topbar()}
-            <main class="content-page" style="padding-bottom: 100px;">
+            <main class="content-page business-detail-page" style="padding-bottom: 100px;">
                 <div class="content-wrap" style="max-width: 800px; margin: 0 auto; padding-top: 24px;">
+                    <button class="outline-button" onclick="window.backFromBusinessDetail()" style="margin-bottom: 16px;">${icons.arrowLeft} Geri Dön</button>
                     
-                    <div style="background: #fff; border-radius: 20px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.06); margin-bottom: 24px;">
+                    <div style="background: var(--surface-primary); border-radius: 20px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.06); margin-bottom: 24px;">
                         <!-- Minimal Hero Image -->
                         <div style="width: 100%; height: 200px; background-image: url('${imageUrl}'); background-size: cover; background-position: center; position: relative;">
                             <div style="position: absolute; top: 16px; left: 16px; background: rgba(255,255,255,0.9); backdrop-filter: blur(4px); padding: 6px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--blue); display: flex; align-items: center; gap: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
@@ -2649,30 +2733,32 @@ async function renderBusiness() {
                             <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px;">
                                 <div>
                                     <h1 style="margin: 0 0 8px 0; font-size: 24px; color: var(--text);">${business.name}</h1>
+                                    ${followInfo ? `<div class="follow-count" data-follow-count="${business.id}">${Number(followInfo.followerCount) || 0} takipçi</div>` : ''}
                                     <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--muted);">
-                                        <span style="display: flex; align-items: center; gap: 4px; background: #f1f5f9; padding: 4px 8px; border-radius: 6px; font-weight: 500; color: #475569;">${icons.target} Yakınında</span>
-                                        ${isHighlyRated ? `<span style="display: flex; align-items: center; gap: 4px; background: #f0fdf4; padding: 4px 8px; border-radius: 6px; font-weight: 500; color: #166534;">${icons.spark} Yüksek puan</span>` : ''}
-                                        ${hasCampaign ? `<span style="display: flex; align-items: center; gap: 4px; background: #fff7ed; padding: 4px 8px; border-radius: 6px; font-weight: 500; color: #ea580c;">${icons.ticket} Kampanyalı</span>` : ''}
+                                        <span class="business-detail-near" style="display: flex; align-items: center; gap: 4px; background: #f1f5f9; padding: 4px 8px; border-radius: 6px; font-weight: 500; color: #475569;">${icons.target} Yakınında</span>
+                                        ${isHighlyRated ? `<span class="business-detail-high" style="display: flex; align-items: center; gap: 4px; background: #f0fdf4; padding: 4px 8px; border-radius: 6px; font-weight: 500; color: #166534;">${icons.spark} Yüksek puan</span>` : ''}
+                                        ${hasCampaign ? `<span class="business-detail-promo" style="display: flex; align-items: center; gap: 4px; background: #fff7ed; padding: 4px 8px; border-radius: 6px; font-weight: 500; color: #ea580c;">${icons.ticket} Kampanyalı</span>` : ''}
                                     </div>
                                 </div>
-                                <div style="text-align: center; background: #f8fafc; padding: 8px 16px; border-radius: 12px; border: 1px solid #e2e8f0; flex-shrink: 0;">
+                                <div style="text-align: center; background: var(--surface-secondary); padding: 8px 16px; border-radius: 12px; border: 1px solid var(--border-primary); flex-shrink: 0;">
                                     <span style="display: block; font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase;">YeriAI Skoru</span>
-                                    <strong style="font-size: 20px; color: var(--primary-dark);">${ratingNum.toFixed(1)}</strong>
+                                    <strong style="font-size: 20px; color: var(--accent-primary);">${ratingNum.toFixed(1)}</strong>
                                 </div>
                             </div>
 
-                            ${business.address ? `<div style="display: flex; align-items: flex-start; gap: 8px; color: var(--text-light); font-size: 14px; margin-bottom: 12px;">
+                            ${business.address ? `<div style="display: flex; align-items: flex-start; gap: 8px; color: var(--text-secondary); font-size: 14px; margin-bottom: 12px;">
                                 <div style="color: var(--muted); margin-top: 2px;">${icons.pin}</div>
                                 <span style="line-height: 1.5;">${business.address}</span>
                             </div>` : ''}
 
-                            ${business.openTime && business.closeTime ? `<div style="display: flex; align-items: center; gap: 8px; color: var(--text-light); font-size: 14px; margin-bottom: 16px;">
+                            ${business.openTime && business.closeTime ? `<div style="display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 14px; margin-bottom: 16px;">
                                 <div style="color: var(--green);">${icons.check}</div>
                                 <span>Şu an açık <span style="color: var(--muted);">(${business.openTime.substring(0,5)} - ${business.closeTime.substring(0,5)})</span></span>
                             </div>` : ''}
 
                             <!-- Action Bar -->
                             <div style="display: flex; gap: 12px; margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--line); flex-wrap: wrap;">
+                                ${followInfo && (!followInfo.authenticated || followInfo.canFollow) ? `<button class="outline-button follow-toggle" data-follow-business="${business.id}" data-authenticated="${followInfo.authenticated ? 'true' : 'false'}" data-following="${followInfo.isFollowing ? 'true' : 'false'}" onclick="window.toggleBusinessFollow(this, ${business.id})">${followInfo.isFollowing ? 'Takip Ediliyor' : 'Takip Et'}</button>` : ''}
                                 <button class="outline-button" id="recordVisitBtn" onclick="window.recordBusinessVisit(${business.id})" style="flex: 1; min-width: 140px; display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 14px; padding: 10px;">
                                     ${icons.check} Buraya gittim
                                 </button>
@@ -2684,7 +2770,7 @@ async function renderBusiness() {
                                     ${favIcon} ${favText}
                                 </button>
                                 ${business.phone ? `
-                                <button class="outline-button" onclick="window.location.href='tel:${business.phone}'" style="flex: 1; min-width: 100px; display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 14px; padding: 10px; background: #f0fdf4; border-color: #bbf7d0; color: #16a34a;">
+                                <button class="outline-button business-detail-call" onclick="window.location.href='tel:${business.phone}'" style="flex: 1; min-width: 100px; display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 14px; padding: 10px; background: #f0fdf4; border-color: #bbf7d0; color: #16a34a;">
                                     ${icons.phone} Ara
                                 </button>` : ''}
                             </div>
@@ -2692,7 +2778,7 @@ async function renderBusiness() {
                     </div>
 
                     <!-- Yeri'nin Yorumu -->
-                    <div style="background: linear-gradient(to right, #f0f9ff, #e0f2fe); border-radius: 16px; padding: 20px; display: flex; gap: 16px; align-items: center; margin-bottom: 24px; border: 1px solid #bae6fd;">
+                    <div class="business-detail-insight" style="background: linear-gradient(to right, #f0f9ff, #e0f2fe); border-radius: 16px; padding: 20px; display: flex; gap: 16px; align-items: center; margin-bottom: 24px; border: 1px solid #bae6fd;">
                         <div style="width: 48px; height: 48px; background: var(--blue); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; flex-shrink: 0; box-shadow: 0 4px 12px rgba(2,132,199,0.2);">
                             ${icons.spark}
                         </div>
@@ -2705,7 +2791,7 @@ async function renderBusiness() {
                     ${activeCampaignHtml}
 
                     ${business.description ? `
-                    <div class="panel" style="background: #fff; padding: 24px; border-radius: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.03); margin-top: 24px;">
+                    <div class="panel" style="background: var(--surface-primary); padding: 24px; border-radius: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.03); margin-top: 24px;">
                         <h2 style="font-size: 18px; margin: 0 0 12px 0; color: var(--primary-dark);">Hakkında</h2>
                         <p style="color: var(--text); line-height: 1.6; margin: 0; font-size: 15px;">${business.description}</p>
                     </div>` : ''}
@@ -2713,11 +2799,12 @@ async function renderBusiness() {
                 </div>
             </main>
             ${isAuthenticated() ? yeriMascot() : ""}
-            ${bottomNav()}
+            ${bottomNav(detailSource?.active || '')}
         </div>`;
         bindGlobalActions();
     } catch (error) {
-        app.innerHTML = `<div class="app-shell"><main class="content-page" style="padding: 2rem;"><h1>İşletme Bulunamadı</h1><p>${error.message}</p><button class="outline-button" onclick="window.history.back()">Geri Dön</button></main></div>`;
+        if (window.location.href !== detailUrl) return;
+        app.innerHTML = `<div class="app-shell"><main class="content-page" style="padding: 2rem;"><h1>İşletme Bulunamadı</h1><p>${error.message}</p><button class="outline-button" onclick="window.backFromBusinessDetail()">Geri Dön</button></main></div>`;
     }
 }
 
@@ -2751,7 +2838,7 @@ async function renderProfile() {
             
             return `
             <div class="favorite-item" style="border: 1px solid var(--border-primary); border-radius: 12px; overflow: hidden; background: var(--surface-primary); margin-bottom: 16px;">
-                <div style="display: flex; cursor: pointer;" onclick="window.history.pushState({}, '', '/business-detail?id=${f.id}'); route();">
+                <div style="display: flex; cursor: pointer;" onclick="window.openBusinessDetail(${f.id});">
                     <img src="${imageUrl || 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=500&q=80'}" style="width: 120px; height: 120px; object-fit: cover;">
                     <div style="padding: 12px; display: flex; flex-direction: column; justify-content: center;">
                         <span style="font-size: 11px; font-weight: 600; color: #f59e0b; text-transform: uppercase; letter-spacing: 0.5px;">${catName}</span>
@@ -2766,7 +2853,7 @@ async function renderProfile() {
                     <button class="primary-button" onclick="focusBusinessOnMap(${f.id})" style="flex: 1; padding: 6px; font-size: 12px; display: flex; justify-content: center; align-items: center; gap: 4px;">
                         ${icons.target} Haritada Göster
                     </button>
-                    <button class="outline-button" onclick="window.history.pushState({}, '', '/business-detail?id=${f.id}'); route();" style="flex: 1; padding: 6px; font-size: 12px;">
+                    <button class="outline-button" onclick="window.openBusinessDetail(${f.id});" style="flex: 1; padding: 6px; font-size: 12px;">
                         Detay
                     </button>
                     <button class="outline-button favorite-remove-btn" onclick="window.removeFavorite(${f.id})" style="padding: 6px 12px; font-size: 12px; color: var(--danger-text, #ef4444); border-color: rgba(239, 68, 68, 0.4);">
@@ -2797,6 +2884,9 @@ async function renderProfile() {
             if (res.ok) {
                 const profileData = await res.json();
                 window.profileCache.profileData = profileData;
+                if (profileData.accountType !== 'individual' && window.activeProfileSection === 'following') {
+                    window.activeProfileSection = 'profile-info';
+                }
                 if (profileData.preferences) {
                     try {
                         window.profileCache.preferences = typeof profileData.preferences === 'string' ? JSON.parse(profileData.preferences) : profileData.preferences;
@@ -2856,6 +2946,7 @@ async function renderProfile() {
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
                     Tercihlerim
                 </button>
+                ${pData.accountType === 'individual' ? `<button class="profile-menu-btn ${active === 'following' ? 'active' : ''}" onclick="window.setProfileSection('following')">${icons.building} Takip Ettiklerim</button>` : ''}
                 <button class="profile-menu-btn ${(['saved-campaigns', 'saved-businesses', 'saved-routes'].includes(active) || expanded) ? 'active' : ''} ${expanded ? 'expanded' : ''}" onclick="window.setProfileSection('saved-menu-toggle')">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
                     Kaydettiklerim
@@ -3416,6 +3507,10 @@ async function renderProfile() {
                 });
             }
         }
+        else if (active === 'following') {
+            content.innerHTML = `<h1 style="margin-bottom: 24px; color: var(--text-primary); font-size: 26px; font-weight: 700;">Takip Ettiklerim</h1><div id="profile-following-list"></div>`;
+            window.loadFollowedBusinesses();
+        }
         else if (active === 'saved-campaigns') {
             content.innerHTML = `
                 <h1 style="margin-bottom: 24px; color: var(--text-primary); font-size: 26px; font-weight: 700;">Kaydettiğim Kampanyalar</h1>
@@ -3454,6 +3549,7 @@ async function renderProfile() {
             return;
         }
         window.activeProfileSection = section;
+        window.history.replaceState({ ...(window.history.state || {}), profileSection: section }, '', window.location.href);
         renderProfileSidebar();
         renderProfileContent();
     };
@@ -3897,7 +3993,7 @@ function renderPlanCard(stops) {
                 <button class="outline-button" onclick="focusBusinessOnMap(${b.id})" style="flex: 1; height:28px; padding: 0 4px; font-size: 11px; display: flex; justify-content: center; align-items: center;">
                     Haritada Göster
                 </button>
-                <button class="outline-button" onclick="window.history.pushState({}, '', '/business-detail?id=${b.id}'); route();" style="flex: 1; height:28px; padding: 0 4px; font-size: 11px;">
+                <button class="outline-button" onclick="window.openBusinessDetail(${b.id});" style="flex: 1; height:28px; padding: 0 4px; font-size: 11px;">
                     Detay
                 </button>
                 <button class="outline-button ${isFav ? 'saved' : ''}" onclick="window.toggleFavoriteAction(this, ${b.id}, '${bNameSafe}', ${b.categoryId || 0}, ${b.rating || 8}, '', '${b.openTime || ''}', '')" style="height:28px; padding: 0 8px; color: ${favColor};">
@@ -3951,7 +4047,7 @@ function renderCompareCard(results, winnerId) {
                 <button class="${isWinner ? 'primary-button' : 'outline-button'}" onclick="focusBusinessOnMap(${b.id})" style="flex: 1; height:28px; padding: 0 4px; font-size: 11px; display: flex; justify-content: center; align-items: center; ${isWinner ? 'background: #f59e0b; border-color: #f59e0b; color: white;' : ''}">
                     Haritada Göster
                 </button>
-                <button class="outline-button" onclick="window.history.pushState({}, '', '/business-detail?id=${b.id}'); route();" style="flex: 1; height:28px; padding: 0 4px; font-size: 11px; ${isWinner ? 'border-color: #fcd34d; color: #b45309;' : ''}">
+                <button class="outline-button" onclick="window.openBusinessDetail(${b.id});" style="flex: 1; height:28px; padding: 0 4px; font-size: 11px; ${isWinner ? 'border-color: #fcd34d; color: #b45309;' : ''}">
                     Detay
                 </button>
             </div>
@@ -4041,7 +4137,7 @@ function showCampaignDetail(campaign) {
             <button class="primary-button" onclick="focusBusinessOnMap(${campaign.businessId})" style="flex: 1; display: flex; justify-content: center; align-items: center; gap: 8px; min-width: 140px; margin: 0;">
                 ${icons.target} Haritada Göster
             </button>
-            <button class="outline-button" onclick="window.history.pushState({}, '', '/business-detail?id=${campaign.businessId}'); route(); document.querySelector('.campaign-modal-backdrop').remove(); document.body.style.overflow = '';" style="flex: 1; min-width: 140px; margin: 0;">
+            <button class="outline-button" onclick="window.openBusinessDetail(${campaign.businessId}); document.querySelector('.campaign-modal-backdrop').remove(); document.body.style.overflow = '';" style="flex: 1; min-width: 140px; margin: 0;">
                 İşletmeye Git
             </button>
         </footer>
@@ -4088,6 +4184,13 @@ function route() {
 }
 
 document.addEventListener("DOMContentLoaded", route);
+window.addEventListener('popstate', (event) => {
+    const path = window.location.pathname.toLowerCase();
+    if (path === '/profile' || path === '/profile.html') {
+        window.activeProfileSection = event.state?.profileSection || 'profile-info';
+    }
+    route();
+});
 
 
 
@@ -4211,12 +4314,28 @@ async function renderCategoryResults(categoryId, query = "") {
     app.innerHTML = `<div class="app-shell"><main class="content-page"><div class="campaigns-loading"><div class="spinner"></div><p>Sonuçlar yükleniyor...</p></div></main>${bottomNav("categories")}</div>`;
     
     try {
-        const url = categoryId 
-            ? `/api/businesses?categoryId=${categoryId}`
-            : `/api/businesses?search=${encodeURIComponent(query)}`;
-            
-        const res = await fetch(url);
-        let businesses = res.ok ? await res.json() : [];
+        const searchPage = Math.max(1, parseInt(new URLSearchParams(window.location.search).get('page')) || 1);
+        let usingFollowSearch = false;
+        let searchTotal = 0;
+        let businesses = [];
+        if (!categoryId && query) {
+            try {
+                const searchRes = await fetch(`/api/businesses/search?q=${encodeURIComponent(query)}&page=${searchPage}&pageSize=12`, { cache: 'no-store' });
+                if (searchRes.ok) {
+                    const data = await searchRes.json();
+                    businesses = data.items || [];
+                    searchTotal = data.total || 0;
+                    usingFollowSearch = true;
+                } else if (searchRes.status < 500) {
+                    usingFollowSearch = true;
+                }
+            } catch (_) {}
+        }
+        if (!usingFollowSearch) {
+            const url = categoryId ? `/api/businesses?categoryId=${categoryId}` : `/api/businesses?search=${encodeURIComponent(query)}`;
+            const res = await fetch(url);
+            businesses = res.ok ? await res.json() : [];
+        }
         
         let headerTitle = 'Sonuçlar';
         let headerSubtitle = 'Yakınınızdaki işletmeler';
@@ -4232,7 +4351,7 @@ async function renderCategoryResults(categoryId, query = "") {
                 }
             }
         } else if (query) {
-            headerTitle = `"${query}" Sonuçları`;
+            headerTitle = `"${escapeFollowHtml(query)}" Sonuçları`;
             headerSubtitle = 'Sonuçlar';
         }
         
@@ -4261,10 +4380,12 @@ async function renderCategoryResults(categoryId, query = "") {
 
         // Active Campaigns for badges
         let allCampaigns = [];
-        try {
-            const campRes = await fetch('/api/campaigns');
-            if (campRes.ok) allCampaigns = await campRes.json();
-        } catch (e) {}
+        if (!usingFollowSearch) {
+            try {
+                const campRes = await fetch('/api/campaigns');
+                if (campRes.ok) allCampaigns = await campRes.json();
+            } catch (e) {}
+        }
 
         const today = new Date();
         today.setHours(0,0,0,0);
@@ -4286,9 +4407,14 @@ async function renderCategoryResults(categoryId, query = "") {
                                 const end = new Date(c.endDate); end.setHours(0,0,0,0);
                                 return c.businessId === b.id && end >= today;
                             });
-                            return renderBusinessResultCard(b, bCampaigns.length > 0);
+                            return usingFollowSearch ? renderBusinessSearchCard(b) : renderBusinessResultCard(b, bCampaigns.length > 0);
                         }).join('')}
                     </div>
+                    ${usingFollowSearch && searchTotal > 12 ? `<div class="follow-search-pages">
+                        ${searchPage > 1 ? `<button class="outline-button" onclick="window.changeBusinessSearchPage(${searchPage - 1})">Önceki</button>` : ''}
+                        <span>Sayfa ${searchPage} / ${Math.ceil(searchTotal / 12)}</span>
+                        ${searchPage * 12 < searchTotal ? `<button class="outline-button" onclick="window.changeBusinessSearchPage(${searchPage + 1})">Sonraki</button>` : ''}
+                    </div>` : ''}
                 </div>
             </main>
             ${isAuthenticated() ? yeriMascot() : ""}
@@ -4300,6 +4426,90 @@ async function renderCategoryResults(categoryId, query = "") {
         app.innerHTML = `<div class="app-shell"><main class="content-page" style="padding: 2rem;"><h1>Hata Oluştu</h1><p>${e.message}</p><button class="outline-button" onclick="window.history.back()">Geri Dön</button></main>${bottomNav("categories")}</div>`;
     }
 }
+
+function escapeFollowHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
+window.changeBusinessSearchPage = function(page) {
+    const params = new URLSearchParams(window.location.search);
+    params.set('page', page);
+    window.history.pushState({}, '', `/categories?${params.toString()}`);
+    route();
+};
+
+function renderBusinessSearchCard(business) {
+    const id = Number(business.id);
+    return `<a class="follow-business-card" href="/business-detail?id=${id}" onclick="event.preventDefault(); window.openBusinessDetail(${id});">
+        <span class="follow-business-logo">${business.logoPath ? `<img src="${escapeFollowHtml(business.logoPath)}" alt="" loading="lazy">` : icons.building}</span>
+        <span class="follow-business-copy"><strong>${escapeFollowHtml(business.name)}</strong><small>${escapeFollowHtml(business.categoryName || 'İşletme')}</small><small data-follow-count="${id}">${Number(business.followerCount) || 0} takipçi</small></span>
+        <span aria-hidden="true">${icons.chevron}</span>
+    </a>`;
+}
+
+const followRequestsInFlight = new Set();
+
+window.toggleBusinessFollow = async function(button, businessId) {
+    if (followRequestsInFlight.has(businessId)) return;
+    if (button.dataset.authenticated !== 'true') {
+        window.history.pushState({}, '', '/auth');
+        route();
+        return;
+    }
+    const wasFollowing = button.dataset.following === 'true';
+    followRequestsInFlight.add(businessId);
+    button.disabled = true;
+    try {
+        const response = await apiCall(`/api/businesses/${businessId}/follow`, {
+            method: wasFollowing ? 'DELETE' : 'POST'
+        }, false);
+        if (response.status === 401) {
+            window.history.pushState({}, '', '/auth');
+            route();
+            return;
+        }
+        if (!response.ok) throw new Error('Takip işlemi tamamlanamadı.');
+        const result = await response.json();
+        document.querySelectorAll(`[data-follow-count="${businessId}"]`).forEach(el => {
+            el.textContent = `${Number(result.followerCount) || 0} takipçi`;
+        });
+        document.querySelectorAll(`[data-follow-business="${businessId}"]`).forEach(el => {
+            el.dataset.following = result.isFollowing ? 'true' : 'false';
+            el.textContent = result.isFollowing ? 'Takip Ediliyor' : 'Takip Et';
+        });
+        if (document.getElementById('profile-following-list')) window.loadFollowedBusinesses();
+    } catch (error) {
+        showToast(error.message || 'Takip işlemi tamamlanamadı.');
+    } finally {
+        followRequestsInFlight.delete(businessId);
+        button.disabled = false;
+    }
+};
+
+window.loadFollowedBusinesses = async function() {
+    const container = document.getElementById('profile-following-list');
+    if (!container) return;
+    container.innerHTML = '<div class="spinner"></div>';
+    try {
+        const response = await fetch('/api/businesses/following/me', {
+            cache: 'no-store', credentials: 'same-origin', headers: getAuthHeaders()
+        });
+        if (!response.ok) throw new Error('Takip edilen işletmeler yüklenemedi.');
+        const businesses = await response.json();
+        container.innerHTML = businesses.length ? businesses.map(b => {
+            const id = Number(b.id);
+            return `<div class="followed-business-card">
+                <a class="followed-business-main" href="/business-detail?id=${id}" onclick="event.preventDefault(); window.openBusinessDetail(${id});">
+                    <span class="follow-business-logo">${b.logoPath ? `<img src="${escapeFollowHtml(b.logoPath)}" alt="" loading="lazy">` : icons.building}</span>
+                    <span class="follow-business-copy"><strong>${escapeFollowHtml(b.name)}</strong><small>${escapeFollowHtml(b.categoryName || 'İşletme')}</small><small data-follow-count="${id}">${Number(b.followerCount) || 0} takipçi</small></span>
+                </a>
+                <button class="outline-button follow-toggle" data-follow-business="${id}" data-authenticated="true" data-following="true" onclick="window.toggleBusinessFollow(this, ${id})">Takipten Çık</button>
+            </div>`;
+        }).join('') : '<div class="follow-empty">Henüz takip ettiğiniz bir işletme yok.</div>';
+    } catch (error) {
+        container.innerHTML = `<div class="follow-empty">${escapeFollowHtml(error.message)}</div>`;
+    }
+};
 
 function renderBusinessResultCard(business, hasCampaign) {
     const categoryMap = {1: 'Restoran', 2: 'Kafe', 7: 'Market', 8: 'Eczane', 10: 'Hastane', 11: 'ATM', 12: 'Akaryakıt', 13: 'Alışveriş', 14: 'Spor', 15: 'Eğlence'};
@@ -4347,7 +4557,7 @@ function renderBusinessResultCard(business, hasCampaign) {
             <button class="primary-button" onclick="focusBusinessOnMap(${business.id})" style="flex: 1; padding: 8px; font-size: 13px; display: flex; justify-content: center; align-items: center; gap: 6px;">
                 ${icons.target} Haritada Göster
             </button>
-            <button class="outline-button" onclick="window.history.pushState({}, '', '/business-detail?id=${business.id}'); route();" style="flex: 1; padding: 8px; font-size: 13px;">
+            <button class="outline-button" onclick="window.openBusinessDetail(${business.id});" style="flex: 1; padding: 8px; font-size: 13px;">
                 Detayları Gör
             </button>
         </div>
@@ -4430,6 +4640,7 @@ async function renderBusinessProfile() {
                           <div style="flex: 1; min-width: 0; text-align: left;">
                               <h2 id="bp-sidebar-name" style="font-size: 18px; margin: 0 0 4px 0; color: var(--text-primary); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Yükleniyor...</h2>
                               <p style="font-size: 13px; color: var(--text-muted); margin: 0;">İşletme Hesabı</p>
+                              <p id="bp-sidebar-followers" style="font-size: 13px; color: var(--text-muted); margin: 4px 0 0;"></p>
                           </div>
                       </div>
 
@@ -4738,6 +4949,12 @@ async function bpLoadInitialData() {
         const business = await businessRes.json();
         const cats = await catsRes.json();
         const cities = await citiesRes.json();
+        fetch('/api/businesses/me/follower-count', { cache: 'no-store', credentials: 'same-origin', headers: getAuthHeaders() })
+            .then(res => res.ok ? res.json() : null)
+            .then(data => {
+                const label = document.getElementById('bp-sidebar-followers');
+                if (label && data) label.textContent = `${Number(data.followerCount) || 0} takipçi`;
+            }).catch(() => {});
 
         // Populate category select — API already filters IsActive=1, no need to check isActive
         const catSelect = document.getElementById("bp-category");

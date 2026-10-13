@@ -56,6 +56,9 @@ public class AuthController : ControllerBase {
 
     [HttpPost("register")]
     public async Task<IActionResult> Register([FromBody] RegisterRequest request) {
+        if (request.AccountType != "individual" && request.AccountType != "business") {
+            return BadRequest(new { Message = "Geçersiz hesap türü." });
+        }
         // 1. Check if user exists
         var existingUser = await _userRepository.GetByEmailAsync(request.Email);
         if (existingUser != null) {
@@ -133,7 +136,7 @@ public class AuthController : ControllerBase {
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody] LoginRequest request) {
         var user = await _userRepository.GetByEmailAsync(request.Email);
-        if (user == null || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash)) {
+        if (user == null || !user.IsActive || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash)) {
             return Unauthorized(new { Message = "E-posta veya şifre hatalı." });
         }
 
@@ -141,7 +144,10 @@ public class AuthController : ControllerBase {
         
         Response.Cookies.Append("X-Access-Token", token, GetAuthCookieOptions());
 
-        return Ok(new { Message = "Giriş başarılı.", Token = token });
+        // The server chooses the destination from the persisted role. Never expose an admin JWT in JSON.
+        return user.Role == "admin"
+            ? Ok(new { Message = "Giriş başarılı.", RedirectUrl = "/admin" })
+            : Ok(new { Message = "Giriş başarılı.", Token = token, RedirectUrl = "/" });
     }
     
 
@@ -151,10 +157,12 @@ public class AuthController : ControllerBase {
         var userIdStr = (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value ?? User.FindFirst("sub")?.Value);
         if (!int.TryParse(userIdStr, out var userId)) return Unauthorized();
 
+        var appUser = await _userRepository.GetByIdAsync(userId);
+        if (appUser == null || !appUser.IsActive) return Unauthorized();
+        if (appUser.Role == "admin") return Ok(new { Role = "admin", RedirectUrl = "/admin" });
+
         var profile = await _profileRepository.GetByUserIdAsync(userId);
         if (profile == null) return NotFound();
-
-        var appUser = await _userRepository.GetByIdAsync(userId);
 
         var token = appUser != null ? GenerateJwtToken(appUser) : null;
         if (!string.IsNullOrEmpty(token)) {
@@ -275,14 +283,18 @@ public class AuthController : ControllerBase {
 
         var user = await _userRepository.GetByIdAsync(userId);
         if (user == null) return NotFound();
+        if (!user.IsActive) return Unauthorized();
+        if (user.Role == "admin" && request.NewPassword.Length < 16) {
+            return BadRequest(new { Message = "Admin şifresi en az 16 karakter olmalıdır." });
+        }
 
-        if (!BCrypt.Net.BCrypt.Verify(request.CurrentPassword, user.PasswordHash)) {
+        if (string.IsNullOrEmpty(request.CurrentPassword) || !BCrypt.Net.BCrypt.Verify(request.CurrentPassword, user.PasswordHash)) {
             return BadRequest(new { Message = "Mevcut şifreniz hatalı." });
         }
 
-        user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
-        user.UpdatedAt = DateTime.UtcNow;
-        await _userRepository.UpdateAsync(user);
+        var newHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
+        var updated = await _userRepository.UpdatePasswordHashAsync(userId, user.PasswordHash, newHash);
+        if (!updated) return Conflict(new { Message = "Şifre güncellenemedi. Hesap durumunuzu ve mevcut şifrenizi tekrar kontrol edin." });
 
         return Ok(new { Message = "Şifreniz güncellendi." });
     }

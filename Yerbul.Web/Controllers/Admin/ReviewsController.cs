@@ -1,9 +1,12 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
 using Yerbul.Application.Services;
 using Yerbul.Domain.Interfaces;
 
 namespace Yerbul.Web.Controllers.Admin;
 
+[Authorize(Policy = "ActiveAdmin")]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("Admin/[controller]")]
 public class ReviewsController : Controller {
     
@@ -22,23 +25,10 @@ public class ReviewsController : Controller {
     }
 
     [HttpPost("Approve/{id}")]
-    public async Task<IActionResult> Approve(int id, int businessId, string comment) {
-        // 1. Yorumu DB'de onaylandı işaretle
-        // var review = await _reviewRepository.GetByIdAsync(id);
-        // review.IsApproved = true;
-        // await _reviewRepository.UpdateAsync(review);
-        
-        // 2. Yapay Zeka (AI) puanlama sürecini tetikle!
-        await _aiScoringService.ProcessApprovedReviewAsync(id, businessId, comment);
-        
-        TempData["SuccessMessage"] = "Yorum onaylandı ve AI analizine gönderildi.";
-        return RedirectToAction("Index");
-    }
+    [ValidateAntiForgeryToken]
+    public IActionResult Approve(int id) => StatusCode(StatusCodes.Status501NotImplemented, new { Message = "Yorum onayı bu sürümde kullanılamıyor." });
 
     [HttpPost("Reject/{id}")]
-    public async Task<IActionResult> Reject(int id) {
-        // await _reviewRepository.DeleteAsync(id);
-        TempData["SuccessMessage"] = "Yorum silindi/reddedildi.";
-        return RedirectToAction("Index");
-    }
+    [ValidateAntiForgeryToken]
+    public IActionResult Reject(int id) => StatusCode(StatusCodes.Status501NotImplemented, new { Message = "Yorum reddi bu sürümde kullanılamıyor." });
 }

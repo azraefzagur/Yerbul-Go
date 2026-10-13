@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
 using Yerbul.Application.Services;
@@ -8,6 +9,7 @@ using Yerbul.Domain.Interfaces;
 using Yerbul.Infrastructure.Data;
 using Yerbul.Infrastructure.Repositories;
 using Yerbul.Web.Middleware;
+using Yerbul.Web.Security;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -27,6 +29,13 @@ builder.Services.AddSingleton<IDbConnectionFactory>(sp =>
 builder.Services.AddScoped<IUserRepository, UserRepository>();
 builder.Services.AddScoped<IProfileRepository, ProfileRepository>();
 builder.Services.AddScoped<IBusinessRepository, BusinessRepository>();
+builder.Services.AddScoped<IBusinessFollowRepository, BusinessFollowRepository>();
+builder.Services.AddScoped<IAdminBusinessRepository, AdminBusinessRepository>();
+builder.Services.AddScoped<IAuthorizationHandler, ActiveAdminHandler>();
+builder.Services.AddAuthorization(options => {
+    options.AddPolicy("ActiveAdmin", policy => policy.RequireAuthenticatedUser()
+        .RequireRole("admin").AddRequirements(new ActiveAdminRequirement()));
+});
 builder.Services.AddScoped<ILocationRepository, LocationRepository>();
 builder.Services.AddScoped<IReviewRepository, ReviewRepository>();
 builder.Services.AddScoped<ITranslationQueueRepository, TranslationQueueRepository>();

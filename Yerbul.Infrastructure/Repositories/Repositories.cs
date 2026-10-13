@@ -35,6 +35,16 @@ public class UserRepository : IUserRepository {
                     WHERE Id = @Id";
         await conn.ExecuteAsync(sql, user);
     }
+
+    public async Task<bool> UpdatePasswordHashAsync(int userId, string expectedHash, string newHash) {
+        using var conn = _factory.CreateConnection();
+        var affected = await conn.ExecuteAsync(
+            @"UPDATE Users SET PasswordHash = @NewHash, UpdatedAt = SYSUTCDATETIME()
+              WHERE Id = @UserId AND IsActive = 1
+                AND PasswordHash COLLATE Latin1_General_100_BIN2 = @ExpectedHash",
+            new { UserId = userId, ExpectedHash = expectedHash, NewHash = newHash });
+        return affected == 1;
+    }
 }
 
 public class BusinessRepository : IBusinessRepository {
@@ -78,7 +88,7 @@ public class BusinessRepository : IBusinessRepository {
                     Latitude = @Latitude, Longitude = @Longitude,
                     OpenTime = @OpenTime, CloseTime = @CloseTime,
                     LogoPath = @LogoPath, CoverImagePath = @CoverImagePath,
-                    IsApproved = @IsApproved, IsActive = @IsActive, UpdatedAt = @UpdatedAt
+                    UpdatedAt = @UpdatedAt
                     WHERE Id = @Id";
         await conn.ExecuteAsync(sql, business);
     }
