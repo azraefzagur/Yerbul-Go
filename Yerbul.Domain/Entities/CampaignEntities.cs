@@ -13,6 +13,13 @@ public class Campaign {
     public string StartTime { get; set; } = "00:00";
     public string EndTime { get; set; } = "23:59";
     public string Status { get; set; } = "draft";
+    public string? CampaignType { get; set; }
+    public string? BadgeText { get; set; }
+    public string? ImageUrl { get; set; }
+    public int ViewCount { get; set; } = 0;
+    public int UsageCount { get; set; } = 0;
+    public int? DiscountRate { get; set; }
+    public bool IsActive { get; set; } = true;
     public bool IsFeatured { get; set; } = false;
     public DateTime? FeaturedUntil { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

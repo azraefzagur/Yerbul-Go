@@ -1,0 +1,7 @@
+ALTER TABLE Campaigns ADD CampaignType NVARCHAR(50);
+ALTER TABLE Campaigns ADD BadgeText NVARCHAR(50);
+ALTER TABLE Campaigns ADD ImageUrl NVARCHAR(500);
+ALTER TABLE Campaigns ADD ViewCount INT DEFAULT 0;
+ALTER TABLE Campaigns ADD UsageCount INT DEFAULT 0;
+ALTER TABLE Campaigns ADD DiscountRate INT NULL;
+ALTER TABLE Campaigns ADD IsActive BIT DEFAULT 1;

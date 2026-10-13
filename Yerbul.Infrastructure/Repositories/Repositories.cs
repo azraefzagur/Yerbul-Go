@@ -271,9 +271,9 @@ public class ProfileRepository : IProfileRepository {
 
     public async Task<int> AddAsync(Profile profile) {
         using var conn = _factory.CreateConnection();
-        var sql = @"INSERT INTO Profiles (UserId, MembershipNumber, AccountType, FullName, Phone, City, District, TaxNumber, TaxOffice, TaxCity, TcKimlikNo, BusinessType, Preferences, CreatedAt, UpdatedAt)
+        var sql = @"INSERT INTO Profiles (UserId, MembershipNumber, AccountType, FullName, Phone, City, District, TaxNumber, TaxOffice, TaxCity, TcKimlikNo, BusinessType, Preferences, AvatarKey, CreatedAt, UpdatedAt)
                     OUTPUT INSERTED.Id
-                    VALUES (@UserId, NEXT VALUE FOR seq_MembershipNumber, @AccountType, @FullName, @Phone, @City, @District, @TaxNumber, @TaxOffice, @TaxCity, @TcKimlikNo, @BusinessType, @Preferences, @CreatedAt, @UpdatedAt)";
+                    VALUES (@UserId, NEXT VALUE FOR seq_MembershipNumber, @AccountType, @FullName, @Phone, @City, @District, @TaxNumber, @TaxOffice, @TaxCity, @TcKimlikNo, @BusinessType, @Preferences, @AvatarKey, @CreatedAt, @UpdatedAt)";
         return await conn.QuerySingleAsync<int>(sql, profile);
     }
 
@@ -281,8 +281,250 @@ public class ProfileRepository : IProfileRepository {
         using var conn = _factory.CreateConnection();
         var sql = @"UPDATE Profiles SET AccountType = @AccountType, FullName = @FullName, Phone = @Phone, City = @City, District = @District,
                     TaxNumber = @TaxNumber, TaxOffice = @TaxOffice, TaxCity = @TaxCity, TcKimlikNo = @TcKimlikNo, BusinessType = @BusinessType,
-                    Preferences = @Preferences, UpdatedAt = @UpdatedAt
+                    Preferences = @Preferences, AvatarKey = @AvatarKey, UpdatedAt = @UpdatedAt
                     WHERE Id = @Id";
         await conn.ExecuteAsync(sql, profile);
+    }
+}
+
+public class MenuRepository : IMenuRepository {
+    private readonly IDbConnectionFactory _factory;
+    public MenuRepository(IDbConnectionFactory factory) => _factory = factory;
+
+    public async Task<IEnumerable<MenuCategory>> GetCategoriesByBusinessIdAsync(int businessId) {
+        using var conn = _factory.CreateConnection();
+        return await conn.QueryAsync<MenuCategory>(
+            "SELECT * FROM MenuCategories WHERE BusinessId = @BusinessId ORDER BY SortOrder ASC, Name ASC", 
+            new { BusinessId = businessId });
+    }
+
+    public async Task<MenuCategory?> GetCategoryByIdAsync(int id, int businessId) {
+        using var conn = _factory.CreateConnection();
+        return await conn.QuerySingleOrDefaultAsync<MenuCategory>(
+            "SELECT * FROM MenuCategories WHERE Id = @Id AND BusinessId = @BusinessId",
+            new { Id = id, BusinessId = businessId });
+    }
+
+    public async Task<int> CreateCategoryAsync(MenuCategory category) {
+        using var conn = _factory.CreateConnection();
+        var sql = @"INSERT INTO MenuCategories (BusinessId, Name, ImageUrl, SortOrder, IsActive, CreatedAt, UpdatedAt)
+                    OUTPUT INSERTED.Id
+                    VALUES (@BusinessId, @Name, @ImageUrl, @SortOrder, @IsActive, @CreatedAt, @UpdatedAt)";
+        return await conn.QuerySingleAsync<int>(sql, category);
+    }
+
+    public async Task UpdateCategoryAsync(MenuCategory category) {
+        using var conn = _factory.CreateConnection();
+        var sql = @"UPDATE MenuCategories SET Name = @Name, ImageUrl = @ImageUrl, SortOrder = @SortOrder, IsActive = @IsActive, UpdatedAt = @UpdatedAt
+                    WHERE Id = @Id AND BusinessId = @BusinessId";
+        await conn.ExecuteAsync(sql, category);
+    }
+
+    public async Task DeleteCategoryAsync(int id, int businessId) {
+        using var conn = _factory.CreateConnection();
+        await conn.ExecuteAsync("DELETE FROM MenuCategories WHERE Id = @Id AND BusinessId = @BusinessId", new { Id = id, BusinessId = businessId });
+    }
+
+    public async Task<IEnumerable<MenuItem>> GetItemsByCategoryIdAsync(int categoryId, int businessId) {
+        using var conn = _factory.CreateConnection();
+        return await conn.QueryAsync<MenuItem>(
+            "SELECT * FROM MenuItems WHERE CategoryId = @CategoryId AND BusinessId = @BusinessId ORDER BY SortOrder ASC, Name ASC",
+            new { CategoryId = categoryId, BusinessId = businessId });
+    }
+
+    public async Task<IEnumerable<MenuItem>> GetRecentItemsAsync(int businessId, int limit) {
+        using var conn = _factory.CreateConnection();
+        return await conn.QueryAsync<MenuItem>(
+            "SELECT TOP (@Limit) * FROM MenuItems WHERE BusinessId = @BusinessId ORDER BY CreatedAt DESC",
+            new { BusinessId = businessId, Limit = limit });
+    }
+
+    public async Task<MenuItem?> GetItemByIdAsync(int id, int businessId) {
+        using var conn = _factory.CreateConnection();
+        return await conn.QuerySingleOrDefaultAsync<MenuItem>(
+            "SELECT * FROM MenuItems WHERE Id = @Id AND BusinessId = @BusinessId",
+            new { Id = id, BusinessId = businessId });
+    }
+
+    public async Task<int> CreateItemAsync(MenuItem item) {
+        using var conn = _factory.CreateConnection();
+        var sql = @"INSERT INTO MenuItems (BusinessId, CategoryId, Name, Description, Price, ImageUrl, IsActive, SortOrder, CreatedAt, UpdatedAt)
+                    OUTPUT INSERTED.Id
+                    VALUES (@BusinessId, @CategoryId, @Name, @Description, @Price, @ImageUrl, @IsActive, @SortOrder, @CreatedAt, @UpdatedAt)";
+        return await conn.QuerySingleAsync<int>(sql, item);
+    }
+
+    public async Task UpdateItemAsync(MenuItem item) {
+        using var conn = _factory.CreateConnection();
+        var sql = @"UPDATE MenuItems SET CategoryId = @CategoryId, Name = @Name, Description = @Description, Price = @Price, 
+                    ImageUrl = @ImageUrl, IsActive = @IsActive, SortOrder = @SortOrder, UpdatedAt = @UpdatedAt
+                    WHERE Id = @Id AND BusinessId = @BusinessId";
+        await conn.ExecuteAsync(sql, item);
+    }
+
+    public async Task DeleteItemAsync(int id, int businessId) {
+        using var conn = _factory.CreateConnection();
+        await conn.ExecuteAsync("DELETE FROM MenuItems WHERE Id = @Id AND BusinessId = @BusinessId", new { Id = id, BusinessId = businessId });
+    }
+    
+    public async Task DeleteItemsByCategoryIdAsync(int categoryId, int businessId) {
+        using var conn = _factory.CreateConnection();
+        await conn.ExecuteAsync("DELETE FROM MenuItems WHERE CategoryId = @CategoryId AND BusinessId = @BusinessId", new { CategoryId = categoryId, BusinessId = businessId });
+    }
+
+    public async Task<int> GetItemCountByCategoryIdAsync(int categoryId, int businessId) {
+        using var conn = _factory.CreateConnection();
+        return await conn.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM MenuItems WHERE CategoryId = @CategoryId AND BusinessId = @BusinessId",
+            new { CategoryId = categoryId, BusinessId = businessId });
+    }
+
+    public async Task<int> CreateSourceAsync(MenuSource source) {
+        using var conn = _factory.CreateConnection();
+        var sql = @"INSERT INTO MenuSources (BusinessId, Type, SourceUrl, FilePath, OriginalFileName, Status, CreatedAt)
+                    OUTPUT INSERTED.Id
+                    VALUES (@BusinessId, @Type, @SourceUrl, @FilePath, @OriginalFileName, @Status, @CreatedAt)";
+        return await conn.QuerySingleAsync<int>(sql, source);
+    }
+
+
+
+    public async Task<IEnumerable<MenuSource>> GetSourcesByBusinessIdAsync(int businessId) {
+        using var conn = _factory.CreateConnection();
+        var sql = "SELECT * FROM MenuSources WHERE BusinessId = @BusinessId ORDER BY CreatedAt DESC";
+        return await conn.QueryAsync<MenuSource>(sql, new { BusinessId = businessId });
+    }
+
+    public async Task<MenuSource?> GetSourceByIdAsync(int id, int businessId) {
+        using var conn = _factory.CreateConnection();
+        var sql = "SELECT * FROM MenuSources WHERE Id = @Id AND BusinessId = @BusinessId";
+        return await conn.QuerySingleOrDefaultAsync<MenuSource>(sql, new { Id = id, BusinessId = businessId });
+    }
+
+    public async Task UpdateSourceAsync(MenuSource source) {
+        using var conn = _factory.CreateConnection();
+        var sql = @"UPDATE MenuSources SET 
+                        Status = @Status 
+                    WHERE Id = @Id AND BusinessId = @BusinessId";
+        await conn.ExecuteAsync(sql, source);
+    }
+
+    public async Task DeleteSourceAsync(int id, int businessId) {
+        using var conn = _factory.CreateConnection();
+        var sql = "DELETE FROM MenuSources WHERE Id = @Id AND BusinessId = @BusinessId";
+        await conn.ExecuteAsync(sql, new { Id = id, BusinessId = businessId });
+    }
+
+
+}
+
+public class CampaignRepository : ICampaignRepository {
+    private readonly IDbConnectionFactory _factory;
+
+    public CampaignRepository(IDbConnectionFactory factory) {
+        _factory = factory;
+    }
+
+    public async Task<Campaign?> GetByIdAsync(int id) {
+        using var conn = _factory.CreateConnection();
+        return await conn.QuerySingleOrDefaultAsync<Campaign>("SELECT * FROM Campaigns WHERE Id = @Id", new { Id = id });
+    }
+
+    public async Task<IEnumerable<Campaign>> GetByBusinessIdAsync(int businessId) {
+        using var conn = _factory.CreateConnection();
+        return await conn.QueryAsync<Campaign>("SELECT * FROM Campaigns WHERE BusinessId = @BusinessId ORDER BY CreatedAt DESC", new { BusinessId = businessId });
+    }
+
+    public async Task<IEnumerable<Campaign>> GetActiveCampaignsAsync() {
+        using var conn = _factory.CreateConnection();
+        var sql = "SELECT * FROM Campaigns WHERE IsActive = 1 AND StartDate <= CAST(GETUTCDATE() AS DATE) AND EndDate >= CAST(GETUTCDATE() AS DATE) ORDER BY CreatedAt DESC";
+        return await conn.QueryAsync<Campaign>(sql);
+    }
+
+    public async Task<int> AddAsync(Campaign campaign) {
+        using var conn = _factory.CreateConnection();
+        var sql = @"
+            INSERT INTO Campaigns (
+                BusinessId, Title, Description, Conditions, OriginalLang, FixedPrice, 
+                StartDate, EndDate, StartTime, EndTime, Status, IsFeatured, 
+                FeaturedUntil, CreatedAt, UpdatedAt, CampaignType, BadgeText, 
+                ImageUrl, ViewCount, UsageCount, DiscountRate, IsActive
+            ) VALUES (
+                @BusinessId, @Title, @Description, @Conditions, @OriginalLang, @FixedPrice, 
+                @StartDate, @EndDate, @StartTime, @EndTime, @Status, @IsFeatured, 
+                @FeaturedUntil, @CreatedAt, @UpdatedAt, @CampaignType, @BadgeText, 
+                @ImageUrl, @ViewCount, @UsageCount, @DiscountRate, @IsActive
+            );
+            SELECT CAST(SCOPE_IDENTITY() as int);";
+        return await conn.QuerySingleAsync<int>(sql, campaign);
+    }
+
+    public async Task UpdateAsync(Campaign campaign) {
+        using var conn = _factory.CreateConnection();
+        var sql = @"
+            UPDATE Campaigns SET 
+                Title = @Title,
+                Description = @Description,
+                Conditions = @Conditions,
+                FixedPrice = @FixedPrice,
+                StartDate = @StartDate,
+                EndDate = @EndDate,
+                StartTime = @StartTime,
+                EndTime = @EndTime,
+                Status = @Status,
+                IsFeatured = @IsFeatured,
+                FeaturedUntil = @FeaturedUntil,
+                UpdatedAt = @UpdatedAt,
+                CampaignType = @CampaignType,
+                BadgeText = @BadgeText,
+                ImageUrl = @ImageUrl,
+                ViewCount = @ViewCount,
+                UsageCount = @UsageCount,
+                DiscountRate = @DiscountRate,
+                IsActive = @IsActive
+            WHERE Id = @Id AND BusinessId = @BusinessId";
+        await conn.ExecuteAsync(sql, campaign);
+    }
+
+    public async Task DeleteAsync(int id) {
+        using var conn = _factory.CreateConnection();
+        await conn.ExecuteAsync("DELETE FROM Campaigns WHERE Id = @Id", new { Id = id });
+    }
+}
+
+public class UserBusinessVisitRepository : IUserBusinessVisitRepository {
+    private readonly IDbConnectionFactory _factory;
+    public UserBusinessVisitRepository(IDbConnectionFactory factory) => _factory = factory;
+
+    public async Task RecordVisitAsync(int userId, int businessId) {
+        using var conn = _factory.CreateConnection();
+        // Check if a visit was recorded recently (e.g., within 24 hours) to prevent double counting
+        var recentCount = await conn.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM UserBusinessVisits WHERE UserId = @UserId AND BusinessId = @BusinessId AND VisitedAt > DATEADD(hour, -24, GETUTCDATE())",
+            new { UserId = userId, BusinessId = businessId });
+            
+        if (recentCount == 0) {
+            await conn.ExecuteAsync(
+                "INSERT INTO UserBusinessVisits (UserId, BusinessId, VisitedAt, CreatedAt) VALUES (@UserId, @BusinessId, GETUTCDATE(), GETUTCDATE())",
+                new { UserId = userId, BusinessId = businessId });
+        }
+    }
+
+    public async Task<IEnumerable<UserBusinessVisit>> GetRecentVisitsAsync(int userId, int limit = 10) {
+        using var conn = _factory.CreateConnection();
+        return await conn.QueryAsync<UserBusinessVisit>(
+            "SELECT TOP (@Limit) * FROM UserBusinessVisits WHERE UserId = @UserId ORDER BY VisitedAt DESC",
+            new { UserId = userId, Limit = limit });
+    }
+
+    public async Task<IEnumerable<dynamic>> GetFrequentVisitsAsync(int userId, int limit = 10) {
+        using var conn = _factory.CreateConnection();
+        return await conn.QueryAsync(
+            @"SELECT TOP (@Limit) BusinessId, COUNT(*) as VisitCount, MAX(VisitedAt) as LastVisit
+              FROM UserBusinessVisits
+              WHERE UserId = @UserId
+              GROUP BY BusinessId
+              ORDER BY VisitCount DESC, LastVisit DESC",
+            new { UserId = userId, Limit = limit });
     }
 }

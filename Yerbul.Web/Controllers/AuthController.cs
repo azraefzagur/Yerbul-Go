@@ -2,12 +2,14 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
 using Yerbul.Infrastructure.Data;
 using Dapper;
 using Yerbul.Domain.Entities;
 using Yerbul.Domain.Interfaces;
 using BCrypt.Net;
+using Yerbul.Web.Controllers.Api;
 
 namespace Yerbul.Web.Controllers;
 
@@ -20,13 +22,36 @@ public class AuthController : ControllerBase {
     private readonly IBusinessRepository _businessRepository;
     private readonly IConfiguration _configuration;
     private readonly IDbConnectionFactory _dbConnectionFactory;
+    private readonly IWebHostEnvironment _env;
 
-    public AuthController(IUserRepository userRepository, IProfileRepository profileRepository, IBusinessRepository businessRepository, IConfiguration configuration, IDbConnectionFactory dbConnectionFactory) {
+    public AuthController(IUserRepository userRepository, IProfileRepository profileRepository, IBusinessRepository businessRepository, IConfiguration configuration, IDbConnectionFactory dbConnectionFactory, IWebHostEnvironment env) {
         _userRepository = userRepository;
         _profileRepository = profileRepository;
         _businessRepository = businessRepository;
         _configuration = configuration;
         _dbConnectionFactory = dbConnectionFactory;
+        _env = env;
+    }
+
+    private CookieOptions GetAuthCookieOptions() {
+        var isDevelopment = _env.IsDevelopment();
+        return new CookieOptions {
+            HttpOnly = true,
+            Secure = !isDevelopment || Request.IsHttps,
+            SameSite = SameSiteMode.Lax,
+            Path = "/",
+            Expires = DateTime.UtcNow.AddMinutes(Convert.ToDouble(_configuration["JwtSettings:ExpiryMinutes"]))
+        };
+    }
+
+    private CookieOptions GetDeleteCookieOptions() {
+        var isDevelopment = _env.IsDevelopment();
+        return new CookieOptions {
+            HttpOnly = true,
+            Secure = !isDevelopment || Request.IsHttps,
+            SameSite = SameSiteMode.Lax,
+            Path = "/"
+        };
     }
 
     [HttpPost("register")]
@@ -50,6 +75,7 @@ public class AuthController : ControllerBase {
         };
 
         var userId = await _userRepository.AddAsync(user);
+        user.Id = userId; // CRITICAL FIX: Update the model so GenerateJwtToken gets the correct ID
 
         // 3. Create Profile
         var profile = new Profile {
@@ -99,12 +125,7 @@ public class AuthController : ControllerBase {
         // 5. Generate JWT
         var token = GenerateJwtToken(user);
         
-        Response.Cookies.Append("X-Access-Token", token, new CookieOptions {
-            HttpOnly = true,
-            Secure = true,
-            SameSite = SameSiteMode.Strict,
-            Expires = DateTime.UtcNow.AddMinutes(Convert.ToDouble(_configuration["JwtSettings:ExpiryMinutes"]))
-        });
+        Response.Cookies.Append("X-Access-Token", token, GetAuthCookieOptions());
 
         return Ok(new { Message = "Kayıt başarılı.", Token = token });
     }
@@ -118,12 +139,7 @@ public class AuthController : ControllerBase {
 
         var token = GenerateJwtToken(user);
         
-        Response.Cookies.Append("X-Access-Token", token, new CookieOptions {
-            HttpOnly = true,
-            Secure = true,
-            SameSite = SameSiteMode.Strict,
-            Expires = DateTime.UtcNow.AddMinutes(Convert.ToDouble(_configuration["JwtSettings:ExpiryMinutes"]))
-        });
+        Response.Cookies.Append("X-Access-Token", token, GetAuthCookieOptions());
 
         return Ok(new { Message = "Giriş başarılı.", Token = token });
     }
@@ -132,13 +148,18 @@ public class AuthController : ControllerBase {
     [Microsoft.AspNetCore.Authorization.Authorize]
     [HttpGet("me")]
     public async Task<IActionResult> GetMyProfile() {
-        var userIdStr = (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value));
+        var userIdStr = (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value ?? User.FindFirst("sub")?.Value);
         if (!int.TryParse(userIdStr, out var userId)) return Unauthorized();
 
         var profile = await _profileRepository.GetByUserIdAsync(userId);
         if (profile == null) return NotFound();
 
         var appUser = await _userRepository.GetByIdAsync(userId);
+
+        var token = appUser != null ? GenerateJwtToken(appUser) : null;
+        if (!string.IsNullOrEmpty(token)) {
+            Response.Cookies.Append("X-Access-Token", token, GetAuthCookieOptions());
+        }
 
         return Ok(new {
             Id = profile.Id,
@@ -155,9 +176,11 @@ public class AuthController : ControllerBase {
             TcKimlikNo = profile.TcKimlikNo,
             BusinessType = profile.BusinessType,
             Preferences = profile.Preferences,
+            AvatarKey = profile.AvatarKey,
             CreatedAt = profile.CreatedAt,
             UpdatedAt = profile.UpdatedAt,
-            Email = appUser?.Email
+            Email = appUser?.Email,
+            Token = token
         });
     }
 
@@ -180,7 +203,7 @@ public class AuthController : ControllerBase {
 
     [HttpPost("logout")]
     public IActionResult Logout() {
-        Response.Cookies.Delete("X-Access-Token");
+        Response.Cookies.Delete("X-Access-Token", GetDeleteCookieOptions());
         return Ok(new { Message = "Çıkış yapıldı." });
     }
 
@@ -203,6 +226,16 @@ public class AuthController : ControllerBase {
         profile.TaxCity = request.TaxCity;
         profile.TcKimlikNo = request.TcKimlikNo;
         profile.BusinessType = request.BusinessType;
+        
+        if (request.AvatarKey != null) {
+            var validAvatars = new[] { "avatar-1", "avatar-2", "avatar-3", "avatar-4", "avatar-5", "avatar-6", "avatar-7", "avatar-8" };
+            if (validAvatars.Contains(request.AvatarKey) || request.AvatarKey == "") {
+                profile.AvatarKey = request.AvatarKey == "" ? null : request.AvatarKey;
+            } else {
+                return BadRequest(new { Message = "Geçersiz avatar seçimi." });
+            }
+        }
+        
         profile.UpdatedAt = DateTime.UtcNow;
 
         await _profileRepository.UpdateAsync(profile);
@@ -276,6 +309,96 @@ public class AuthController : ControllerBase {
 
         return new JwtSecurityTokenHandler().WriteToken(token);
     }
+    [Microsoft.AspNetCore.Authorization.Authorize]
+    [HttpGet("me/favorites/campaigns")]
+    public async Task<IActionResult> GetMyFavoriteCampaigns() {
+        Console.WriteLine($"[DEBUG] GetMyFavoriteCampaigns Hit. IsAuthenticated: {User.Identity?.IsAuthenticated}");
+        foreach(var claim in User.Claims) {
+            Console.WriteLine($"[DEBUG] Claim: {claim.Type} = {claim.Value}");
+        }
+
+        var userIdStr = (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value);
+        Console.WriteLine($"[DEBUG] Parsed userIdStr: {userIdStr}");
+        
+        if (string.IsNullOrEmpty(userIdStr) || !int.TryParse(userIdStr, out int userId)) {
+            Console.WriteLine("[DEBUG] Unauthorized - Missing or invalid userId");
+            return Unauthorized();
+        }
+
+        using var conn = _dbConnectionFactory.CreateConnection();
+        var sql = @"
+            SELECT 
+                c.Id, 
+                b.Id AS BusinessId,
+                b.Name AS BusinessName, 
+                c.Title, 
+                c.Description, 
+                c.Conditions AS DiscountLabel, 
+                c.Conditions,
+                cat.Name AS Category, 
+                '0.5 km' AS Distance, 
+                c.StartDate,
+                c.EndDate,
+                COALESCE(b.Address, 'İstanbul, Türkiye') AS Address,
+                b.Latitude,
+                b.Longitude,
+                CASE 
+                    WHEN cat.Name = 'Market' THEN 'https://images.unsplash.com/photo-1604719312566-8912e9227c6a?auto=format&fit=crop&w=500&q=80'
+                    WHEN cat.Name = 'Restoran' THEN 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=500&q=80'
+                    WHEN cat.Name = 'Kafe' THEN 'https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=500&q=80'
+                    WHEN cat.Name = 'Eczane' THEN 'https://images.unsplash.com/photo-1587854692152-cbe660dbde88?auto=format&fit=crop&w=500&q=80'
+                    ELSE 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=500&q=80'
+                END AS ImageUrl,
+                c.Status
+            FROM Favorites f
+            JOIN Campaigns c ON f.CampaignId = c.Id
+            JOIN Businesses b ON c.BusinessId = b.Id
+            LEFT JOIN Categories cat ON b.CategoryId = cat.Id
+            WHERE f.UserId = @UserId AND c.Status = 'published'
+            ORDER BY f.CreatedAt DESC";
+            
+        var campaigns = await conn.QueryAsync<CampaignDto>(sql, new { UserId = userId });
+        return Ok(campaigns);
+    }
+
+    [Microsoft.AspNetCore.Authorization.Authorize]
+    [HttpPost("me/favorites/campaigns")]
+    public async Task<IActionResult> AddFavoriteCampaign([FromBody] SaveCampaignRequest req) {
+        Console.WriteLine($"[DEBUG] AddFavoriteCampaign Hit. IsAuthenticated: {User.Identity?.IsAuthenticated}");
+        var userIdStr = (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value));
+        if (string.IsNullOrEmpty(userIdStr) || !int.TryParse(userIdStr, out int userId)) {
+            Console.WriteLine($"[DEBUG] AddFavoriteCampaign Unauthorized: userIdStr={userIdStr}");
+            return Unauthorized();
+        }
+
+        using var conn = _dbConnectionFactory.CreateConnection();
+        var exists = await conn.ExecuteScalarAsync<bool>("SELECT CASE WHEN EXISTS (SELECT 1 FROM Favorites WHERE UserId = @UserId AND CampaignId = @CampaignId) THEN 1 ELSE 0 END", new { UserId = userId, CampaignId = req.CampaignId });
+        
+        if (!exists) {
+            await conn.ExecuteAsync("INSERT INTO Favorites (UserId, CampaignId, CreatedAt) VALUES (@UserId, @CampaignId, GETUTCDATE())", new { UserId = userId, CampaignId = req.CampaignId });
+        }
+        return Ok(new { Message = "Kampanya kaydedildi." });
+    }
+
+    [Microsoft.AspNetCore.Authorization.Authorize]
+    [HttpDelete("me/favorites/campaigns/{id}")]
+    public async Task<IActionResult> RemoveFavoriteCampaign(int id) {
+        Console.WriteLine($"[DEBUG] RemoveFavoriteCampaign Hit. IsAuthenticated: {User.Identity?.IsAuthenticated}");
+        var userIdStr = (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value));
+        if (string.IsNullOrEmpty(userIdStr) || !int.TryParse(userIdStr, out int userId)) {
+            Console.WriteLine($"[DEBUG] RemoveFavoriteCampaign Unauthorized: userIdStr={userIdStr}");
+            return Unauthorized();
+        }
+
+        using var conn = _dbConnectionFactory.CreateConnection();
+        await conn.ExecuteAsync("DELETE FROM Favorites WHERE UserId = @UserId AND CampaignId = @CampaignId", new { UserId = userId, CampaignId = id });
+        
+        return Ok(new { Message = "Kampanya kaydedilenlerden çıkarıldı." });
+    }
+}
+
+public class SaveCampaignRequest {
+    public int CampaignId { get; set; }
 }
 
 public class LoginRequest {
@@ -314,6 +437,7 @@ public class UpdateProfileRequest {
     public string? TaxCity { get; set; }
     public string? TcKimlikNo { get; set; }
     public string? BusinessType { get; set; }
+    public string? AvatarKey { get; set; }
 }
 
 public class UpdateEmailRequest {

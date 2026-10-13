@@ -28,6 +28,7 @@ public class Profile {
     public string? TcKimlikNo { get; set; }
     public string? BusinessType { get; set; }
     public string? Preferences { get; set; } // JSON
+    public string? AvatarKey { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }

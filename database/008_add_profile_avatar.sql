@@ -1,0 +1,3 @@
+ALTER TABLE Profiles
+ADD AvatarKey NVARCHAR(50) NULL;
+GO

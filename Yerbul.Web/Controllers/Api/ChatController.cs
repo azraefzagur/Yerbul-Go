@@ -31,10 +31,22 @@ public class ChatController : ControllerBase
     }
 
     [HttpPost]
-    public async Task<IActionResult> SendMessage([FromBody] ChatRequest request)
+    public async Task<IActionResult> SendMessage([FromBody] ChatRequest request, [FromServices] IUserBusinessVisitRepository visitRepository)
     {
         if (string.IsNullOrWhiteSpace(request.Message))
             return BadRequest(new { error = "Message cannot be empty." });
+
+        var userIdString = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+                        ?? User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value
+                        ?? User.FindFirst("sub")?.Value;
+        int userId = 0;
+        if (!string.IsNullOrEmpty(userIdString)) int.TryParse(userIdString, out userId);
+
+        var frequentVisits = userId > 0 ? (await visitRepository.GetFrequentVisitsAsync(userId, 50)).ToList() : new List<dynamic>();
+        var visitCounts = new Dictionary<int, int>();
+        foreach(var f in frequentVisits) {
+             visitCounts[(int)f.BusinessId] = (int)f.VisitCount;
+        }
 
         string msg = request.Message.ToLower();
         ChatIntent? intent = null;
@@ -168,6 +180,16 @@ public class ChatController : ControllerBase
                     
                     score += baseAiScore * 0.5m; // weight YeriAI score
                     
+                    if (visitCounts.TryGetValue(b.Id, out int vCount)) {
+                        bool asksForNew = msg.Contains("yeni") || msg.Contains("gitmediğim") || msg.Contains("gitmedigim") || msg.Contains("farklı") || msg.Contains("farkli");
+                        if (asksForNew) {
+                            score -= 10m;
+                        } else {
+                            score += Math.Min(vCount * 2m, 10m); // Boost up to 10 points
+                        }
+                    }
+
+                    
                     if (intent.SearchParams.PreferHighRating == true && baseAiScore >= 8m) score += 2m;
                     
                     bool hasCampaign = bidSet.Contains(b.Id);
@@ -231,7 +253,7 @@ public class ChatController : ControllerBase
                             address = b.Address ?? b.Description,
                             latitude = b.Latitude,
                             longitude = b.Longitude,
-                            recommendationReason = "Yakın, yüksek puanlı ve isteğinle uyumlu."
+                            recommendationReason = visitCounts.ContainsKey(b.Id) ? "Buraya sık gidiyorsun" : "Yakın, yüksek puanlı ve isteğinle uyumlu."
                         });
                     }
                     
@@ -268,6 +290,16 @@ public class ChatController : ControllerBase
                     
                     decimal score = 0m;
                     var matchReasons = new List<string>();
+                    
+                    if (visitCounts.TryGetValue(b.Id, out int vCount)) {
+                        bool asksForNew = msg.Contains("yeni") || msg.Contains("gitmediğim") || msg.Contains("gitmedigim") || msg.Contains("farklı") || msg.Contains("farkli");
+                        if (asksForNew) {
+                            score -= 15m;
+                        } else {
+                            score += Math.Min(vCount * 4m, 20m); // max 20 points
+                            matchReasons.Add("Sık Gidilen");
+                        }
+                    }
 
                     double? distance = CalculateDistance(request.UserLat, request.UserLng, b.Latitude, b.Longitude);
                     if (distance.HasValue) {

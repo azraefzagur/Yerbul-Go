@@ -1,0 +1,1501 @@
+diff --git a/Yerbul.Web/wwwroot/js/app.js b/Yerbul.Web/wwwroot/js/app.js
+index 2e9ff22..44ce283 100644
+--- a/Yerbul.Web/wwwroot/js/app.js
++++ b/Yerbul.Web/wwwroot/js/app.js
+@@ -869,10 +869,7 @@ function pillSet(title, items, extra = "", selectedValue = null) {
+ function interest(id, name, image, isSelected = false) {
+     const style = image ? ` style="background-image:url('${image}')"` : "";
+     return `<button class="interest-card ${isSelected ? 'selected' : ''}" type="button" data-id="${id}" data-name="${name}">
+-        <span class="interest-card-inner">
+-            <span class="interest-face interest-front"><span>${name}</span></span>
+-            <span class="interest-face interest-back"${style}><span>${name}</span><span class="check">${icons.check}</span></span>
+-        </span>
++        <span>${name}</span>
+     </button>`;
+ }
+ 
+@@ -1764,10 +1761,7 @@ function openYeriLoginModal() {
+ }
+ 
+ function yeriMascot() {
+-    return `<aside class="yeri-mascot" aria-label="Yeri asistan">
+-        <model-viewer src="/yeri.glb" autoplay style="width: 100%; height: 100%; background-color: transparent;"></model-viewer>
+-        <div class="yeri-name">Yeri</div>
+-    </aside>`;
++    return "";
+ }
+ 
+ async function renderBusiness() {
+@@ -2049,6 +2043,9 @@ async function renderProfile() {
+                     ${favListHtml}
+                 </div>
+                 
++                <h1 style="margin-bottom: 16px; font-size: 20px; color: var(--primary-dark);">Kaydedilen Kampanyalar</h1>
++                <div id="profile-saved-campaigns" style="margin-bottom: 40px;"></div>
++
+                 <h1 style="margin-bottom: 16px; font-size: 20px; color: var(--primary-dark);">Tercihlerim</h1>
+                 <div class="preferences-section" style="background: #fff; padding: 20px; border-radius: 12px; border: 1px solid var(--line);">
+                     <style>
+@@ -2060,15 +2057,28 @@ async function renderProfile() {
+                         .compact-preferences input { padding: 8px 12px; font-size: 13px; height: 38px; }
+                         .compact-preferences-cats { grid-column: 1 / -1; }
+                         .compact-preferences-cats .interest-grid { display: flex; flex-wrap: wrap; gap: 8px; grid-template-columns: none; }
+-                        .compact-preferences-cats .interest-card { width: auto; height: auto; aspect-ratio: auto; border-radius: 20px; padding: 6px 16px; border: 1px solid var(--line); background: #f8fafc; }
+-                        .compact-preferences-cats .interest-card.selected { background: var(--primary-light); border-color: var(--primary); }
+-                        .compact-preferences-cats .interest-card-inner { position: static; width: auto; height: auto; }
+-                        .compact-preferences-cats .interest-face { position: static; width: auto; height: auto; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 500; color: #475569; background: none; box-shadow: none; padding: 0; border: none; }
+-                        .compact-preferences-cats .interest-back { display: none; }
+-                        .compact-preferences-cats .interest-card.selected .interest-back { display: flex; color: var(--primary-dark); }
+-                        .compact-preferences-cats .interest-card.selected .interest-front { display: none; }
+-                        .compact-preferences-cats .interest-face span { margin-top: 0; }
+-                        .compact-preferences-cats .interest-face .check { width: 14px; height: 14px; margin-left: 6px; background: var(--primary-dark); }
++                        .compact-preferences-cats .interest-card {
++                            display: inline-flex;
++                            align-items: center;
++                            justify-content: center;
++                            padding: 6px 12px;
++                            border-radius: 8px;
++                            border: 1px solid var(--line);
++                            background: #fff;
++                            color: var(--text);
++                            font-size: 13px;
++                            font-weight: 500;
++                            height: 36px;
++                            transition: all 0.2s;
++                        }
++                        .compact-preferences-cats .interest-card:hover {
++                            background: #f8fafc;
++                        }
++                        .compact-preferences-cats .interest-card.selected {
++                            background: #e8f8fd;
++                            border-color: var(--blue);
++                            color: var(--text);
++                        }
+                     </style>
+                     <form id="preferences-form">
+                         <div class="compact-preferences">
+@@ -2093,6 +2103,10 @@ async function renderProfile() {
+         ${bottomNav("profile")}
+     </div>`;
+     bindGlobalActions();
++    
++    if (typeof window.fetchAndRenderSavedCampaigns === 'function') {
++        window.fetchAndRenderSavedCampaigns(1);
++    }
+ 
+     bindPillGroups();
+     fetch('/api/categories').then(r => r.json()).then(cats => {
+@@ -2223,7 +2237,10 @@ async function renderCampaigns() {
+     fetch('/api/categories').then(r => r.json()).then(cats => {
+         const filters = document.getElementById('dynamic-campaign-filters');
+         if(filters) {
+-            cats.forEach(c => {
++            const displayCats = cats.slice(0, 4);
++            const otherCats = cats.slice(4);
++            
++            displayCats.forEach(c => {
+                 const btn = document.createElement('button');
+                 btn.className = 'filter-chip';
+                 btn.dataset.category = c.name;
+@@ -2235,6 +2252,29 @@ async function renderCampaigns() {
+                 });
+                 filters.appendChild(btn);
+             });
++            
++            if (otherCats.length > 0) {
++                const dropdownHtml = `
++                    <div style="position:relative;" class="more-dropdown-container">
++                        <button class="filter-chip more" onclick="this.nextElementSibling.classList.toggle('show'); event.stopPropagation();">Daha Fazlası ${icons.chevron}</button>
++                        <div class="more-dropdown" style="display:none; position:absolute; top:100%; right:0; background:#fff; box-shadow:0 4px 12px rgba(0,0,0,0.1); border-radius:8px; padding:8px; z-index:100; min-width:150px; flex-direction:column; gap:4px;">
++                            ${otherCats.map(c => `<button class="filter-chip outline-button" data-category="${c.name}" onclick="
++                                document.querySelectorAll('.filter-chip').forEach(b => b.classList.remove('active'));
++                                this.classList.add('active');
++                                fetchAndRenderCampaigns('${c.name}');
++                                this.parentElement.classList.remove('show');
++                            " style="border:none; justify-content:flex-start; text-align:left; width:100%; font-size: 13px;">${c.name}</button>`).join('')}
++                        </div>
++                    </div>
++                `;
++                filters.insertAdjacentHTML('beforeend', dropdownHtml);
++            }
++        }
++    });
++
++    document.addEventListener('click', (e) => {
++        if (!e.target.closest('.more-dropdown-container')) {
++            document.querySelectorAll('.more-dropdown').forEach(d => d.classList.remove('show'));
+         }
+     });
+ 
+@@ -2254,6 +2294,8 @@ async function fetchAndRenderCampaigns(category) {
+         const campaigns = await res.json();
+         currentCampaigns = campaigns;
+         
++        await loadSavedCampaigns();
++
+         if (campaigns.length === 0) {
+             container.innerHTML = `
+                 <div class="empty-state">
+@@ -2288,1353 +2330,19 @@ async function fetchAndRenderCampaigns(category) {
+ 
+ function getRemainingTimeText(endDate) {
+     const now = new Date();
+-    const end = new Date(endDate);
+-    const diffTime = end.getTime() - now.getTime();
+-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+-    
+-    if (diffDays < 0) return "Süresi doldu";
+-    if (diffDays === 0) return "Bugün bitiyor";
+-    if (diffDays === 1) return "Yarın bitiyor";
+-    if (diffDays <= 15) return `${diffDays} gün kaldı`;
+-    return `${end.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' })}'e kadar`;
+-}
+-
+-function renderCampaignCard(campaign) {
+-    const today = new Date();
+-    today.setHours(0, 0, 0, 0);
+-    const campaignEnd = new Date(campaign.endDate);
+-    campaignEnd.setHours(0, 0, 0, 0);
+-    const isExpired = campaignEnd < today;
+-    const opacityStyle = isExpired ? 'opacity: 0.6; filter: grayscale(1);' : '';
+-    const badgeBg = isExpired ? 'var(--muted)' : 'var(--orange)';
+-    
+-    return `
+-        <div class="campaign-card-ui" style="${opacityStyle}">
+-            <div class="campaign-image" style="background-image: url('${campaign.imageUrl}')">
+-                <div class="campaign-badge" style="background: ${badgeBg}">${isExpired ? 'Süresi Doldu' : campaign.discountLabel}</div>
+-            </div>
+-            <div class="campaign-info">
+-                <div class="campaign-meta">
+-                    <span class="business-name">${campaign.businessName}</span>
+-                    <span class="distance-badge">${icons.target} ${campaign.distance}</span>
+-                </div>
+-                <h3 class="campaign-title">${campaign.title}</h3>
+-                <p class="campaign-desc">${campaign.description}</p>
+-            </div>
+-            <div class="campaign-footer" style="padding: 16px 20px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; background: #fafafa;">
+-                <span class="campaign-date" style="font-size: 13px; color: var(--muted); font-weight: 500;">
+-                    <svg style="width: 14px; height: 14px; vertical-align: text-bottom; margin-right: 4px;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+-                    ${getRemainingTimeText(campaign.endDate)}
+-                </span>
+-                <button class="primary-button" data-campaign-id="${campaign.id}" style="padding: 8px 16px; font-size: 14px;" ${isExpired ? 'disabled' : ''}>Detayları Gör</button>
+-            </div>
+-        </div>
+-    `;
+-}
+-
+-window.focusBusinessOnMap = function(businessId) {
+-    console.log("[MAP TEST] focusBusinessOnMap called with:", businessId);
+-    
+-    const modal = document.querySelector(".yeri-modal-backdrop");
+-    const cmpModal = document.querySelector(".campaign-modal-backdrop");
+-    if (modal) modal.remove();
+-    if (cmpModal) cmpModal.remove();
+-    document.body.style.overflow = "";
+-
+-    if (window.location.pathname !== "/") {
+-        window.history.pushState({}, "", "/");
+-        route();
+-    }
+-
+-    setTimeout(() => {
+-        const mapSection = document.querySelector(".map-section");
+-        const mapPins = document.getElementById("dynamic-map-pins");
+-        
+-        console.log("[MAP TEST] Containers:", {
+-            "focusBusinessOnMap called": true,
+-            "mapSection found": !!mapSection,
+-            "mapPins container found": !!mapPins
+-        });
+-        
+-        if (mapSection) {
+-            mapSection.scrollIntoView({ behavior: 'smooth' });
+-        }
+-
+-        window.yerbulMapState.selectedBusinessId = String(businessId);
+-        
+-        // Step 1: Render markers so DOM elements exist properly (removes old auras, injects fresh selected states based on state)
+-        window.renderMapMarkers(); 
+-        
+-        // Give the DOM a tick to apply the new elements, then highlight
+-        setTimeout(() => {
+-            if (window.highlightBusinessPin) {
+-                window.highlightBusinessPin(String(businessId));
+-            }
+-        }, 50);
+-
+-    }, 100);
+-}
+-
+-window.handleMarkerClick = function(id) {
+-    event.stopPropagation();
+-    window.focusBusinessOnMap(id);
+-    
+-    // Highlight chat card
+-    const cards = document.querySelectorAll(".result-card");
+-    cards.forEach(c => c.classList.remove("highlight-pulse"));
+-    
+-    const targetCard = Array.from(cards).find(c => c.dataset.id === String(id));
+-    if (targetCard) {
+-        targetCard.classList.add("highlight-pulse");
+-        targetCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+-    }
+-}
+-
+-window.handleChatCardHover = function(id, isHover) {
+-    const pins = document.querySelectorAll(".pin");
+-    const pin = Array.from(pins).find(p => p.dataset.businessId === String(id));
+-    if (pin) {
+-        if (isHover) pin.classList.add("hovered");
+-        else pin.classList.remove("hovered");
+-    }
+-}
+-
+-// Map cleanup on empty click
+-document.addEventListener('DOMContentLoaded', () => {
+-    document.addEventListener('click', (e) => {
+-        if (e.target.closest('.map-section') && !e.target.closest('.pin') && !e.target.closest('.map-mascot')) {
+-            if (window.yerbulMapState.selectedBusinessId) {
+-                window.yerbulMapState.selectedBusinessId = null;
+-                const pins = document.querySelectorAll(".pin");
+-                pins.forEach(p => p.classList.remove("selected", "hovered"));
+-                const mapMascot = document.querySelector(".map-mascot");
+-                if (mapMascot) {
+-                    mapMascot.style.left = '24px';
+-                    mapMascot.style.top = '24px';
+-                }
+-            }
+-        }
+-    });
+-});
+-
+-window.focusAllPlanOnMap = function() {
+-    if (window.location.pathname !== "/") {
+-        window.history.pushState({}, "", "/");
+-        route();
+-    }
+-    setTimeout(() => {
+-        const mapSection = document.querySelector(".map-section");
+-        if (mapSection) mapSection.scrollIntoView({ behavior: 'smooth' });
+-        window.yerbulMapState.selectedBusinessId = null;
+-        window.yerbulMapState.isPlan = true;
+-        window.renderMapMarkers();
+-    }, 100);
+-}
+-
+-window.drawRoutePolyline = function(stops) {
+-    // Replaced by SVG generated inside renderMapMarkers
+-}
+-
+-function savePlan() {
+-    if (!window.yeriChatState || !window.yeriChatState.currentPlan) return;
+-    localStorage.setItem("saved_yeri_plan", JSON.stringify(window.yeriChatState.currentPlan));
+-    alert("Rotanız kaydedildi! (Demo V1)");
+-}
+-
+-function renderPlanCard(stops) {
+-    let html = `<div style="display:flex; flex-direction:column; gap:8px; margin-top:12px; width:100%; max-width:320px;">`;
+-    html += `<div style="font-weight: 700; color: var(--primary-dark); display: flex; align-items: center; gap: 8px; font-size: 14px; margin-bottom: 4px;">🗺️ Yeri Rotam</div>`;
+-    
+-    stops.forEach((b, idx) => {
+-        const distance = b.distance ? String(b.distance) : "0.5";
+-        const isFav = isFavorite(b.id);
+-        const favColor = isFav ? "var(--primary-dark)" : "var(--muted)";
+-        const favIcon = isFav ? icons.heartFilled : icons.heart;
+-
+-        const bNameSafe = (b.name||'').replace(/'/g, "\\'");
+-        
+-        html += `
+-        <div class="recommendation-card plan-card" data-card-id="${b.id}" style="background:#fff; border-radius:8px; border:1px solid var(--line); display:flex; flex-direction:column; overflow:hidden; box-shadow:0 2px 8px rgba(0,0,0,0.02); font-size:12px; transition: transform 0.2s ease;">
+-            <div style="display:flex; align-items:stretch;">
+-                <div style="width:28px; background:var(--primary); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:bold; font-size:13px;">${idx + 1}</div>
+-                <div style="padding:8px; flex:1; display:flex; flex-direction:column; justify-content:center;">
+-                    <div style="font-weight:700; color:var(--text); font-size: 13px; display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden;">${b.name}</div>
+-                    <div style="color:var(--muted); font-size:11px; display:flex; gap:6px; margin-top:2px;">
+-                        <span>${b.category}</span>
+-                        <span>•</span>
+-                        <span>${distance} km</span>
+-                    </div>
+-                </div>
+-            </div>
+-            <div style="padding: 6px 8px; background: #f8fafc; border-top: 1px solid var(--line); display: flex; gap: 6px;">
+-                <button class="outline-button" onclick="focusBusinessOnMap(${b.id})" style="flex: 1; height:28px; padding: 0 4px; font-size: 11px; display: flex; justify-content: center; align-items: center;">
+-                    Haritada Göster
+-                </button>
+-                <button class="outline-button" onclick="window.history.pushState({}, '', '/business-detail?id=${b.id}'); route();" style="flex: 1; height:28px; padding: 0 4px; font-size: 11px;">
+-                    Detay
+-                </button>
+-                <button class="outline-button ${isFav ? 'saved' : ''}" onclick="window.toggleFavoriteAction(this, ${b.id}, '${bNameSafe}', ${b.categoryId || 0}, ${b.rating || 8}, '', '${b.openTime || ''}', '')" style="height:28px; padding: 0 8px; color: ${favColor};">
+-                    ${favIcon}
+-                </button>
+-            </div>
+-        </div>`;
+-    });
+-    
+-    html += `
+-        <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:4px;">
+-            <button class="primary-button" onclick="focusAllPlanOnMap()" style="flex:1; height:32px; padding: 0 8px; display: flex; justify-content: center; align-items: center; gap: 6px; font-size: 12px;">
+-                🗺️ Haritada Rotayı Göster
+-            </button>
+-            <button class="outline-button" onclick="savePlan()" style="flex:1; height:32px; padding: 0 8px; display: flex; justify-content: center; align-items: center; gap: 6px; font-size: 12px;">
+-                💾 Rotayı Kaydet
+-            </button>
+-        </div>
+-    </div>`;
+-    
+-    drawRoutePolyline(stops);
+-    
+-    return html;
+-}
+-
+-function renderCompareCard(results, winnerId) {
+-    if (!results || results.length === 0) return "";
+-    
+-    let html = `<div style="display:flex; flex-direction:column; gap:8px; margin-top:12px; width:100%; max-width:320px;">
+-        <div style="font-weight: 700; color: var(--primary-dark); font-size: 14px; margin-bottom: 4px;">📊 Karşılaştırma Sonucu</div>
+-        <div class="compare-container" style="display:flex; flex-direction:column; gap:6px;">
+-    `;
+-    
+-    results.forEach((b, idx) => {
+-        const isWinner = b.id === winnerId;
+-        const borderStyle = isWinner ? `border:2px solid #fbbf24; background: linear-gradient(145deg, #fffbeb, #fef3c7); box-shadow:0 4px 12px rgba(251,191,36,0.15);` : `border:1px solid var(--line); background:#fff;`;
+-        
+-        html += `
+-        <div class="compare-card" style="border-radius:8px; ${borderStyle} display:flex; flex-direction:column; overflow:hidden; font-size:12px; transition: transform 0.2s ease;">
+-            ${isWinner ? `<div style="background: #f59e0b; color: white; padding: 4px 8px; font-weight: 700; font-size: 11px; display: flex; align-items: center; gap: 4px;">✨ Yeri'nin Seçimi</div>` : ''}
+-            <div style="padding:8px; display:flex; flex-direction:column; justify-content:center;">
+-                <div style="font-weight:700; color:var(--text); font-size: 13px; display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden;">${idx + 1}. ${b.name}</div>
+-                <div style="color:var(--muted); font-size:11px; display:flex; flex-wrap:wrap; gap:4px; margin-top:4px;">
+-                    <span>${b.distance ? String(b.distance) : "0.5"} km</span>
+-                    <span>•</span>
+-                    <span style="color:var(--primary-dark); font-weight:600;">%${b.decisionScore || 85} Uyum</span>
+-                    ${b.hasCampaign ? `<span>•</span><span style="color:#b45309; font-weight:600;">Kampanya</span>` : ''}
+-                </div>
+-            </div>
+-            <div style="padding: 6px 8px; background: rgba(255,255,255,0.5); border-top: 1px solid ${isWinner ? '#fde68a' : 'var(--line)'}; display: flex; gap: 6px;">
+-                <button class="${isWinner ? 'primary-button' : 'outline-button'}" onclick="focusBusinessOnMap(${b.id})" style="flex: 1; height:28px; padding: 0 4px; font-size: 11px; display: flex; justify-content: center; align-items: center; ${isWinner ? 'background: #f59e0b; border-color: #f59e0b; color: white;' : ''}">
+-                    Haritada Göster
+-                </button>
+-                <button class="outline-button" onclick="window.history.pushState({}, '', '/business-detail?id=${b.id}'); route();" style="flex: 1; height:28px; padding: 0 4px; font-size: 11px; ${isWinner ? 'border-color: #fcd34d; color: #b45309;' : ''}">
+-                    Detay
+-                </button>
+-            </div>
+-        </div>
+-        `;
+-    });
+-    
+-    html += `</div></div>`;
+-    
+-    setTimeout(() => {
+-        if (winnerId) {
+-            focusBusinessOnMap(winnerId);
+-        }
+-    }, 500);
+-    
+-    return html;
+-}
+-
+-function showCampaignDetail(campaign) {
+-    const today = new Date();
+-    today.setHours(0, 0, 0, 0);
+-    const campaignEnd = new Date(campaign.endDate);
+-    campaignEnd.setHours(0, 0, 0, 0);
+-    const isExpired = campaignEnd < today;
+-    
+-    const startDate = new Date(campaign.startDate).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
+-    const endDate = new Date(campaign.endDate).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
+-    
+-    const modal = document.createElement("div");
+-    modal.className = "campaign-modal-backdrop";
+-    // Reuse backdrop styles but without conflicts
+-    modal.style.cssText = "position: fixed; inset: 0; display: grid; place-items: center; padding: 20px; background: rgba(0, 0, 0, 0.68); backdrop-filter: blur(5px); z-index: 9999;";
+-    
+-    modal.innerHTML = `<section class="campaign-detail-dialog" role="dialog" style="
+-        width: min(720px, calc(100vw - 40px)); 
+-        height: auto; 
+-        max-height: calc(100vh - 40px); 
+-        display: flex; 
+-        flex-direction: column; 
+-        overflow: hidden; 
+-        background: #fff; 
+-        border-radius: 16px; 
+-        box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+-        margin: auto;
+-    ">
+-        <header style="position: sticky; top: 0; background: #fff; z-index: 10; padding: 20px 24px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: flex-start; flex-shrink: 0;">
+-            <div>
+-                <h2 style="margin: 0 0 4px 0; font-size: 20px; color: var(--text);">${campaign.businessName}</h2>
+-                <p style="margin: 0; font-size: 13px; color: var(--muted);">${campaign.category}</p>
+-            </div>
+-            <button class="modal-close" aria-label="Kapat" style="background: none; border: none; font-size: 28px; cursor: pointer; color: var(--muted); padding: 0; line-height: 1; margin-top: -4px;">&times;</button>
+-        </header>
+-        
+-        <div style="padding: 24px; overflow-y: auto; flex: 1; display: block;">
+-            ${isExpired ? `<div style="background: var(--red); color: white; padding: 8px 12px; border-radius: 6px; font-weight: 600; font-size: 13px; margin-bottom: 16px; text-align: center;">SÜRESİ DOLDU</div>` : ''}
+-            
+-            <div style="display: flex; gap: 8px; margin-bottom: 16px;">
+-                <span class="badge" style="background: ${isExpired ? '#e2e8f0' : 'var(--soft)'}; color: ${isExpired ? '#64748b' : 'var(--blue)'}; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 600;">${campaign.discountLabel}</span>
+-                <span class="badge" style="background: #f1f5f9; color: #475569; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 600;">${icons.target} ${campaign.distance}</span>
+-            </div>
+-            
+-            <h3 style="font-size: 22px; margin: 0 0 8px 0; color: var(--text); font-weight: 700; line-height: 1.3;">${campaign.title}</h3>
+-            <p style="color: var(--text-light); line-height: 1.5; margin: 0 0 24px 0; font-size: 15px;">${campaign.description}</p>
+-            
+-            ${campaign.conditions ? `
+-            <div style="margin-bottom: 20px;">
+-                <h4 style="font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin: 0 0 6px 0;">Kampanya Koşulları</h4>
+-                <p style="font-size: 14px; color: var(--text); margin: 0; line-height: 1.5; border-left: 3px solid var(--primary); padding-left: 12px;">${campaign.conditions}</p>
+-            </div>` : ''}
+-
+-            <div style="margin-bottom: 20px;">
+-                <h4 style="font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin: 0 0 6px 0;">Geçerlilik</h4>
+-                <p style="font-size: 14px; color: var(--text); margin: 0;">
+-                    ${startDate} - ${endDate} 
+-                    <span style="color: ${isExpired ? 'var(--red)' : 'var(--orange)'}; font-weight: 600; margin-left: 8px;">(${getRemainingTimeText(campaign.endDate)})</span>
+-                </p>
+-            </div>
+-
+-            ${campaign.address ? `
+-            <div style="margin-bottom: 8px;">
+-                <h4 style="font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin: 0 0 6px 0;">İşletme Adresi</h4>
+-                <p style="font-size: 14px; color: var(--text); margin: 0; line-height: 1.4;">${campaign.address}</p>
+-            </div>` : ''}
+-        </div>
+-        
+-        <footer style="padding: 16px 24px; border-top: 1px solid var(--line); background: #fafafa; display: flex; gap: 12px; flex-shrink: 0; flex-wrap: wrap;">
+-            <button class="primary-button" onclick="focusBusinessOnMap(${campaign.businessId})" style="flex: 1; display: flex; justify-content: center; align-items: center; gap: 8px; min-width: 140px; margin: 0;">
+-                ${icons.target} Haritada Göster
+-            </button>
+-            <button class="outline-button" onclick="window.history.pushState({}, '', '/business-detail?id=${campaign.businessId}'); route(); document.querySelector('.campaign-modal-backdrop').remove(); document.body.style.overflow = '';" style="flex: 1; min-width: 140px; margin: 0;">
+-                İşletmeyi Gör
+-            </button>
+-        </footer>
+-    </section>`;
+-
+-    document.body.appendChild(modal);
+-    document.body.style.overflow = "hidden";
+-
+-    const closeBtn = modal.querySelector(".modal-close");
+-    const close = () => {
+-        modal.remove();
+-        document.body.style.overflow = "";
+-        document.removeEventListener("keydown", escHandler);
+-    };
+-
+-    closeBtn.addEventListener("click", close);
+-    modal.addEventListener("click", (e) => {
+-        if (e.target === modal) close();
+-    });
+-
+-    const escHandler = (e) => {
+-        if (e.key === "Escape") close();
+-    };
+-    document.addEventListener("keydown", escHandler);
+-}
+-
+-function route() {
+-    const path = window.location.pathname.toLowerCase();
+-    if (path.includes("business-profile")) return renderBusinessProfile();
+-    if (path.includes("auth")) return renderAuth("start");
+-    if (path.includes("profile")) return renderProfile();
+-    if (path.includes("business-detail")) return renderBusiness();
+-    if (path.includes("ai-chat")) return renderChat();
+-    if (path.includes("campaigns")) return renderCampaigns();
+-    if (path.includes("categories")) {
+-        const params = new URLSearchParams(window.location.search);
+-        if (params.get("id")) return renderCategoryResults(params.get("id"));
+-        if (params.get("q")) return renderCategoryResults(null, params.get("q"));
+-        return renderCategories();
+-    }
+-    return renderHome("home");
+-}
+-
+-document.addEventListener("DOMContentLoaded", route);
+-
+-
+-
+-
+-
+-// ==========================================
+-// CATEGORIES MODULE
+-// ==========================================
+-
+-function getCategoryIcon(name) {
+-    if (!name) return icons.target;
+-    if (name.includes('Market')) return icons.ticket;
+-    if (name.includes('Restoran')) return icons.pin;
+-    if (name.includes('Kafe')) return icons.grid;
+-    if (name.includes('Eczane')) return icons.building;
+-    if (name.includes('Hastane')) return icons.building;
+-    if (name.includes('ATM')) return icons.pin;
+-    if (name.includes('Alışveriş')) return icons.ticket;
+-    return icons.target;
+-}
+-
+-function getCategorySubtitle(name) {
+-    if (!name) return 'Mekanları keşfet';
+-    const subs = {
+-        'Market': 'Yakındaki marketleri keşfet',
+-        'Kafe': 'Kahve ve çalışma mekanları',
+-        'Eczane': 'Yakındaki eczaneleri bul',
+-        'Hastane': 'Sağlık kuruluşlarını keşfet',
+-        'Restoran': 'Lezzetli yemekler',
+-        'ATM': 'Nakit ihtiyaçların için',
+-        'Akaryakıt': 'Yakındaki istasyonlar',
+-        'Alışveriş': 'Giyim, teknoloji ve daha fazlası',
+-        'Spor': 'Spor salonları ve tesisler',
+-        'Eğlence': 'Eğlence mekanları'
+-    };
+-    return subs[name] || 'Mekanları keşfet';
+-}
+-
+-async function renderCategories() {
+-    app.innerHTML = `<div class="app-shell"><main class="content-page"><div class="campaigns-loading"><div class="spinner"></div><p>Kategoriler yükleniyor...</p></div></main>${bottomNav("categories")}</div>`;
+-
+-    try {
+-        const res = await fetch('/api/categories');
+-        if (!res.ok) throw new Error("Kategoriler yüklenemedi");
+-        const categories = await res.json();
+-
+-        app.innerHTML = `<div class="app-shell">
+-            ${topbar()}
+-            <main class="content-page" style="padding-bottom: 100px;">
+-                <div class="content-wrap" style="max-width: 1000px; margin: 0 auto; padding: 24px 16px;">
+-                    
+-                    <!-- HERO SECTION -->
+-                    <section style="margin-bottom: 32px; text-align: center;">
+-                        <h1 style="font-size: 28px; color: var(--primary-dark); margin: 0 0 12px 0;">Ne arıyorsun?</h1>
+-                        <p style="color: var(--muted); font-size: 16px; margin: 0 0 24px 0;">İhtiyacın olan yeri keşfet, Yeri sana en uygun seçenekleri bulsun.</p>
+-                        
+-                        <div style="position: relative; max-width: 500px; margin: 0 auto;">
+-                            <form id="cat-search-form" onsubmit="event.preventDefault(); const q=document.getElementById('cat-search').value.trim(); if(q) { window.history.pushState({}, '', '/categories?q=' + encodeURIComponent(q)); route(); }">
+-                                <input type="text" id="cat-search" placeholder="Market, kafe veya bir yer ara..." 
+-                                    style="width: 100%; height: 54px; padding: 0 48px 0 20px; border-radius: 12px; border: 1px solid var(--line); font-size: 15px; box-shadow: 0 4px 12px rgba(0,0,0,0.03);">
+-                                <button type="submit"
+-                                    style="position: absolute; right: 8px; top: 8px; width: 38px; height: 38px; border-radius: 8px; border: none; background: var(--primary); color: white; display: grid; place-items: center; cursor: pointer;">
+-                                    ${icons.search}
+-                                </button>
+-                            </form>
+-                        </div>
+-                    </section>
+-
+-                    <!-- CATEGORY GRID -->
+-                    <section style="margin-bottom: 40px;">
+-                        <h2 style="font-size: 18px; color: var(--text); margin: 0 0 20px 0;">Kategoriler</h2>
+-                        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 16px;">
+-                            ${categories.map(c => `
+-                                <a href="javascript:void(0)" onclick="window.history.pushState({}, '', '/categories?id=${c.id}'); route();" 
+-                                   style="text-decoration: none; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #fff; padding: 24px 16px; border-radius: 16px; border: 1px solid var(--line); box-shadow: 0 4px 12px rgba(0,0,0,0.02); transition: all 0.2s; cursor: pointer;"
+-                                   onmouseover="this.style.borderColor='var(--primary)'; this.style.transform='translateY(-2px)';"
+-                                   onmouseout="this.style.borderColor='var(--line)'; this.style.transform='none';">
+-                                    <div style="width: 48px; height: 48px; border-radius: 12px; background: var(--soft); color: var(--blue); display: grid; place-items: center; margin-bottom: 12px;">
+-                                        ${getCategoryIcon(c.name)}
+-                                    </div>
+-                                    <strong style="color: var(--text); font-size: 15px; text-align: center; margin-bottom: 4px;">${c.name}</strong>
+-                                    <span style="color: var(--muted); font-size: 11px; text-align: center; line-height: 1.3;">${getCategorySubtitle(c.name)}</span>
+-                                </a>
+-                            `).join('')}
+-                        </div>
+-                    </section>
+-
+-                    <!-- NEED BASED DISCOVERY -->
+-                    <section>
+-                        <h2 style="font-size: 18px; color: var(--text); margin: 0 0 20px 0;">Şu an neye ihtiyacın var?</h2>
+-                        <div style="display: flex; flex-wrap: wrap; gap: 12px;">
+-                            ${[
+-                                { label: 'Kahve içmek istiyorum', cat: 'Kafe' },
+-                                { label: 'Acıktım', cat: 'Restoran' },
+-                                { label: 'Alışveriş yapacağım', cat: 'Alışveriş' },
+-                                ].map(n => {
+-                                const matchedCat = categories.find(c => c.name === n.cat);
+-                                const onclick = matchedCat ? `window.history.pushState({}, '', '/categories?id=${matchedCat.id}'); route();` : `alert('Yakında!')`;
+-                                return `
+-                                <button onclick="${onclick}" style="background: #fff; border: 1px solid var(--line); padding: 12px 20px; border-radius: 20px; font-size: 14px; font-weight: 500; color: var(--text); cursor: pointer; transition: all 0.2s; box-shadow: 0 2px 8px rgba(0,0,0,0.02);"
+-                                        onmouseover="this.style.borderColor='var(--primary)'; this.style.color='var(--blue)';"
+-                                        onmouseout="this.style.borderColor='var(--line)'; this.style.color='var(--text)';">
+-                                    ${n.label}
+-                                </button>`;
+-                            }).join('')}
+-                        </div>
+-                    </section>
+-                </div>
+-            </main>
+-            ${isAuthenticated() ? yeriMascot() : ""}
+-            ${bottomNav("categories")}
+-        </div>`;
+-        bindGlobalActions();
+-        
+-    } catch (e) {
+-        app.innerHTML = `<div class="app-shell"><main class="content-page" style="padding: 2rem;"><h1>Hata Oluştu</h1><p>${e.message}</p><button class="outline-button" onclick="window.history.back()">Geri Dön</button></main>${bottomNav("categories")}</div>`;
+-    }
+-}
+-
+-async function renderCategoryResults(categoryId, query = "") {
+-    app.innerHTML = `<div class="app-shell"><main class="content-page"><div class="campaigns-loading"><div class="spinner"></div><p>Sonuçlar yükleniyor...</p></div></main>${bottomNav("categories")}</div>`;
+-    
+-    try {
+-        const url = categoryId 
+-            ? `/api/businesses?categoryId=${categoryId}`
+-            : `/api/businesses?search=${encodeURIComponent(query)}`;
+-            
+-        const res = await fetch(url);
+-        let businesses = res.ok ? await res.json() : [];
+-        
+-        let headerTitle = "Kategori Sonuçları";
+-        let headerSubtitle = "Yakınınızdaki işletmeler";
+-        
+-        if (categoryId) {
+-            const catRes = await fetch('/api/categories');
+-            if (catRes.ok) {
+-                const cats = await catRes.json();
+-                const matched = cats.find(c => c.id == categoryId);
+-                if (matched) {
+-                    headerTitle = matched.name;
+-                    headerSubtitle = getCategorySubtitle(matched.name);
+-                }
+-            }
+-        } else if (query) {
+-            headerTitle = `"${query}" Sonuçları`;
+-            headerSubtitle = `Arama sonuçları`;
+-        }
+-        
+-        if (businesses.length === 0) {
+-            app.innerHTML = `<div class="app-shell">
+-                ${topbar()}
+-                <main class="content-page" style="padding-bottom: 100px;">
+-                    <div class="content-wrap" style="max-width: 800px; margin: 0 auto; padding: 24px 16px;">
+-                        <button onclick="window.history.pushState({}, '', '/categories'); route();" style="background:none; border:none; color:var(--muted); font-size:14px; margin-bottom:16px; cursor:pointer; display:flex; align-items:center; gap:4px;">
+-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" style="width:16px; height:16px; transform:rotate(180deg)"><path d="m6 9 6 6 6-6"/></svg> Geri
+-                        </button>
+-                        <div class="empty-state" style="text-align:center; padding: 60px 20px; background: #fff; border-radius: 16px; box-shadow: 0 4px 12px rgba(0,0,0,0.03);">
+-                            <div class="empty-icon" style="font-size: 48px; color: var(--line); margin-bottom: 16px;">${icons.target}</div>
+-                            <h3 style="color: var(--primary-dark); font-size: 20px; margin-bottom: 8px;">Sonuç Bulunamadı</h3>
+-                            <p style="color: var(--muted); margin-bottom: 24px;">Bu arama için henüz yakınında bir işletme bulamadık.</p>
+-                            <button class="primary-button" onclick="window.history.pushState({}, '', '/'); route();">Haritada Keşfet</button>
+-                        </div>
+-                    </div>
+-                </main>
+-                ${isAuthenticated() ? yeriMascot() : ""}
+-                ${bottomNav("categories")}
+-            </div>`;
+-            bindGlobalActions();
+-            return;
+-        }
+-
+-        // Active Campaigns for badges
+-        let allCampaigns = [];
+-        try {
+-            const campRes = await fetch('/api/campaigns');
+-            if (campRes.ok) allCampaigns = await campRes.json();
+-        } catch (e) {}
+-
+-        const today = new Date();
+-        today.setHours(0,0,0,0);
+-        
+-        app.innerHTML = `<div class="app-shell">
+-            ${topbar()}
+-            <main class="content-page" style="padding-bottom: 100px;">
+-                <div class="content-wrap" style="max-width: 800px; margin: 0 auto; padding: 24px 16px;">
+-                    <button onclick="window.history.pushState({}, '', '/categories'); route();" style="background:none; border:none; color:var(--muted); font-size:14px; margin-bottom:16px; cursor:pointer; display:flex; align-items:center; gap:4px;">
+-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" style="width:16px; height:16px; transform:rotate(180deg)"><path d="m6 9 6 6 6-6"/></svg> Geri
+-                    </button>
+-                    
+-                    <h1 style="font-size: 24px; color: var(--text); margin: 0 0 4px 0;">${headerTitle}</h1>
+-                    <p style="color: var(--muted); font-size: 14px; margin: 0 0 24px 0;">${headerSubtitle}</p>
+-                    
+-                    <div style="display: flex; flex-direction: column; gap: 16px;">
+-                        ${businesses.map(b => {
+-                            const bCampaigns = allCampaigns.filter(c => {
+-                                const end = new Date(c.endDate); end.setHours(0,0,0,0);
+-                                return c.businessId === b.id && end >= today;
+-                            });
+-                            return renderBusinessResultCard(b, bCampaigns.length > 0);
+-                        }).join('')}
+-                    </div>
+-                </div>
+-            </main>
+-            ${isAuthenticated() ? yeriMascot() : ""}
+-            ${bottomNav("categories")}
+-        </div>`;
+-        bindGlobalActions();
+-        
+     } catch(e) {
+-        app.innerHTML = `<div class="app-shell"><main class="content-page" style="padding: 2rem;"><h1>Hata Oluştu</h1><p>${e.message}</p><button class="outline-button" onclick="window.history.back()">Geri Dön</button></main>${bottomNav("categories")}</div>`;
+-    }
+-}
+-
+-function renderBusinessResultCard(business, hasCampaign) {
+-    const categoryMap = {1: 'Restoran', 2: 'Kafe', 7: 'Market', 8: 'Eczane', 10: 'Hastane', 11: 'ATM', 12: 'Akaryakıt', 13: 'Alışveriş', 14: 'Spor', 15: 'Eğlence'};
+-    const catName = categoryMap[business.categoryId] || 'İşletme';
+-    
+-    let imageUrl = business.coverImagePath;
+-    if (!imageUrl) {
+-        if (catName === 'Market') imageUrl = 'https://images.unsplash.com/photo-1604719312566-8912e9227c6a?auto=format&fit=crop&w=400&q=80';
+-        else if (catName === 'Restoran') imageUrl = 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=400&q=80';
+-        else if (catName === 'Kafe') imageUrl = 'https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=400&q=80';
+-        else if (catName === 'Eczane') imageUrl = 'https://images.unsplash.com/photo-1587854692152-cbe660dbde88?auto=format&fit=crop&w=400&q=80';
+-        else imageUrl = 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=400&q=80';
+-    }
+-
+-    return `
+-    <div style="background: #fff; border-radius: 16px; border: 1px solid var(--line); box-shadow: 0 4px 12px rgba(0,0,0,0.02); overflow: hidden; display: flex; flex-direction: column;">
+-        <div style="display: flex; flex-direction: row; align-items: stretch;">
+-            <div style="width: 120px; flex-shrink: 0; background-image: url('${imageUrl}'); background-size: cover; background-position: center;"></div>
+-            <div style="padding: 16px; flex: 1; display: flex; flex-direction: column; justify-content: center;">
+-                <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
+-                    <div>
+-                        <span style="font-size: 11px; color: var(--blue); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;">${catName}</span>
+-                        <h3 style="margin: 4px 0 8px 0; font-size: 18px; color: var(--text);">${business.name}</h3>
+-                    </div>
+-                    ${business.rating ? `<div style="background: var(--soft); color: var(--primary-dark); padding: 4px 8px; border-radius: 8px; font-weight: 700; font-size: 13px;">★ ${business.rating}</div>` : ''}
+-                </div>
+-                
+-                <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px;">
+-                    <span style="background: #f1f5f9; color: #475569; padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: 500; display: inline-flex; align-items: center; gap: 4px;">
+-                        ${icons.target} 0.5 km
+-                    </span>
+-                    ${business.openTime ? `
+-                    <span style="background: #ecfdf5; color: #059669; padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: 500;">Şu an açık</span>` : ''}
+-                    ${hasCampaign ? `
+-                    <span style="background: #fff7ed; color: #ea580c; padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px;">
+-                        ${icons.ticket} Kampanyalı
+-                    </span>` : ''}
+-                </div>
+-                <p style="margin: 0; font-size: 13px; color: var(--muted); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">
+-                    ${business.description || business.address || 'Detaylı bilgi için tıklayın.'}
+-                </p>
+-            </div>
+-        </div>
+-        <div style="padding: 12px 16px; background: #fafafa; border-top: 1px solid var(--line); display: flex; gap: 12px;">
+-            <button class="primary-button" onclick="focusBusinessOnMap(${business.id})" style="flex: 1; padding: 8px; font-size: 13px; display: flex; justify-content: center; align-items: center; gap: 6px;">
+-                ${icons.target} Haritada Göster
+-            </button>
+-            <button class="outline-button" onclick="window.history.pushState({}, '', '/business-detail?id=${business.id}'); route();" style="flex: 1; padding: 8px; font-size: 13px;">
+-                Detayları Gör
+-            </button>
+-        </div>
+-    </div>`;
+-}
+-
+-
+-function collectIntroData() {
+-    const getPillValue = (labelText) => {
+-        const labels = Array.from(document.querySelectorAll('.field label'));
+-        const label = labels.find(l => l.innerText.includes(labelText));
+-        return label ? label.parentElement.querySelector('.pill.active')?.innerText : undefined;
+-    };
+-    return {
+-        preferences: {
+-            ageRange: getPillValue("Yaş aralığın"),
+-            gender: getPillValue("Cinsiyet"),
+-            campaignFrequency: getPillValue("Ne sıklıkla"),
+-            budgetPreference: getPillValue("Bütçe tercihin"),
+-            hobby: document.querySelector('input[placeholder="Örn: spor, kahve, sohbet, sinema"]')?.value
+-        }
+-    };
+-}
+-
+-function collectInterestsData() {
+-    const selected = Array.from(document.querySelectorAll('.interest-card.selected')).map(c => ({
+-        id: parseInt(c.dataset.id),
+-        name: c.dataset.name
+-    }));
+-    const prefs = (window.registrationData && window.registrationData.preferences) ? window.registrationData.preferences : {};
+-    prefs.preferredCategories = selected;
+-    return { preferences: prefs };
+-}
+-
+-
+-
+-function showToast(message) {
+-    let toast = document.getElementById("global-toast");
+-    if (!toast) {
+-        toast = document.createElement("div");
+-        toast.id = "global-toast";
+-        toast.style.cssText = "position:fixed; bottom:80px; left:50%; transform:translateX(-50%); background:#334155; color:#fff; padding:12px 24px; border-radius:30px; font-size:14px; z-index:9999; opacity:0; transition:opacity 0.3s ease; box-shadow:0 4px 12px rgba(0,0,0,0.15); pointer-events:none;";
+-        document.body.appendChild(toast);
+-    }
+-    toast.innerText = message;
+-    toast.style.opacity = "1";
+-    setTimeout(() => { toast.style.opacity = "0"; }, 3000);
+-}
+-
+-// --- BUSINESS PROFILE ---
+-
+-async function renderBusinessProfile() {
+-    app.innerHTML = `<div class="app-shell">
+-        <main class="content-page" style="padding-bottom: 100px; background: #E8EDF3; min-height: 100vh;">
+-            <div class="content-wrap" style="max-width: 900px; margin: 0 auto; padding: 24px 16px;">
+-                
+-                <!-- Header with Save -->
+-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; position: sticky; top: 0; z-index: 50; background: #E8EDF3; padding: 8px 0;">
+-                    <h2 style="margin: 0; color: var(--primary-dark); font-size: 22px;">İşletmem</h2>
+-                    <button id="bp-save-all-btn" class="primary-button" onclick="bpSaveAll()" style="width: auto; padding: 10px 28px; font-size: 14px; font-weight: 600;">Tüm Değişiklikleri Kaydet</button>
+-                </div>
+-                
+-                <div id="bp-loading" style="text-align:center; padding: 40px; color: var(--muted);">Yükleniyor...</div>
+-                
+-                <div id="bp-content" style="display: none; flex-direction: column; gap: 8px;">
+-                    
+-                    <!-- Accordion: İşletme Bilgileri -->
+-                    <div class="bp-accordion-card" style="background: #FFF; border: 1px solid #DCE3EA; border-radius: 12px; box-shadow: 0 2px 8px rgba(15,23,42,0.04); overflow: hidden;">
+-                        <div class="bp-acc-header" onclick="bpToggleSection('bp-sec-info')" style="padding: 16px 20px; cursor: pointer; display:flex; justify-content:space-between; align-items:center; user-select:none;">
+-                            <h3 style="margin: 0; font-size: 15px; font-weight: 600; color: var(--text);">İşletme Bilgileri</h3>
+-                            <span class="bp-chevron" id="bp-chev-bp-sec-info" style="transition: transform 0.2s; display:inline-block;">▼</span>
+-                        </div>
+-                        <div id="bp-sec-info" class="bp-acc-body" style="padding: 0 20px 20px 20px;">
+-                            <div class="field" style="margin-bottom:12px;">
+-                                <label>İşletme Adı / Ticari Unvan</label>
+-                                <input type="text" id="bp-name" class="input-field" style="width:100%;" />
+-                            </div>
+-                            <div class="field" style="margin-bottom:12px;">
+-                                <label>Kategori</label>
+-                                <select id="bp-category" class="input-field" style="width:100%;"><option value="">Yükleniyor...</option></select>
+-                            </div>
+-                            <div class="field" style="margin-bottom:0;">
+-                                <label>İşletme Telefonu</label>
+-                                <input type="tel" id="bp-phone" class="input-field" style="width:100%;" />
+-                            </div>
+-                        </div>
+-                    </div>
+-                    
+-                    <!-- Accordion: Adres & Konum -->
+-                    <div class="bp-accordion-card" style="background: #FFF; border: 1px solid #DCE3EA; border-radius: 12px; box-shadow: 0 2px 8px rgba(15,23,42,0.04); overflow: hidden;">
+-                        <div class="bp-acc-header" onclick="bpToggleSection('bp-sec-address')" style="padding: 16px 20px; cursor: pointer; display:flex; justify-content:space-between; align-items:center; user-select:none;">
+-                            <h3 style="margin: 0; font-size: 15px; font-weight: 600; color: var(--text);">Adres & Konum</h3>
+-                            <span class="bp-chevron" id="bp-chev-bp-sec-address" style="transition: transform 0.2s; display:inline-block;">▶</span>
+-                        </div>
+-                        <div id="bp-sec-address" class="bp-acc-body" style="display:none; padding: 0 20px 20px 20px;">
+-                            <div class="field" style="margin-bottom:12px;">
+-                                <label>İl</label>
+-                                <select id="bp-city" class="input-field" style="width:100%;" onchange="bpLoadDistricts()"></select>
+-                            </div>
+-                            <div class="field" style="margin-bottom:12px;">
+-                                <label>İlçe</label>
+-                                <select id="bp-district" class="input-field" style="width:100%;" onchange="bpLoadNeighborhoods()"></select>
+-                            </div>
+-                            <div class="field" style="margin-bottom:12px; position:relative;">
+-                                <label>Mahalle</label>
+-                                <input type="text" id="bp-neighborhood-search" class="input-field" style="width:100%;" placeholder="Ara veya seç..." autocomplete="off" onfocus="document.getElementById('bp-neighborhood-dropdown').style.display='block'" oninput="bpFilterNeighborhoods(this.value)" />
+-                                <input type="hidden" id="bp-neighborhood-id" />
+-                                <div id="bp-neighborhood-dropdown" style="display:none; position:absolute; top:100%; left:0; right:0; max-height:200px; overflow-y:auto; background:#fff; border:1px solid #ddd; border-radius: 8px; z-index:100; box-shadow: 0 4px 12px rgba(0,0,0,0.1);"></div>
+-                            </div>
+-                            <div class="field" style="margin-bottom:12px;">
+-                                <label>Açık Adres</label>
+-                                <textarea id="bp-address" class="input-field" style="width:100%; min-height: 60px; resize: vertical;"></textarea>
+-                            </div>
+-                            <div style="margin-bottom: 8px; display:flex; justify-content:space-between; align-items:center;">
+-                                <label style="font-weight:600; font-size:13px;">Haritada Doğrula</label>
+-                                <button class="outline-button" onclick="bpUseMyLocation()" style="padding: 4px 12px; font-size: 12px;">${icons.target} Konumumu Kullan</button>
+-                            </div>
+-                            <div id="bp-map" style="width:100%; height: 200px; border-radius: 8px; border: 1px solid #DCE3EA; background: #eee;"></div>
+-                            <input type="hidden" id="bp-lat" />
+-                            <input type="hidden" id="bp-lng" />
+-                        </div>
+-                    </div>
+-                    
+-                    <!-- Accordion: Yetkili / Hesap Bilgileri -->
+-                    <div class="bp-accordion-card" style="background: #FFF; border: 1px solid #DCE3EA; border-radius: 12px; box-shadow: 0 2px 8px rgba(15,23,42,0.04); overflow: hidden;">
+-                        <div class="bp-acc-header" onclick="bpToggleSection('bp-sec-auth')" style="padding: 16px 20px; cursor: pointer; display:flex; justify-content:space-between; align-items:center; user-select:none;">
+-                            <h3 style="margin: 0; font-size: 15px; font-weight: 600; color: var(--text);">Yetkili / Hesap Bilgileri</h3>
+-                            <span class="bp-chevron" id="bp-chev-bp-sec-auth" style="transition: transform 0.2s; display:inline-block;">▶</span>
+-                        </div>
+-                        <div id="bp-sec-auth" class="bp-acc-body" style="display:none; padding: 0 20px 20px 20px;">
+-                            <div class="field" style="margin-bottom:12px;">
+-                                <label>Yetkili Kişi Ad Soyad</label>
+-                                <input type="text" id="bp-fullname" class="input-field" style="width:100%;" />
+-                            </div>
+-                            <div class="field" style="margin-bottom:12px;">
+-                                <label>Yetkili Telefonu</label>
+-                                <input type="tel" id="bp-profile-phone" class="input-field" style="width:100%;" />
+-                            </div>
+-                            <div class="field" style="margin-bottom:12px;">
+-                                <label>TC Kimlik No</label>
+-                                <input type="text" id="bp-tc" class="input-field" style="width:100%;" placeholder="Maskelenmiş gösterilir" />
+-                            </div>
+-                            <div class="field" style="margin-bottom:12px;">
+-                                <label>İşletme Türü</label>
+-                                <select id="bp-bustype" class="input-field" style="width:100%;">
+-                                    <option value="">Seçiniz</option>
+-                                    <option value="sole">Şahıs Şirketi</option>
+-                                    <option value="corp">Limited veya Anonim Şirketi</option>
+-                                </select>
+-                            </div>
+-                            <hr style="border:0; border-top: 1px solid #E8EDF3; margin: 16px 0;" />
+-                            <div class="field" style="margin-bottom:12px;">
+-                                <label>E-posta (Hesap)</label>
+-                                <div style="display:flex; gap: 8px;">
+-                                    <input type="email" id="bp-email" class="input-field" style="flex:1;" readonly />
+-                                    <button class="outline-button" onclick="bpEditEmail()" style="padding: 0 12px; font-size: 13px;">Değiştir</button>
+-                                </div>
+-                            </div>
+-                            <button class="outline-button" onclick="bpEditPassword()" style="width:100%; font-size: 13px;">Şifre Değiştir</button>
+-                        </div>
+-                    </div>
+-                    
+-                    <!-- Accordion: Vergi Bilgileri -->
+-                    <div class="bp-accordion-card" style="background: #FFF; border: 1px solid #DCE3EA; border-radius: 12px; box-shadow: 0 2px 8px rgba(15,23,42,0.04); overflow: hidden;">
+-                        <div class="bp-acc-header" onclick="bpToggleSection('bp-sec-tax')" style="padding: 16px 20px; cursor: pointer; display:flex; justify-content:space-between; align-items:center; user-select:none;">
+-                            <h3 style="margin: 0; font-size: 15px; font-weight: 600; color: var(--text);">Vergi Bilgileri</h3>
+-                            <span class="bp-chevron" id="bp-chev-bp-sec-tax" style="transition: transform 0.2s; display:inline-block;">▶</span>
+-                        </div>
+-                        <div id="bp-sec-tax" class="bp-acc-body" style="display:none; padding: 0 20px 20px 20px;">
+-                            <div class="field" style="margin-bottom:12px;">
+-                                <label>Vergi Dairesi İli</label>
+-                                <select id="bp-taxcity" class="input-field" style="width:100%;" onchange="bpLoadTaxOffices()"></select>
+-                            </div>
+-                            <div class="field" style="margin-bottom:12px;">
+-                                <label>Vergi Dairesi</label>
+-                                <select id="bp-taxoffice" class="input-field" style="width:100%;"></select>
+-                            </div>
+-                            <div class="field" style="margin-bottom:0;">
+-                                <label>Vergi Kimlik No</label>
+-                                <input type="text" id="bp-taxno" class="input-field" style="width:100%;" />
+-                            </div>
+-                        </div>
+-                    </div>
+-                    
+-                    <!-- Accordion: İşletme Logosu -->
+-                    <div class="bp-accordion-card" style="background: #FFF; border: 1px solid #DCE3EA; border-radius: 12px; box-shadow: 0 2px 8px rgba(15,23,42,0.04); overflow: hidden;">
+-                        <div class="bp-acc-header" onclick="bpToggleSection('bp-sec-logo')" style="padding: 16px 20px; cursor: pointer; display:flex; justify-content:space-between; align-items:center; user-select:none;">
+-                            <h3 style="margin: 0; font-size: 15px; font-weight: 600; color: var(--text);">İşletme Logosu</h3>
+-                            <span class="bp-chevron" id="bp-chev-bp-sec-logo" style="transition: transform 0.2s; display:inline-block;">▶</span>
+-                        </div>
+-                        <div id="bp-sec-logo" class="bp-acc-body" style="display:none; padding: 0 20px 20px 20px;">
+-                            <div style="display:flex; gap: 16px; align-items:center;">
+-                                <div id="bp-logo-container" style="width:80px; height:80px; border-radius:12px; border:2px dashed #DCE3EA; display:flex; align-items:center; justify-content:center; overflow:hidden; background:#f8fafc; flex-shrink:0;">
+-                                    <span id="bp-logo-placeholder" style="color:#94a3b8; font-size:11px; text-align:center;">Logo yok</span>
+-                                    <img id="bp-logo-preview" style="width:100%; height:100%; object-fit:contain; display:none;" />
+-                                </div>
+-                                <div style="flex:1;">
+-                                    <input type="file" id="bp-logo-file" accept=".jpg,.jpeg,.png,.webp" style="font-size:13px; margin-bottom:8px;" onchange="bpHandleLogoSelect(this)" />
+-                                    <p style="font-size:11px; color:var(--muted); margin:0;">Maksimum 5MB. JPG, PNG, WEBP.</p>
+-                                </div>
+-                            </div>
+-                        </div>
+-                    </div>
+-                    
+-                    <!-- Accordion: Çalışma Saatleri -->
+-                    <div class="bp-accordion-card" style="background: #FFF; border: 1px solid #DCE3EA; border-radius: 12px; box-shadow: 0 2px 8px rgba(15,23,42,0.04); overflow: hidden;">
+-                        <div class="bp-acc-header" onclick="bpToggleSection('bp-sec-hours')" style="padding: 16px 20px; cursor: pointer; display:flex; justify-content:space-between; align-items:center; user-select:none;">
+-                            <h3 style="margin: 0; font-size: 15px; font-weight: 600; color: var(--text);">Çalışma Saatleri</h3>
+-                            <span class="bp-chevron" id="bp-chev-bp-sec-hours" style="transition: transform 0.2s; display:inline-block;">▶</span>
+-                        </div>
+-                        <div id="bp-sec-hours" class="bp-acc-body" style="display:none; padding: 0 20px 20px 20px;">
+-                            <div style="display:flex; gap:16px;">
+-                                <div class="field" style="flex:1;">
+-                                    <label>Açılış</label>
+-                                    <input type="time" id="bp-open" class="input-field" style="width:100%;" />
+-                                </div>
+-                                <div class="field" style="flex:1;">
+-                                    <label>Kapanış</label>
+-                                    <input type="time" id="bp-close" class="input-field" style="width:100%;" />
+-                                </div>
+-                            </div>
+-                        </div>
+-                    </div>
+-                    
+-                </div>
+-            </div>
+-        </main>
+-        ${bottomNav("business-profile", "business")}
+-    </div>`;
+-    
+-    await bpLoadInitialData();
+-}
+-
+-let bpMap = null;
+-let bpMarker = null;
+-let bpNeighborhoodsCache = [];
+-let bpLogoChanged = false;
+-
+-function bpToggleSection(sectionId) {
+-    const section = document.getElementById(sectionId);
+-    const chevron = document.getElementById('bp-chev-' + sectionId);
+-    if (!section) return;
+-    
+-    const isOpen = section.style.display !== 'none';
+-    
+-    // Close all sections first (accordion behavior)
+-    document.querySelectorAll('.bp-acc-body').forEach(el => {
+-        el.style.display = 'none';
+-    });
+-    document.querySelectorAll('.bp-chevron').forEach(el => {
+-        el.textContent = '▶';
+-    });
+-    
+-    if (!isOpen) {
+-        section.style.display = 'block';
+-        if (chevron) chevron.textContent = '▼';
+-        
+-        // If opening the map section, init or resize the map
+-        if (sectionId === 'bp-sec-address') {
+-            setTimeout(() => {
+-                if (!window._bpMapInitialized) {
+-                    bpInitMap(window._bpInitLat, window._bpInitLng);
+-                } else if (bpMap) {
+-                    bpMap.resize();
+-                }
+-            }, 150);
+-        }
+-    }
+-}
+-
+-function bpHandleLogoSelect(input) {
+-    if (input.files && input.files[0]) {
+-        bpLogoChanged = true;
+-        const reader = new FileReader();
+-        reader.onload = function(e) {
+-            const preview = document.getElementById('bp-logo-preview');
+-            const placeholder = document.getElementById('bp-logo-placeholder');
+-            preview.src = e.target.result;
+-            preview.style.display = 'block';
+-            if (placeholder) placeholder.style.display = 'none';
+-        }
+-        reader.readAsDataURL(input.files[0]);
++        container.innerHTML = `<p style="color: var(--danger); padding: 16px; text-align: center;">Kampanyalar yüklenemedi.</p>`;
+     }
+-}
++};
+ 
+-async function bpLoadInitialData() {
++window.removeSavedCampaignFromProfile = async function(id, page) {
+     try {
+-        const [profileRes, businessRes, catsRes, citiesRes] = await Promise.all([
+-            fetch("/api/auth/me", { cache: 'no-store' }),
+-            fetch("/api/businesses/me", { cache: 'no-store' }),
+-            fetch("/api/categories"),
+-            fetch("/api/locations/cities")
+-        ]);
+-
+-        if (profileRes.status === 401 || businessRes.status === 401) {
+-            logout();
+-            return;
+-        }
+-
+-        const profile = await profileRes.json();
+-        const business = await businessRes.json();
+-        const cats = await catsRes.json();
+-        const cities = await citiesRes.json();
+-
+-        // Populate category select — API already filters IsActive=1, no need to check isActive
+-        const catSelect = document.getElementById("bp-category");
+-        catSelect.innerHTML = `<option value="">Seçiniz</option>`;
+-        cats.forEach(c => {
+-            catSelect.innerHTML += `<option value="${c.id}">${c.name}</option>`;
+-        });
+-        
+-        const citySelect = document.getElementById("bp-city");
+-        const taxCitySelect = document.getElementById("bp-taxcity");
+-        citySelect.innerHTML = `<option value="">Seçiniz</option>`;
+-        taxCitySelect.innerHTML = `<option value="">Seçiniz</option>`;
+-        cities.forEach(c => {
+-            citySelect.innerHTML += `<option value="${c.id}">${c.name}</option>`;
+-            taxCitySelect.innerHTML += `<option value="${c.id}">${c.name}</option>`;
+-        });
+-
+-        // Profile fields
+-        document.getElementById("bp-fullname").value = profile.fullName || "";
+-        document.getElementById("bp-profile-phone").value = profile.phone || "";
+-        if(profile.tcKimlikNo) document.getElementById("bp-tc").value = "********" + profile.tcKimlikNo.slice(-3);
+-        if(profile.businessType) document.getElementById("bp-bustype").value = profile.businessType;
+-        document.getElementById("bp-email").value = profile.email || "";
+-        
+-        // Tax info
+-        if (profile.taxCity) {
+-            const tCity = cities.find(c => c.name === profile.taxCity);
+-            if (tCity) {
+-                taxCitySelect.value = tCity.id;
+-                await bpLoadTaxOffices(tCity.id, profile.taxOffice);
+-            }
+-        }
+-        document.getElementById("bp-taxno").value = profile.taxNumber || "";
+-
+-        // Business fields
+-        document.getElementById("bp-name").value = business.name || "";
+-        if (business.categoryId) {
+-            catSelect.value = business.categoryId;
+-        }
+-        document.getElementById("bp-phone").value = business.phone || "";
+-        
+-        // Address cascade
+-        if (business.cityId) {
+-            citySelect.value = business.cityId;
+-            await bpLoadDistricts(business.cityId, business.districtId);
+-            if (business.districtId) {
+-                await bpLoadNeighborhoods(business.districtId, business.neighborhoodId);
+-            }
+-        }
+-        document.getElementById("bp-address").value = business.address || "";
+-        
+-        // Logo
+-        const preview = document.getElementById("bp-logo-preview");
+-        const placeholder = document.getElementById("bp-logo-placeholder");
+-        if (business.logoPath) {
+-            preview.src = business.logoPath + "?t=" + Date.now();
+-            preview.style.display = "block";
+-            if (placeholder) placeholder.style.display = "none";
+-        } else {
+-            preview.style.display = "none";
+-            if (placeholder) placeholder.style.display = "block";
++        const res = await fetch(`/api/auth/me/favorites/campaigns/${id}`, { method: 'DELETE', credentials: 'same-origin' });
++        if(res.ok) {
++            window.savedCampaigns.delete(id);
++            window.fetchAndRenderSavedCampaigns(page);
+         }
+-        bpLogoChanged = false;
+-        
+-        // Hours
+-        if (business.openTime) document.getElementById("bp-open").value = business.openTime.substring(0,5);
+-        if (business.closeTime) document.getElementById("bp-close").value = business.closeTime.substring(0,5);
+-
+-        // Show content
+-        document.getElementById("bp-loading").style.display = "none";
+-        document.getElementById("bp-content").style.display = "flex";
+-        
+-        // Map
+-        setTimeout(() => {
+-            if (document.getElementById("bp-sec-address").style.display !== 'none') {
+-                bpInitMap(business.latitude, business.longitude);
+-            } else {
+-                // Store coords for lazy init
+-                window._bpInitLat = business.latitude;
+-                window._bpInitLng = business.longitude;
+-                window._bpMapInitialized = false;
+-            }
+-        }, 100);
+-
+     } catch(e) {
+-        console.error("Error loading business profile:", e);
+-        const loadingDiv = document.getElementById("bp-loading");
+-        if (loadingDiv) {
+-            loadingDiv.innerHTML = `<div style="color:var(--danger); margin-bottom:12px;">İşletme bilgileri yüklenemedi.</div><button class="outline-button" onclick="bpLoadInitialData()">Tekrar Dene</button>`;
+-        } else {
+-            showToast("Veriler yüklenirken hata oluştu.");
+-        }
+-    }
+-}
+-
+-async function bpLoadTaxOffices(cityId, preselectName) {
+-    if(!cityId) cityId = document.getElementById("bp-taxcity").value;
+-    const toSelect = document.getElementById("bp-taxoffice");
+-    toSelect.innerHTML = `<option value="">Seçiniz</option>`;
+-    if(!cityId) return;
+-    
+-    try {
+-        const res = await fetch(`/api/locations/cities/${cityId}/tax-offices`);
+-        const offices = await res.json();
+-        offices.forEach(o => {
+-            toSelect.innerHTML += `<option value="${o.name}">${o.name}</option>`;
+-        });
+-        if(preselectName) toSelect.value = preselectName;
+-    } catch(e) { console.error("Tax offices load error:", e); }
+-}
+-
+-async function bpLoadDistricts(cityId, preselectId) {
+-    if(!cityId) cityId = document.getElementById("bp-city").value;
+-    const distSelect = document.getElementById("bp-district");
+-    distSelect.innerHTML = `<option value="">Seçiniz</option>`;
+-    document.getElementById("bp-neighborhood-search").value = "";
+-    document.getElementById("bp-neighborhood-id").value = "";
+-    bpNeighborhoodsCache = [];
+-    if(!cityId) return;
+-    
+-    try {
+-        const res = await fetch(`/api/locations/cities/${cityId}/districts`);
+-        const districts = await res.json();
+-        districts.forEach(d => {
+-            distSelect.innerHTML += `<option value="${d.id}">${d.name}</option>`;
+-        });
+-        if(preselectId) {
+-            distSelect.value = preselectId;
+-        }
+-    } catch(e) { console.error("Districts load error:", e); }
+-}
+-
+-async function bpLoadNeighborhoods(distId, preselectId) {
+-    if(!distId) distId = document.getElementById("bp-district").value;
+-    document.getElementById("bp-neighborhood-search").value = "";
+-    document.getElementById("bp-neighborhood-id").value = "";
+-    if(!distId) {
+-        bpNeighborhoodsCache = [];
+-        return;
+-    }
+-    
+-    try {
+-        const res = await fetch(`/api/locations/districts/${distId}/neighborhoods`);
+-        bpNeighborhoodsCache = await res.json();
+-        if(preselectId) {
+-            const n = bpNeighborhoodsCache.find(x => x.id == preselectId);
+-            if(n) {
+-                document.getElementById("bp-neighborhood-search").value = n.name;
+-                document.getElementById("bp-neighborhood-id").value = n.id;
+-            }
+-        }
+-    } catch(e) { console.error("Neighborhoods load error:", e); }
+-}
+-
+-function bpFilterNeighborhoods(q) {
+-    const dropdown = document.getElementById("bp-neighborhood-dropdown");
+-    dropdown.innerHTML = "";
+-    if(!q) { dropdown.style.display="none"; return; }
+-    
+-    const filtered = bpNeighborhoodsCache.filter(n => n.name.toLowerCase().includes(q.toLowerCase())).slice(0,20);
+-    if(filtered.length === 0) {
+-        dropdown.innerHTML = `<div style="padding:8px 12px; color:#999; font-size:13px;">Sonuç bulunamadı</div>`;
+-    } else {
+-        filtered.forEach(n => {
+-            const div = document.createElement("div");
+-            div.style.cssText = "padding:8px 12px; cursor:pointer; border-bottom:1px solid #f1f5f9; font-size:13px;";
+-            div.innerText = n.name;
+-            div.onmouseenter = () => div.style.background = "#f1f5f9";
+-            div.onmouseleave = () => div.style.background = "#fff";
+-            div.onmousedown = (e) => {
+-                e.preventDefault();
+-                document.getElementById("bp-neighborhood-search").value = n.name;
+-                document.getElementById("bp-neighborhood-id").value = n.id;
+-                dropdown.style.display="none";
+-            };
+-            dropdown.appendChild(div);
+-        });
+-    }
+-    dropdown.style.display="block";
+-}
+-
+-document.addEventListener("click", (e) => {
+-    const search = document.getElementById("bp-neighborhood-search");
+-    const drop = document.getElementById("bp-neighborhood-dropdown");
+-    if(search && drop && e.target !== search && !drop.contains(e.target)) {
+-        drop.style.display = "none";
+-    }
+-});
+-
+-function bpInitMap(lat, lng) {
+-    if (bpMap) { bpMap.remove(); bpMap = null; bpMarker = null; }
+-    
+-    let center = [35.3213, 39.0590];
+-    let zoom = 5;
+-    if(lat && lng) {
+-        center = [parseFloat(lng), parseFloat(lat)];
+-        zoom = 14;
+-        document.getElementById("bp-lat").value = lat;
+-        document.getElementById("bp-lng").value = lng;
+-    }
+-    
+-    bpMap = new maplibregl.Map({
+-        container: 'bp-map',
+-        style: 'https://tiles.openfreemap.org/styles/positron',
+-        center: center,
+-        zoom: zoom
+-    });
+-    
+-    if(lat && lng) {
+-        bpMarker = new maplibregl.Marker({ draggable: true, color: "#2563eb" })
+-            .setLngLat([parseFloat(lng), parseFloat(lat)])
+-            .addTo(bpMap);
+-            
+-        bpMarker.on('dragend', () => {
+-            const lngLat = bpMarker.getLngLat();
+-            document.getElementById("bp-lat").value = lngLat.lat;
+-            document.getElementById("bp-lng").value = lngLat.lng;
+-        });
+-    }
+-    
+-    bpMap.on('click', (e) => {
+-        if(!bpMarker) {
+-            bpMarker = new maplibregl.Marker({ draggable: true, color: "#2563eb" })
+-                .setLngLat(e.lngLat)
+-                .addTo(bpMap);
+-            bpMarker.on('dragend', () => {
+-                const lngLat = bpMarker.getLngLat();
+-                document.getElementById("bp-lat").value = lngLat.lat;
+-                document.getElementById("bp-lng").value = lngLat.lng;
+-            });
+-        } else {
+-            bpMarker.setLngLat(e.lngLat);
+-        }
+-        document.getElementById("bp-lat").value = e.lngLat.lat;
+-        document.getElementById("bp-lng").value = e.lngLat.lng;
+-    });
+-    
+-    window._bpMapInitialized = true;
+-}
+-
+-function bpUseMyLocation() {
+-    // Lazy init map if needed
+-    if (!window._bpMapInitialized) {
+-        bpInitMap(null, null);
+-    }
+-    if(navigator.geolocation) {
+-        navigator.geolocation.getCurrentPosition((pos) => {
+-            const lat = pos.coords.latitude;
+-            const lng = pos.coords.longitude;
+-            if (bpMap) bpMap.flyTo({ center: [lng, lat], zoom: 15 });
+-            if(!bpMarker) {
+-                bpMarker = new maplibregl.Marker({ draggable: true, color: "#2563eb" })
+-                    .setLngLat([lng, lat])
+-                    .addTo(bpMap);
+-                bpMarker.on('dragend', () => {
+-                    const lngLat = bpMarker.getLngLat();
+-                    document.getElementById("bp-lat").value = lngLat.lat;
+-                    document.getElementById("bp-lng").value = lngLat.lng;
+-                });
+-            } else {
+-                bpMarker.setLngLat([lng, lat]);
+-            }
+-            document.getElementById("bp-lat").value = lat;
+-            document.getElementById("bp-lng").value = lng;
+-        }, () => {
+-            showToast("Konum alınamadı.");
+-        });
++        console.error(e);
+     }
+-}
+-
+-async function bpSaveAll() {
+-    const btn = document.getElementById("bp-save-all-btn");
+-    const origText = btn.innerText;
+-    btn.innerText = "Kaydediliyor...";
+-    btn.disabled = true;
+-    btn.style.opacity = "0.7";
+-
+-    const errors = [];
+-
+-    try {
+-        // 1. Upload Logo if changed
+-        if (bpLogoChanged) {
+-            const fileInput = document.getElementById("bp-logo-file");
+-            if (fileInput && fileInput.files[0]) {
+-                const formData = new FormData();
+-                formData.append("file", fileInput.files[0]);
+-                formData.append("type", "logo");
+-                
+-                const logoRes = await fetch("/api/businesses/me/upload", {
+-                    method: "POST",
+-                    body: formData
+-                });
+-                if (!logoRes.ok) {
+-                    const errData = await logoRes.json().catch(() => ({}));
+-                    errors.push("Logo: " + (errData.message || "Yüklenemedi"));
+-                }
+-            }
+-        }
+-
+-        // 2. Save Profile Data
+-        const tcVal = document.getElementById("bp-tc").value;
+-        const citySel = document.getElementById("bp-taxcity");
+-        let taxCityVal = citySel.options[citySel.selectedIndex]?.text;
+-        if(taxCityVal === "Seçiniz") taxCityVal = null;
+-        
+-        const profilePayload = {
+-            fullName: document.getElementById("bp-fullname").value || null,
+-            phone: document.getElementById("bp-profile-phone").value || null,
+-            businessType: document.getElementById("bp-bustype").value || null,
+-            taxCity: taxCityVal,
+-            taxOffice: document.getElementById("bp-taxoffice").value || null,
+-            taxNumber: document.getElementById("bp-taxno").value || null
+-        };
+-        if(tcVal && !tcVal.includes("*")) {
+-            profilePayload.tcKimlikNo = tcVal;
+-        }
+-
+-        const pRes = await fetch("/api/auth/me/profile", {
+-            method: "PUT",
+-            headers: { "Content-Type": "application/json" },
+-            body: JSON.stringify(profilePayload)
+-        });
+-        if (!pRes.ok) {
+-            const errData = await pRes.json().catch(() => ({}));
+-            errors.push("Yetkili bilgileri: " + (errData.message || "Kaydedilemedi"));
+-        }
+-
+-        // 3. Save Business Data
+-        const lat = document.getElementById("bp-lat").value;
+-        const lng = document.getElementById("bp-lng").value;
+-        const businessPayload = {
+-            name: document.getElementById("bp-name").value || null,
+-            categoryId: parseInt(document.getElementById("bp-category").value) || null,
+-            phone: document.getElementById("bp-phone").value || null,
+-            cityId: parseInt(document.getElementById("bp-city").value) || null,
+-            districtId: parseInt(document.getElementById("bp-district").value) || null,
+-            neighborhoodId: parseInt(document.getElementById("bp-neighborhood-id").value) || null,
+-            address: document.getElementById("bp-address").value || null,
+-            latitude: lat ? parseFloat(lat) : null,
+-            longitude: lng ? parseFloat(lng) : null,
+-            openTime: document.getElementById("bp-open").value || null,
+-            closeTime: document.getElementById("bp-close").value || null
+-        };
+-
+-        const bRes = await fetch("/api/businesses/me", {
+-            method: "PUT",
+-            headers: { "Content-Type": "application/json" },
+-            body: JSON.stringify(businessPayload)
+-        });
+-        if (!bRes.ok) {
+-            const errData = await bRes.json().catch(() => ({}));
+-            errors.push("İşletme bilgileri: " + (errData.message || "Kaydedilemedi"));
+-        }
+-
+-        if (errors.length > 0) {
+-            showToast("Hata: " + errors.join(", "));
+-        } else {
+-            showToast("İşletme bilgileriniz güncellendi.");
+-        }
+-        
+-        // Reload to resync with DB
+-        await bpLoadInitialData();
+-
+-    } catch (e) {
+-        console.error("Save error:", e);
+-        showToast(e.message || "Kaydetme işlemi başarısız.");
+-    } finally {
+-        btn.innerText = origText;
+-        btn.disabled = false;
+-        btn.style.opacity = "1";
+-    }
+-}
+-
+-function bpEditEmail() {
+-    const newEmail = prompt("Yeni e-posta adresini girin:");
+-    if(newEmail) {
+-        fetch("/api/auth/me/email", {
+-            method: "PUT",
+-            headers: { "Content-Type": "application/json" },
+-            body: JSON.stringify({ newEmail })
+-        }).then(async res => {
+-            if (res.ok) {
+-                document.getElementById("bp-email").value = newEmail;
+-                showToast("E-posta güncellendi.");
+-            } else {
+-                const err = await res.json().catch(() => ({}));
+-                showToast(err.message || "E-posta güncellenemedi.");
+-            }
+-        });
+-    }
+-}
+-
+-function bpEditPassword() {
+-    const current = prompt("Mevcut şifrenizi girin:");
+-    if(!current) return;
+-    const newP = prompt("Yeni şifrenizi girin (en az 6 karakter):");
+-    if(!newP) return;
+-    const confirmP = prompt("Yeni şifrenizi tekrar girin:");
+-    if(newP !== confirmP) {
+-        showToast("Şifreler eşleşmiyor!");
+-        return;
+-    }
+-    fetch("/api/auth/me/password", {
+-        method: "PUT",
+-        headers: { "Content-Type": "application/json" },
+-        body: JSON.stringify({ currentPassword: current, newPassword: newP, confirmPassword: confirmP })
+-    }).then(async res => {
+-        if(res.ok) showToast("Şifreniz güncellendi.");
+-        else {
+-            const err = await res.json().catch(() => ({}));
+-            showToast(err.message || "Şifre güncellenemedi.");
+-        }
+-    });
+-}
+-
+-// --- END BUSINESS PROFILE ---
++};

@@ -1,4 +1,5 @@
 const icons = {
+    history: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>',
     coffee: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><line x1="6" y1="2" x2="6" y2="4"/><line x1="10" y1="2" x2="10" y2="4"/><line x1="14" y1="2" x2="14" y2="4"/></svg>',
     utensils: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>',
     cart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>',
@@ -29,8 +30,13 @@ const icons = {
     minus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/></svg>',
     link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
     heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>',
-    heartFilled: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>'
+    heartFilled: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>',
+    moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>',
+    monitor: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>',
+    star: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>',
+    mapPin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 21s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12Z"/><circle cx="12" cy="9" r="2.5"/></svg>'
 };
+
 
 window.yeriChatState = { lastResultIds: [], lastIntent: null };
 
@@ -176,6 +182,30 @@ window.renderMapMarkers = function() {
 
 const app = document.getElementById("app");
 const AUTH_KEY = "yerbul:isAuthenticated";
+
+// Clean up any legacy JWT tokens stored in localStorage to enforce pure HttpOnly cookie auth
+try {
+    localStorage.removeItem("yerbul:token");
+} catch (_) {}
+
+function getAuthHeaders(extraHeaders = {}) {
+    return {
+        'X-Requested-With': 'XMLHttpRequest',
+        ...extraHeaders
+    };
+}
+
+async function apiCall(url, options = {}, isJson = true) {
+    const opts = { ...options };
+    const headers = getAuthHeaders(opts.headers || {});
+    if (isJson && !headers['Content-Type'] && opts.body && !(opts.body instanceof FormData)) {
+        headers['Content-Type'] = 'application/json';
+    }
+    opts.headers = headers;
+    opts.credentials = 'same-origin';
+    return await fetch(url, opts);
+}
+
 const fallbackLocations = [
     { id: 1, name: "İstanbul", districts: ["Kadıköy", "Beşiktaş", "Şişli", "Üsküdar", "Bakırköy"] },
     { id: 2, name: "Ankara", districts: ["Çankaya", "Yenimahalle", "Keçiören", "Mamak", "Etimesgut"] },
@@ -184,6 +214,30 @@ const fallbackLocations = [
     { id: 5, name: "Bursa", districts: ["Osmangazi", "Nilüfer", "Yıldırım", "Mudanya"] },
     { id: 6, name: "Antalya", districts: ["Muratpaşa", "Konyaaltı", "Kepez", "Alanya"] }
 ];
+
+async function logout() {
+    try {
+        await fetch('/api/auth/logout', { 
+            method: 'POST',
+            headers: getAuthHeaders(),
+            credentials: 'same-origin'
+        });
+    } catch (err) {
+        console.error('Logout request failed:', err);
+    }
+    localStorage.removeItem(AUTH_KEY);
+    try { localStorage.removeItem("yerbul:token"); } catch (_) {}
+    window.profileCache = null;
+    window.businessCache = null;
+    window.location.href = '/';
+}
+
+document.addEventListener('click', async (e) => {
+    if (e.target.closest('#logoutBtn')) {
+        e.preventDefault();
+        await logout();
+    }
+});
 
 function isAuthenticated() {
     return localStorage.getItem(AUTH_KEY) === "true";
@@ -212,20 +266,270 @@ window.toggleFavoriteAction = function(btn, id, name, categoryId, rating, coverI
     localStorage.setItem("yerbul:favorites", JSON.stringify(favs));
 }
 
+window.recordVisit = async function(businessId, btn) {
+    if (!btn) return;
+    if (btn._isProcessing) return; // Prevent duplicate requests while processing
+
+    if (!isAuthenticated()) {
+        showToast("Ziyaret kaydetmek için lütfen giriş yapın.", "error");
+        return;
+    }
+
+    btn._isProcessing = true;
+    btn.disabled = true;
+    const originalHtml = btn.innerHTML;
+    btn.innerHTML = 'Kaydediliyor...';
+    
+    try {
+        const res = await fetch('/api/visits/record', {
+            method: 'POST',
+            headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+            credentials: 'same-origin',
+            body: JSON.stringify({ businessId })
+        });
+        
+        if (res.ok) {
+            btn.innerHTML = icons.check + ' Kaydedildi';
+            btn.style.color = '#16a34a';
+            btn.style.background = '#dcfce7';
+            btn.style.borderColor = '#bbf7d0';
+            btn.disabled = true;
+            btn._isProcessing = false;
+            showToast("Ziyaret kaydedildi", "success");
+        } else if (res.status === 401) {
+            btn.innerHTML = originalHtml;
+            btn.disabled = false;
+            btn._isProcessing = false;
+            showToast("Oturum süreniz dolmuş veya geçersiz. Lütfen tekrar giriş yapın.", "error");
+        } else if (res.status >= 500) {
+            btn.innerHTML = originalHtml;
+            btn.disabled = false;
+            btn._isProcessing = false;
+            showToast("Sunucu hatası: Ziyaret kaydedilemedi.", "error");
+        } else {
+            let errorMsg = "Ziyaret kaydedilemedi.";
+            try {
+                const errData = await res.json();
+                if (errData && errData.message) errorMsg = errData.message;
+            } catch (ignored) {}
+            btn.innerHTML = originalHtml;
+            btn.disabled = false;
+            btn._isProcessing = false;
+            showToast(errorMsg, "error");
+        }
+    } catch (e) {
+        btn.innerHTML = originalHtml;
+        btn.disabled = false;
+        btn._isProcessing = false;
+        showToast("Bağlantı hatası: Sunucuya ulaşılamadı.", "error");
+    }
+};
+
+window.recordBusinessVisit = function(businessId) {
+    const btn = document.getElementById('recordVisitBtn');
+    return window.recordVisit(businessId, btn);
+};
+
 function brand(className = "brand") {
     return `<a href="/" class="${className}"><span class="brand-mark">${icons.pin}</span><span>Yerbul<span class="go">Go</span></span></a>`;
 }
 
+// ==========================================
+// CENTRALIZED THEME MANAGEMENT
+// ==========================================
+
+window.getThemePreference = function() {
+    try {
+        return localStorage.getItem('yerbul_theme') || 'system';
+    } catch(e) {
+        return 'system';
+    }
+};
+
+window.getEffectiveTheme = function() {
+    const pref = window.getThemePreference();
+    if (pref === 'light') return 'light';
+    if (pref === 'dark') return 'dark';
+    return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+};
+
+window.getCurrentThemeIcon = function() {
+    const pref = window.getThemePreference();
+    if (pref === 'dark') return icons.moon;
+    if (pref === 'light') return icons.sun;
+    return icons.monitor;
+};
+
+window.applyTheme = function(preference) {
+    try {
+        localStorage.setItem('yerbul_theme', preference);
+    } catch(e) {}
+
+    const effective = preference === 'system'
+        ? ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light')
+        : preference;
+
+    document.documentElement.setAttribute('data-theme', effective);
+    document.documentElement.setAttribute('data-theme-preference', preference);
+    document.documentElement.style.colorScheme = effective;
+
+    const icon = window.getCurrentThemeIcon();
+    const prefName = preference === 'system' ? 'Sistem' : (preference === 'dark' ? 'Koyu' : 'Açık');
+    document.querySelectorAll('#themeToggleBtn').forEach(b => {
+        b.innerHTML = icon;
+        b.setAttribute('title', `Tema: ${prefName}`);
+    });
+
+    if (window.mapInstance) {
+        try {
+            const targetStyle = effective === 'dark'
+                ? 'https://tiles.openfreemap.org/styles/dark'
+                : 'https://tiles.openfreemap.org/styles/positron';
+            window.mapInstance.setStyle(targetStyle);
+            window.mapInstance.once('style.load', () => {
+                if (effective === 'dark') {
+                    window.enhanceDarkMapReadability(window.mapInstance);
+                }
+                if (window.renderMapMarkers) window.renderMapMarkers();
+            });
+        } catch(e) {
+            console.warn('[MapTheme] Could not switch map style:', e);
+        }
+    }
+
+    if (window.bpMap) {
+        try {
+            const targetStyle = effective === 'dark'
+                ? 'https://tiles.openfreemap.org/styles/dark'
+                : 'https://tiles.openfreemap.org/styles/positron';
+            window.bpMap.setStyle(targetStyle);
+            window.bpMap.once('style.load', () => {
+                if (effective === 'dark') {
+                    window.enhanceDarkMapReadability(window.bpMap);
+                }
+            });
+        } catch(e) {}
+    }
+};
+
+window.setThemePreference = function(pref) {
+    window.applyTheme(pref);
+    window.closeThemeDropdown();
+};
+
+window.toggleThemeDropdown = function(event) {
+    if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+    }
+    const menu = document.getElementById('themeDropdownMenu');
+    const btn = document.getElementById('themeToggleBtn');
+    if (!menu) return;
+
+    const isVisible = menu.style.display !== 'none';
+    if (isVisible) {
+        window.closeThemeDropdown();
+    } else {
+        const pref = window.getThemePreference();
+        menu.innerHTML = `
+            <button type="button" class="theme-option-btn ${pref === 'light' ? 'active' : ''}" onclick="window.setThemePreference('light')" role="menuitem">
+                ${icons.sun} <span>Açık</span> ${pref === 'light' ? `<span class="theme-check">${icons.check}</span>` : ''}
+            </button>
+            <button type="button" class="theme-option-btn ${pref === 'dark' ? 'active' : ''}" onclick="window.setThemePreference('dark')" role="menuitem">
+                ${icons.moon} <span>Koyu</span> ${pref === 'dark' ? `<span class="theme-check">${icons.check}</span>` : ''}
+            </button>
+            <button type="button" class="theme-option-btn ${pref === 'system' ? 'active' : ''}" onclick="window.setThemePreference('system')" role="menuitem">
+                ${icons.monitor} <span>Sistem</span> ${pref === 'system' ? `<span class="theme-check">${icons.check}</span>` : ''}
+            </button>
+        `;
+        menu.style.display = 'flex';
+        if (btn) btn.setAttribute('aria-expanded', 'true');
+    }
+};
+
+window.closeThemeDropdown = function() {
+    const menu = document.getElementById('themeDropdownMenu');
+    const btn = document.getElementById('themeToggleBtn');
+    if (menu) menu.style.display = 'none';
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+};
+
+document.addEventListener('click', (e) => {
+    const menu = document.getElementById('themeDropdownMenu');
+    const btn = document.getElementById('themeToggleBtn');
+    if (menu && menu.style.display !== 'none') {
+        if (!menu.contains(e.target) && !btn?.contains(e.target)) {
+            window.closeThemeDropdown();
+        }
+    }
+});
+
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' || e.key === 'Esc') {
+        window.closeThemeDropdown();
+    }
+});
+
+if (window.matchMedia) {
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+        if (window.getThemePreference() === 'system') {
+            window.applyTheme('system');
+        }
+    });
+}
+
+// Initial theme apply
+window.applyTheme(window.getThemePreference());
+
+function getAvatarUrl(avatarKey) {
+    return avatarKey ? `/assets/avatars/${avatarKey}.png` : null;
+}
+
 function topbar() {
     const authenticated = isAuthenticated();
+    let userAvatar = `<span data-topbar-avatar><div class="avatar-small">${icons.user}</div></span>`;
+    
+    if (authenticated && window.profileCache?.profileData) {
+        if (window.profileCache.profileData.accountType === "business") {
+             if (window.businessCache?.businessData?.logoPath) {
+                 const logoSrc = getBusinessLogoUrl(window.businessCache.businessData.logoPath) + "?t=" + Date.now();
+                 userAvatar = `<span data-topbar-avatar><img src="${logoSrc}" class="avatar-small" style="width: 34px; height: 34px; object-fit: cover; border-radius: 50%;"></span>`;
+             } else {
+                 userAvatar = `<span data-topbar-avatar><div class="avatar-small" style="width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--soft); color: var(--blue); font-size: 16px;">${icons.building}</div></span>`;
+             }
+        } else if (window.profileCache.profileData.avatarKey) {
+            const url = getAvatarUrl(window.profileCache.profileData.avatarKey);
+            if (url) {
+                userAvatar = `<span data-topbar-avatar><img src="${url}" class="avatar-small" style="width: 34px; height: 34px; object-fit: cover; border-radius: 50%;"></span>`;
+            }
+        }
+    }
+    const currentPref = window.getThemePreference();
+    const currentPrefTitle = currentPref === 'system' ? 'Sistem' : (currentPref === 'dark' ? 'Koyu' : 'Açık');
+
     return `<header class="topbar">
         ${brand()}
         <div class="top-actions">
             <div class="lang-select">
                 ${icons.globe} <span class="lang-text">TR</span> ${icons.chevron}
             </div>
-            <button class="icon-button" aria-label="Tema değiştir">${icons.sun}</button>
-            ${authenticated ? `<button class="profile-btn" data-logout><div class="avatar-small">${icons.user}</div> Çıkış Yap</button>` : `<a class="primary-button" href="/auth">Giriş Yap</a>`}
+            <div class="theme-dropdown-container">
+                <button class="icon-button" id="themeToggleBtn" aria-label="Tema seçimi" aria-haspopup="menu" aria-expanded="false" onclick="window.toggleThemeDropdown(event)" title="Tema: ${currentPrefTitle}">
+                    ${window.getCurrentThemeIcon()}
+                </button>
+                <div id="themeDropdownMenu" class="theme-dropdown-menu" style="display: none;" role="menu">
+                    <button type="button" class="theme-option-btn ${currentPref === 'light' ? 'active' : ''}" onclick="window.setThemePreference('light')" role="menuitem">
+                        ${icons.sun} <span>Açık</span> ${currentPref === 'light' ? `<span class="theme-check">${icons.check}</span>` : ''}
+                    </button>
+                    <button type="button" class="theme-option-btn ${currentPref === 'dark' ? 'active' : ''}" onclick="window.setThemePreference('dark')" role="menuitem">
+                        ${icons.moon} <span>Koyu</span> ${currentPref === 'dark' ? `<span class="theme-check">${icons.check}</span>` : ''}
+                    </button>
+                    <button type="button" class="theme-option-btn ${currentPref === 'system' ? 'active' : ''}" onclick="window.setThemePreference('system')" role="menuitem">
+                        ${icons.monitor} <span>Sistem</span> ${currentPref === 'system' ? `<span class="theme-check">${icons.check}</span>` : ''}
+                    </button>
+                </div>
+            </div>
+            ${authenticated ? `<button class="profile-btn" id="logoutBtn">${userAvatar} Çıkış Yap</button>` : `<a class="primary-button" href="/auth">Giriş Yap</a>`}
         </div>
     </header>`;
 }
@@ -233,15 +537,15 @@ function topbar() {
 function bottomNav(active = "home", accountType = "individual") {
     if (accountType === "business") {
         return `<nav class="bottom-nav floating">
-            <a class="nav-item ${active === "home" ? "active home" : ""}" href="/"><span class="nav-icon">${icons.grid}</span><span>Panel</span></a>
-            <a class="nav-item ${active === "campaigns" ? "active campaigns" : ""}" href="#" onclick="alert('Yakında!'); return false;"><span class="nav-icon">${icons.ticket}</span><span>Kampanyalarım</span></a>
-            <a class="nav-item ${active === "menu" ? "active" : ""}" href="#" onclick="alert('Yakında!'); return false;"><span class="nav-icon">${icons.grid}</span><span>Menüm</span></a>
+            <a class="nav-item ${active === "home" ? "active" : ""}" href="/"><span class="nav-icon">${icons.grid}</span><span>Panel</span></a>
+            <a class="nav-item ${active === "campaigns" ? "active" : ""}" href="#" onclick="window.history.pushState({}, '', '/business-campaigns'); route(); return false;"><span class="nav-icon">${icons.ticket}</span><span>Kampanyalarım</span></a>
+            <a class="nav-item ${active === "menu" ? "active" : ""}" href="#" onclick="window.history.pushState({}, '', '/menu'); route(); return false;"><span class="nav-icon">${icons.grid}</span><span>Menüm</span></a>
             <a class="nav-item ${active === "business-profile" ? "active" : ""}" href="#" onclick="window.history.pushState({}, '', '/business-profile'); route(); return false;"><span class="nav-icon">${icons.building}</span><span>İşletmem</span></a>
         </nav>`;
     }
     return `<nav class="bottom-nav floating">
-        <a class="nav-item ${active === "home" ? "active home" : ""}" href="/"><span class="nav-icon">${icons.home}</span><span>Anasayfa</span></a>
-        <a class="nav-item ${active === "campaigns" ? "active campaigns" : ""}" href="/campaigns"><span class="nav-icon">${icons.ticket}</span><span>Kampanyalar</span></a>
+        <a class="nav-item ${active === "home" ? "active" : ""}" href="/"><span class="nav-icon">${icons.home}</span><span>Anasayfa</span></a>
+        <a class="nav-item ${active === "campaigns" ? "active" : ""}" href="/campaigns"><span class="nav-icon">${icons.ticket}</span><span>Kampanyalar</span></a>
         <a class="nav-item ${active === "categories" ? "active" : ""}" href="/categories"><span class="nav-icon">${icons.grid}</span><span>Kategoriler</span></a>
         <a class="nav-item ${active === "profile" ? "active" : ""}" href="/profile.html"><span class="nav-icon">${icons.user}</span><span>Profil</span></a>
     </nav>`;
@@ -271,6 +575,349 @@ window.handleMapFilterClick = function(btn, categoryId) {
     window.loadMapCategory(categoryId);
 };
 
+window.enhanceDarkMapReadability = function(map) {
+    if (!map || typeof map.getStyle !== 'function') return;
+    try {
+        const style = map.getStyle();
+        if (!style || !style.layers) return;
+
+        // 1. Direct explicit layer adjustments for OpenFreeMap dark style
+        const directRules = {
+            // Background & Land - Soft charcoal / deep navy foundation (eliminates crushed black)
+            'background': { 'background-color': '#131b26' },
+            'landuse_residential': { 'fill-color': '#16202e', 'fill-opacity': 0.5 },
+            'landcover_wood': { 'fill-color': '#152627', 'fill-opacity': 0.7 },
+            'landuse_park': { 'fill-color': '#152627' },
+            'landcover_ice_shelf': { 'fill-color': '#131b26' },
+            'landcover_glacier': { 'fill-color': '#131b26' },
+
+            // Water bodies - Clean deep slate-navy contrast
+            'water': { 'fill-color': '#0c1e33', 'fill-opacity': 1.0 },
+            'waterway': { 'line-color': '#142e4d', 'line-opacity': 1.0 },
+            'water_name': { 'text-color': '#7dd3fc', 'text-halo-color': '#0c1e33', 'text-halo-width': 1.5 },
+
+            // Buildings & City Blocks - Clearly visible boundaries and subtle elevated fill
+            'building': { 'fill-color': '#1a2636', 'fill-outline-color': '#2d3d52', 'fill-opacity': 0.95 },
+
+            // Small & Local Streets (Street Lines) - High readability soft gray
+            'highway_minor': { 'line-color': '#3f4f63', 'line-opacity': 1.0, 'line-width': 1.6 },
+            'highway_path': { 'line-color': '#2e3d50', 'line-opacity': 0.85, 'line-width': 1.2 },
+            'road_pier': { 'line-color': '#2b3a4d' },
+            'road_area_pier': { 'fill-color': '#16202e' },
+
+            // Major & Secondary Roads - Prominent clear slate arteries (thicker)
+            'highway_major_casing': { 'line-color': '#1f2e42', 'line-opacity': 1.0, 'line-width': 4.5 },
+            'highway_major_inner': { 'line-color': '#64748b', 'line-opacity': 1.0, 'line-width': 3.0 },
+            'highway_major_subtle': { 'line-color': '#4a5d75' },
+
+            // Motorways & Expressways - Top-tier arterial highlights (even thicker)
+            'highway_motorway_casing': { 'line-color': '#1a2c42', 'line-opacity': 1.0, 'line-width': 6.0 },
+            'highway_motorway_inner': { 'line-color': '#94a3b8', 'line-opacity': 1.0, 'line-width': 4.2 },
+            'highway_motorway_subtle': { 'line-color': '#526680' },
+
+            // Railways & Aeroways
+            'railway': { 'line-color': '#3d4f66' },
+            'railway_transit': { 'line-color': '#3d4f66' },
+            'railway_minor': { 'line-color': '#3d4f66' },
+            'railway_dashline': { 'line-color': '#131b26' },
+            'railway_transit_dashline': { 'line-color': '#131b26' },
+            'railway_minor_dashline': { 'line-color': '#131b26' },
+            'aeroway-taxiway': { 'line-color': '#283647' },
+            'aeroway-runway': { 'line-color': '#283647' },
+            'aeroway-runway-casing': { 'line-color': '#3b4e66' },
+            'aeroway-area': { 'fill-color': '#1a2636' },
+
+            // Administrative Boundaries
+            'boundary_state': { 'line-color': '#37485e', 'line-opacity': 0.9 },
+            'boundary_country_z0-4': { 'line-color': '#37485e', 'line-opacity': 0.9 },
+            'boundary_country_z5-': { 'line-color': '#37485e', 'line-opacity': 0.9 },
+
+            // Street & Road Labels - Clear, readable text with dark halo
+            'highway_name_other': { 'text-color': '#cbd5e1', 'text-halo-color': '#101827', 'text-halo-width': 1.5 },
+            'highway_name_motorway': { 'text-color': '#e2e8f0', 'text-halo-color': '#101827', 'text-halo-width': 1.5 },
+
+            // Places, Suburbs & City Labels
+            'place_other': { 'text-color': '#d1d5db', 'text-halo-color': '#101827', 'text-halo-width': 1.5 },
+            'place_suburb': { 'text-color': '#d1d5db', 'text-halo-color': '#101827', 'text-halo-width': 1.5 },
+            'place_village': { 'text-color': '#d1d5db', 'text-halo-color': '#101827', 'text-halo-width': 1.5 },
+            'place_town': { 'text-color': '#e2e8f0', 'text-halo-color': '#101827', 'text-halo-width': 1.8 },
+            'place_city': { 'text-color': '#e2e8f0', 'text-halo-color': '#101827', 'text-halo-width': 1.8 },
+            'place_city_large': { 'text-color': '#f1f5f9', 'text-halo-color': '#101827', 'text-halo-width': 2.0 },
+            'place_state': { 'text-color': '#cbd5e1', 'text-halo-color': '#101827', 'text-halo-width': 1.5 },
+            'place_country_other': { 'text-color': '#e2e8f0', 'text-halo-color': '#101827', 'text-halo-width': 1.8 },
+            'place_country_minor': { 'text-color': '#e2e8f0', 'text-halo-color': '#101827', 'text-halo-width': 1.8 },
+            'place_country_major': { 'text-color': '#f1f5f9', 'text-halo-color': '#101827', 'text-halo-width': 2.0 }
+        };
+
+        const adjustedLayerIds = new Set();
+        Object.keys(directRules).forEach(layerId => {
+            if (map.getLayer(layerId)) {
+                const props = directRules[layerId];
+                Object.keys(props).forEach(prop => {
+                    try { map.setPaintProperty(layerId, prop, props[prop]); } catch(e) {}
+                });
+                adjustedLayerIds.add(layerId);
+            }
+        });
+
+        // 2. Pattern-based fallback for any other layers not explicitly matched
+        style.layers.forEach(layer => {
+            if (adjustedLayerIds.has(layer.id)) return;
+            const lid = layer.id.toLowerCase();
+            
+            if (layer.type === 'line') {
+                try {
+                    if (lid.includes('motorway')) {
+                        map.setPaintProperty(layer.id, 'line-color', '#94a3b8');
+                        map.setPaintProperty(layer.id, 'line-opacity', 1.0);
+                        map.setPaintProperty(layer.id, 'line-width', 4.0);
+                    } else if (lid.includes('major') || lid.includes('primary') || lid.includes('trunk') || lid.includes('secondary')) {
+                        map.setPaintProperty(layer.id, 'line-color', '#64748b');
+                        map.setPaintProperty(layer.id, 'line-opacity', 1.0);
+                        map.setPaintProperty(layer.id, 'line-width', 2.8);
+                    } else if (lid.includes('minor') || lid.includes('street') || lid.includes('service') || lid.includes('road') || lid.includes('transportation')) {
+                        map.setPaintProperty(layer.id, 'line-color', '#3f4f63');
+                        map.setPaintProperty(layer.id, 'line-opacity', 0.95);
+                        map.setPaintProperty(layer.id, 'line-width', 1.5);
+                    }
+                } catch(e) {}
+            } else if (layer.type === 'fill') {
+                try {
+                    if (lid.includes('building')) {
+                        map.setPaintProperty(layer.id, 'fill-color', '#1a2636');
+                        map.setPaintProperty(layer.id, 'fill-outline-color', '#2d3d52');
+                        map.setPaintProperty(layer.id, 'fill-opacity', 0.95);
+                    } else if (lid.includes('water')) {
+                        map.setPaintProperty(layer.id, 'fill-color', '#0c1e33');
+                    }
+                } catch(e) {}
+            } else if (layer.type === 'symbol') {
+                try {
+                    map.setPaintProperty(layer.id, 'text-color', '#cbd5e1');
+                    map.setPaintProperty(layer.id, 'text-halo-color', '#101827');
+                    map.setPaintProperty(layer.id, 'text-halo-width', 1.5);
+                } catch(e) {}
+            }
+        });
+    } catch(err) {
+        console.warn('[MapTheme] Road and label readability notice:', err);
+    }
+};
+
+let lastFrequentModalTrigger = null;
+
+window.getOrCreateFrequentVisitsModal = function() {
+    let backdrop = document.getElementById('frequentVisitsModalBackdrop');
+    if (!backdrop) {
+        backdrop = document.createElement('div');
+        backdrop.id = 'frequentVisitsModalBackdrop';
+        backdrop.className = 'frequent-modal-backdrop';
+        backdrop.style.display = 'none';
+        backdrop.setAttribute('role', 'dialog');
+        backdrop.setAttribute('aria-modal', 'true');
+        backdrop.setAttribute('aria-labelledby', 'frequentModalTitle');
+        backdrop.setAttribute('aria-describedby', 'frequentModalSubtitle');
+
+        backdrop.innerHTML = `
+            <div class="frequent-modal-container" onclick="event.stopPropagation()">
+                <div class="frequent-modal-header">
+                    <div class="frequent-modal-header-text">
+                        <div class="frequent-modal-icon-badge">
+                            ${icons.history}
+                        </div>
+                        <div>
+                            <h3 id="frequentModalTitle" class="frequent-modal-title">Sık Gittiğim Yerler</h3>
+                            <p id="frequentModalSubtitle" class="frequent-modal-subtitle">En sık ziyaret ettiğin işletmeleri keşfet.</p>
+                        </div>
+                    </div>
+                    <button type="button" class="frequent-modal-close-btn" aria-label="Kapat" onclick="window.closeFrequentVisitsModal()" title="Kapat">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="18" y1="6" x2="6" y2="18"></line>
+                            <line x1="6" y1="6" x2="18" y2="18"></line>
+                        </svg>
+                    </button>
+                </div>
+                <div class="frequent-modal-body" id="frequentVisitsModalBody">
+                </div>
+            </div>
+        `;
+
+        // Close on backdrop click (click outside modal container)
+        backdrop.addEventListener('click', (e) => {
+            if (e.target === backdrop) {
+                window.closeFrequentVisitsModal();
+            }
+        });
+
+        document.body.appendChild(backdrop);
+    }
+    return backdrop;
+};
+
+window.openFrequentVisitsModal = function(btn) {
+    lastFrequentModalTrigger = btn || document.getElementById('frequentVisitsBtn');
+    const backdrop = window.getOrCreateFrequentVisitsModal();
+    if (!backdrop) return;
+
+    window.renderFrequentVisitsModalContent();
+
+    backdrop.style.display = 'flex';
+    document.body.classList.add('frequent-modal-open');
+
+    if (lastFrequentModalTrigger) {
+        lastFrequentModalTrigger.classList.add('active');
+        lastFrequentModalTrigger.setAttribute('aria-expanded', 'true');
+    }
+
+    // Auto-focus close button for accessibility
+    const closeBtn = backdrop.querySelector('.frequent-modal-close-btn');
+    if (closeBtn) {
+        try { closeBtn.focus(); } catch(e) {}
+    }
+
+    if (isAuthenticated() && (typeof window.frequentVisits === 'undefined' || !window.frequentVisits)) {
+        fetch('/api/visits/frequent', { headers: getAuthHeaders(), credentials: 'same-origin' })
+            .then(res => res.ok ? res.json() : [])
+            .then(data => {
+                window.frequentVisits = Array.isArray(data) ? data : [];
+                window.renderFrequentVisitsModalContent();
+            })
+            .catch(() => {
+                window.frequentVisits = [];
+                window.renderFrequentVisitsModalContent();
+            });
+    }
+};
+
+window.closeFrequentVisitsModal = function() {
+    const backdrop = document.getElementById('frequentVisitsModalBackdrop');
+    if (backdrop) {
+        backdrop.style.display = 'none';
+    }
+    document.body.classList.remove('frequent-modal-open');
+
+    if (lastFrequentModalTrigger) {
+        lastFrequentModalTrigger.classList.remove('active');
+        lastFrequentModalTrigger.setAttribute('aria-expanded', 'false');
+        try { lastFrequentModalTrigger.focus(); } catch(e) {}
+    } else {
+        const trigger = document.getElementById('frequentVisitsBtn');
+        if (trigger) {
+            trigger.classList.remove('active');
+            trigger.setAttribute('aria-expanded', 'false');
+        }
+    }
+};
+
+// Aliases for backward compatibility
+window.toggleFrequentVisitsPopover = function(btn, event) {
+    if (event) { event.preventDefault(); event.stopPropagation(); }
+    window.openFrequentVisitsModal(btn);
+};
+window.openFrequentVisitsPopover = window.openFrequentVisitsModal;
+window.closeFrequentVisitsPopover = window.closeFrequentVisitsModal;
+
+window.renderFrequentVisitsModalContent = function() {
+    const container = document.getElementById('frequentVisitsModalBody');
+    if (!container) return;
+
+    if (!isAuthenticated()) {
+        container.innerHTML = `
+            <div style="padding: 36px 20px; text-align: center; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 14px; background: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0;">
+                <div style="width: 52px; height: 52px; border-radius: 50%; background: #f0f9ff; color: #0284c7; display: flex; align-items: center; justify-content: center; font-size: 24px;">
+                    ${icons.user}
+                </div>
+                <div>
+                    <h4 style="margin: 0 0 6px 0; font-size: 15px; font-weight: 700; color: #1e293b;">Giriş Yapmalısın</h4>
+                    <p style="margin: 0; font-size: 13px; line-height: 1.5; color: #64748b;">Sık ziyaret ettiğin işletmeleri görüntülemek için lütfen hesabına giriş yap.</p>
+                </div>
+                <a href="/auth" onclick="event.preventDefault(); window.history.pushState({}, '', '/auth'); renderAuth('login'); window.closeFrequentVisitsModal();" class="primary-button" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 24px; font-size: 13px; font-weight: 600; text-decoration: none; border-radius: 99px; margin-top: 6px; background: #0284c7; color: white;">
+                    Giriş Yap
+                </a>
+            </div>
+        `;
+        return;
+    }
+
+    const visits = (window.frequentVisits || []).filter(v => v && v.business);
+    if (visits.length === 0) {
+        container.innerHTML = `
+            <div style="padding: 36px 20px; text-align: center; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 14px; background: #ffffff; border-radius: 16px; border: 1px dashed #cbd5e1;">
+                <div style="width: 52px; height: 52px; border-radius: 50%; background: #f8fafc; color: #94a3b8; display: flex; align-items: center; justify-content: center; font-size: 24px;">
+                    ${icons.pin}
+                </div>
+                <div>
+                    <h4 style="margin: 0 0 6px 0; font-size: 15px; font-weight: 700; color: #1e293b;">Henüz Ziyaret Kaydın Yok</h4>
+                    <p style="margin: 0; font-size: 13px; line-height: 1.5; color: #64748b; max-width: 360px;">Gittiğin işletmelerin detay sayfasında <strong>"Buraya Gittim"</strong> butonuna tıklayarak ziyaretlerini kaydedebilirsin.</p>
+                </div>
+            </div>
+        `;
+        return;
+    }
+
+    const top5 = visits.slice(0, 5);
+    const categoryMap = {};
+    (window.yerbulMapState?.categories || []).forEach(c => { categoryMap[c.id] = c.name; });
+
+    container.innerHTML = top5.map(v => {
+        const b = v.business;
+        const catName = categoryMap[b.categoryId] || 'İşletme';
+        let imageUrl = b.coverImagePath;
+        if (imageUrl && !imageUrl.startsWith('http')) imageUrl = 'http://localhost:5000' + imageUrl;
+        if (!imageUrl) imageUrl = 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=500&q=80';
+        
+        let lastVisitStr = '';
+        if (v.lastVisit) {
+            try {
+                const d = new Date(v.lastVisit);
+                if (!isNaN(d.getTime())) {
+                    lastVisitStr = d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
+                }
+            } catch(e) {}
+        }
+
+        const safeName = (b.name || 'İşletme').replace(/"/g, '&quot;');
+
+        return `
+            <div class="frequent-modal-card">
+                <img src="${imageUrl}" alt="${safeName}" class="frequent-modal-card-img" onerror="this.src='https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=500&q=80'">
+                <div class="frequent-modal-card-content">
+                    <div>
+                        <div class="frequent-modal-card-top">
+                            <span class="frequent-modal-category">${catName}</span>
+                            <span class="frequent-modal-visit-badge">
+                                ${icons.history || ''} ${v.visitCount} ziyaret
+                            </span>
+                        </div>
+                        <h4 class="frequent-modal-card-name" title="${safeName}">${safeName}</h4>
+                        ${lastVisitStr ? `<div class="frequent-modal-last-visit">Son ziyaret: ${lastVisitStr}</div>` : ''}
+                    </div>
+                    <div class="frequent-modal-card-actions">
+                        <button type="button" class="frequent-modal-btn-focus" onclick="window.focusBusinessOnMap(${b.id}); window.closeFrequentVisitsModal();">
+                            ${icons.target} Haritada Göster
+                        </button>
+                        <button type="button" class="frequent-modal-btn-detail" onclick="window.history.pushState({}, '', '/business-detail?id=${b.id}'); route(); window.closeFrequentVisitsModal();">
+                            Detaylar
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+};
+
+window.renderFrequentVisitsPopoverContent = window.renderFrequentVisitsModalContent;
+
+// Global Escape listener for frequent visits modal
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' || e.key === 'Esc') {
+        const backdrop = document.getElementById('frequentVisitsModalBackdrop');
+        if (backdrop && backdrop.style.display !== 'none') {
+            window.closeFrequentVisitsModal();
+        }
+    }
+});
+
 async function renderHome(active = "home") {
     let prefCats = [];
     let allCats = [];
@@ -285,18 +932,34 @@ async function renderHome(active = "home") {
         if (catRes.ok) { allCats = await catRes.json(); window.yerbulMapState.categories = allCats; }
         
         if (isAuthenticated()) {
-            const meRes = await fetch('/api/auth/me', { cache: 'no-store' });
-            if (meRes.ok) {
+            const meRes = await fetch('/api/auth/me', { 
+                cache: 'no-store',
+                headers: getAuthHeaders(),
+                credentials: 'same-origin'
+            });
+            if (meRes.status === 401) {
+                // Session expired or invalid - reset auth state
+                localStorage.removeItem(AUTH_KEY);
+                localStorage.removeItem("yerbul:token");
+                window.profileCache = null;
+            } else if (meRes.ok) {
                 profileData = await meRes.json();
+                window.profileCache = window.profileCache || {};
+                window.profileCache.profileData = profileData;
                 if (profileData.preferences) {
                     try {
                         const prefs = typeof profileData.preferences === 'string' ? JSON.parse(profileData.preferences) : profileData.preferences;
+                        window.profileCache.preferences = prefs;
                         prefCats = prefs.preferredCategories || [];
                     } catch(e) {}
                 }
                 if (profileData.accountType === "business") {
                     try {
-                        const bRes = await fetch('/api/businesses/me', { cache: 'no-store' });
+                        const bRes = await fetch('/api/businesses/me', { 
+                            cache: 'no-store',
+                            headers: getAuthHeaders(),
+                            credentials: 'same-origin'
+                        });
                         if (bRes.ok) {
                             businessData = await bRes.json();
                         }
@@ -306,17 +969,42 @@ async function renderHome(active = "home") {
         }
     } catch(e) {}
 
-    // Safe fallback if empty preferredCategories or not logged in
-    if (prefCats.length === 0) {
-        prefCats = allCats.slice(0, 3).map(c => ({ id: c.id, name: c.name }));
+    // Check if preferences were cached from recent profile updates
+    if (prefCats.length === 0 && window.profileCache && window.profileCache.preferences && window.profileCache.preferences.preferredCategories) {
+        prefCats = window.profileCache.preferences.preferredCategories;
     }
 
-    const preferredCatIds = prefCats.map(c => c.id);
-    const otherCats = allCats.filter(c => !preferredCatIds.includes(c.id));
+    // Match preferred categories against active allCats to ensure:
+    // 1. Only active categories in allCats are used
+    // 2. Authoritative category objects (id, name, mapIcon) are matched
+    // 3. No duplicates
+    // 4. Handles both {id, name} object and scalar id formats
+    const prefCatIds = new Set();
+    const userPreferredActiveCats = [];
+    if (Array.isArray(prefCats)) {
+        prefCats.forEach(p => {
+            const id = typeof p === 'object' && p !== null ? Number(p.id) : Number(p);
+            if (!isNaN(id) && !prefCatIds.has(id)) {
+                const matched = allCats.find(c => Number(c.id) === id);
+                if (matched) {
+                    prefCatIds.add(id);
+                    userPreferredActiveCats.push(matched);
+                }
+            }
+        });
+    }
+
+    // Unauthenticated users or users without preferred categories get a sensible fallback
+    const displayPrefCats = userPreferredActiveCats.length > 0 
+        ? userPreferredActiveCats 
+        : allCats.slice(0, 3);
+
+    const displayPrefIds = new Set(displayPrefCats.map(c => Number(c.id)));
+    const otherCats = allCats.filter(c => !displayPrefIds.has(Number(c.id)));
 
     let filterHtml = `<button class="map-filter-btn active" onclick="window.handleMapFilterClick(this, 'all')"><span class="filter-icon">${icons.target}</span> Tümü</button>`;
     
-    prefCats.forEach(c => {
+    displayPrefCats.forEach(c => {
         filterHtml += `<button class="map-filter-btn" onclick="window.handleMapFilterClick(this, ${c.id})">${getCategoryIcon(c.name)} ${c.name}</button>`;
     });
 
@@ -324,8 +1012,8 @@ async function renderHome(active = "home") {
         filterHtml += `
             <div style="position:relative;" class="more-dropdown-container">
                 <button class="more" onclick="this.nextElementSibling.classList.toggle('show'); event.stopPropagation();">${icons.link} Daha Fazlası ${icons.chevron}</button>
-                <div class="more-dropdown" style="display:none; position:absolute; top:100%; right:0; background:#fff; box-shadow:0 4px 12px rgba(0,0,0,0.1); border-radius:8px; padding:8px; z-index:100; min-width:150px; flex-direction:column; gap:4px;">
-                    ${otherCats.map(c => `<button class="map-filter-btn outline-button" onclick="window.handleMapFilterClick(this, ${c.id}); this.parentElement.classList.remove('show');" style="border:none; justify-content:flex-start; text-align:left; width:100%; font-size: 13px;">${getCategoryIcon(c.name)} ${c.name}</button>`).join('')}
+                <div class="more-dropdown" style="display:none; position:absolute; top:100%; right:0; background:var(--surface-primary, #fff); box-shadow:0 4px 12px rgba(0,0,0,0.15); border:1px solid var(--border-primary, var(--line)); border-radius:8px; padding:8px; z-index:100; min-width:160px; flex-direction:column; gap:4px;">
+                    ${otherCats.map(c => `<button class="map-filter-btn outline-button" onclick="window.handleMapFilterClick(this, ${c.id}); this.parentElement.classList.remove('show');" style="border:none; justify-content:flex-start; text-align:left; width:100%; font-size: 13px; color:var(--text-primary);">${getCategoryIcon(c.name)} ${c.name}</button>`).join('')}
                 </div>
             </div>
             <style>
@@ -334,12 +1022,20 @@ async function renderHome(active = "home") {
         `;
     }
 
-    // Close dropdown when clicking outside
-    document.addEventListener('click', (e) => {
-        if (!e.target.closest('.more-dropdown-container')) {
-            document.querySelectorAll('.more-dropdown').forEach(d => d.classList.remove('show'));
-        }
-    }, {once: true}); // attach loosely or handled dynamically
+    filterHtml += `
+        <button type="button" class="frequent-visits-trigger-btn" id="frequentVisitsBtn" onclick="window.openFrequentVisitsModal()" aria-haspopup="dialog" aria-expanded="false" title="Sık Gittiğim Yerler">
+            <span class="frequent-icon">${icons.history}</span>
+            <span>Sık Gittiklerim</span>
+        </button>`;
+
+    if (!window._moreDropdownListenerAttached) {
+        window._moreDropdownListenerAttached = true;
+        document.addEventListener('click', (e) => {
+            if (!e.target.closest('.more-dropdown-container')) {
+                document.querySelectorAll('.more-dropdown').forEach(d => d.classList.remove('show'));
+            }
+        });
+    }
 
 
     const isBusiness = profileData?.accountType === "business";
@@ -355,7 +1051,7 @@ async function renderHome(active = "home") {
             businessName = businessData.name || businessName;
             const bCat = allCats.find(c => c.id === businessData.categoryId);
             businessCategory = bCat ? bCat.name : businessCategory;
-            isApprovedText = businessData.isApproved ? "Onaylı İşletme" : "Onay Bekliyor";
+            isApprovedText = businessData.isApproved ? 'Onaylı İşletme' : 'Onay Bekliyor';
         } else if (profileData) {
             businessName = profileData.fullName ? profileData.fullName + " İşletmesi" : businessName;
             const pCat = allCats.find(c => c.id === parseInt(profileData.businessType));
@@ -377,10 +1073,10 @@ async function renderHome(active = "home") {
         const alerts = [];
         if (completionPercentage < 100) alerts.push("İşletme profiliniz eksik, lütfen tamamlayın.");
 
-        app.innerHTML = `<div class="app-shell">
+        app.innerHTML = `<div class="app-shell home-shell">
             ${topbar()}
             <main class="home-layout">
-                <section class="left-panel" style="position: relative;">
+                <section class="left-panel">
                     <div class="chat-header">
                         <div class="mascot-small">
                             <model-viewer src="/yeri.glb" autoplay style="width: 100%; height: 100%; background-color: transparent;"></model-viewer>
@@ -390,16 +1086,16 @@ async function renderHome(active = "home") {
                             <p>İşletmene özel asistanın</p>
                         </div>
                     </div>
-                    <div class="chat-scroll" data-chat-scroll style="padding-bottom: 120px;">
+                    <div class="chat-scroll" data-chat-scroll>
                         <div class="message ai">
                             <div class="msg-content">Merhaba! İşletmenle ilgili bana danışmak istediğin bir şey var mı?<span class="msg-time">${new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</span></div>
                         </div>
                     </div>
                     
-                    <div class="chat-input-area" style="position: absolute; bottom: 0; left: 0; right: 0; background: #f8fafc; padding: 12px; border-top: 1px solid var(--line);">
+                    <div class="chat-input-area">
                         <form class="chat-form" data-yeri-search>
-                            <input type="text" placeholder="Yeri'ye işletmeni sor..." style="width: 100%; border: none; background: #fff; padding: 12px 48px 12px 16px; border-radius: 24px; box-shadow: 0 2px 8px rgba(0,0,0,0.05);">
-                            <button type="submit" class="send-btn" aria-label="Gönder" style="position: absolute; right: 16px; bottom: 16px; width: 36px; height: 36px; border-radius: 50%; background: var(--primary); color: #fff; border: none; display: flex; align-items: center; justify-content: center; cursor: pointer;">${icons.send}</button>
+                            <input type="text" placeholder="Yeri'ye işletmeni sor..." aria-label="Yeri'ye işletmeni sor">
+                            <button type="submit" class="send-btn" aria-label="Gönder">${icons.send}</button>
                         </form>
                     </div>
                 </section>
@@ -407,14 +1103,14 @@ async function renderHome(active = "home") {
                     <div class="dashboard-section" style="padding: 24px; overflow-y: auto; width: 100%; flex: 1;">
                     
                     <div class="dashboard-header" style="background: #fff; padding: 24px; border-radius: 16px; margin-bottom: 24px; border: 1px solid #DCE3EA; box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06); display: flex; align-items: center; gap: 16px;">
-                        <div style="width: 64px; height: 64px; border-radius: 50%; background: var(--primary-light); display: flex; align-items: center; justify-content: center; color: var(--primary); overflow: hidden;">
-                            ${businessData && businessData.logoPath ? `<img src="${businessData.logoPath}?t=${Date.now()}" style="width: 100%; height: 100%; object-fit: contain;" onerror="this.style.display='none'; this.parentElement.innerHTML='${icons.building.replace(/'/g, "\\'")}';" />` : icons.building}
+                        <div style="width: 90px; height: 90px; flex: 0 0 90px; border-radius: 50%; background: var(--primary-light); display: flex; align-items: center; justify-content: center; color: var(--primary); overflow: hidden;">
+                            ${businessData && businessData.logoPath ? `<img src="${businessData.logoPath}?t=${Date.now()}" style="width: 100%; height: 100%; object-fit: cover;" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" /><span style="display: none; align-items: center; justify-content: center;">${icons.building}</span>` : icons.building}
                         </div>
-                        <div>
-                            <h2 style="margin: 0; font-size: 24px; color: var(--text);">${businessName}</h2>
-                            <div style="display: flex; gap: 12px; margin-top: 8px; font-size: 14px; color: var(--subtext);">
+                        <div style="min-width: 0;">
+                            <h2 style="margin: 0; font-size: 24px; color: var(--text); overflow-wrap: anywhere;">${businessName}</h2>
+                            <div style="display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; font-size: 14px; color: var(--subtext);">
                                 <span style="display: flex; align-items: center; gap: 4px;">${icons.grid} ${businessCategory}</span>
-                                <span style="display: flex; align-items: center; gap: 4px; color: var(--success);">${icons.check} ${isApprovedText}</span>
+                                <span style="display: flex; align-items: center; gap: 4px; color: ${businessData?.isApproved ? 'var(--success-text)' : 'var(--text-muted)'};">${icons.check} ${isApprovedText}</span>
                             </div>
                         </div>
                     </div>
@@ -509,10 +1205,10 @@ async function renderHome(active = "home") {
             </main>
         </div>`;
     } else {
-    app.innerHTML = `<div class="app-shell">
+    app.innerHTML = `<div class="app-shell home-shell">
         ${topbar()}
         <main class="home-layout">
-            <section class="left-panel" style="position: relative;">
+            <section class="left-panel">
                 <div class="chat-header">
                     <div class="mascot-small">
                         <model-viewer src="/yeri.glb" autoplay style="width: 100%; height: 100%; background-color: transparent;"></model-viewer>
@@ -522,22 +1218,22 @@ async function renderHome(active = "home") {
                         <p>Yerin iyi, Yeri yanında!</p>
                     </div>
                 </div>
-                <div class="chat-scroll" data-chat-scroll style="padding-bottom: 120px;">
+                <div class="chat-scroll" data-chat-scroll>
                     <div class="message ai">
                         <div class="msg-content">Merhaba! Bugün etrafında ne arıyorsun? Sana uygun yerleri bulabilirim.<span class="msg-time">${new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</span></div>
                     </div>
                 </div>
                 
-                <div class="chat-input-area" style="position: absolute; bottom: 0; left: 0; right: 0; background: #f8fafc; padding: 12px; border-top: 1px solid var(--line);">
-                    <div style="display: flex; gap: 8px; margin-bottom: 12px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none;">
-                        <button class="quick-prompt-btn" style="flex-shrink: 0; padding: 6px 12px; background: #fff; border: 1px solid var(--line); border-radius: 16px; font-size: 12px; color: var(--text); cursor: pointer; white-space: nowrap;">☕ Çalışabileceğim bir kafe</button>
-                        <button class="quick-prompt-btn" style="flex-shrink: 0; padding: 6px 12px; background: #fff; border: 1px solid var(--line); border-radius: 16px; font-size: 12px; color: var(--text); cursor: pointer; white-space: nowrap;">🛒 Yakın market</button>
-                        <button class="quick-prompt-btn" style="flex-shrink: 0; padding: 6px 12px; background: #fff; border: 1px solid var(--line); border-radius: 16px; font-size: 12px; color: var(--text); cursor: pointer; white-space: nowrap;">🍽️ İyi bir restoran</button>
-                        <button class="quick-prompt-btn" style="flex-shrink: 0; padding: 6px 12px; background: #fff; border: 1px solid var(--line); border-radius: 16px; font-size: 12px; color: var(--text); cursor: pointer; white-space: nowrap;">🎟️ Kampanyalı yerler</button>
+                <div class="chat-input-area">
+                    <div class="quick-prompts-row">
+                        <button type="button" class="quick-prompt-btn">☕ Çalışabileceğim bir kafe</button>
+                        <button type="button" class="quick-prompt-btn">🛒 Yakın market</button>
+                        <button type="button" class="quick-prompt-btn">🍽️ İyi bir restoran</button>
+                        <button type="button" class="quick-prompt-btn">🎟️ Kampanyalı yerler</button>
                     </div>
                     <form class="chat-form" data-yeri-search>
-                        <input type="text" placeholder="Yeri'ye bir şey sor..." style="width: 100%; border: none; background: #fff; padding: 12px 48px 12px 16px; border-radius: 24px; box-shadow: 0 2px 8px rgba(0,0,0,0.05);">
-                        <button type="submit" class="send-btn" aria-label="Gönder" style="position: absolute; right: 16px; bottom: 16px; width: 36px; height: 36px; border-radius: 50%; background: var(--primary); color: #fff; border: none; display: flex; align-items: center; justify-content: center; cursor: pointer;">${icons.send}</button>
+                        <input type="text" placeholder="Yeri'ye bir şey sor..." aria-label="Yeri'ye sor">
+                        <button type="submit" class="send-btn" aria-label="Gönder">${icons.send}</button>
                     </form>
                 </div>
             </section>
@@ -552,7 +1248,7 @@ async function renderHome(active = "home") {
                     </div>
                 </div>
                 <div class="map-controls-right">
-                    <button class="map-control" aria-label="Genişlet">${icons.expand}</button>
+                    <button class="map-control" aria-label="Genişlet" title="Genişlet">${icons.expand}</button>
                     <div class="zoom-controls">
                         <button class="map-control">${icons.plus}</button>
                         <button class="map-control">${icons.minus}</button>
@@ -577,11 +1273,21 @@ async function renderHome(active = "home") {
     quickPrompts.forEach(btn => {
         btn.addEventListener('click', () => {
             if (searchInput) {
-                searchInput.value = btn.innerText.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]\s*/, ''); // strip emoji
+                searchInput.value = btn.innerText.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]\s*/, '').trim();
                 searchForm.dispatchEvent(new Event('submit'));
             }
         });
     });
+
+    const quickRow = document.querySelector('.quick-prompts-row');
+    if (quickRow) {
+        quickRow.addEventListener('wheel', (e) => {
+            if (e.deltaY !== 0 && quickRow.scrollWidth > quickRow.clientWidth) {
+                e.preventDefault();
+                quickRow.scrollLeft += e.deltaY;
+            }
+        }, { passive: false });
+    }
 
     bindGlobalActions();
 
@@ -594,9 +1300,14 @@ async function renderHome(active = "home") {
             window.mapInstance.remove();
             window.mapInstance = null;
         }
+        const currentTheme = document.documentElement.getAttribute('data-theme') || 'light';
+        const initialStyle = currentTheme === 'dark'
+            ? 'https://tiles.openfreemap.org/styles/dark'
+            : 'https://tiles.openfreemap.org/styles/positron';
+
         window.mapInstance = new maplibregl.Map({
             container: 'yerbul-map',
-            style: 'https://tiles.openfreemap.org/styles/positron', // Clean OpenFreeMap roadmap style
+            style: initialStyle,
             center: [29.0010, 41.0450],
             zoom: 14,
             attributionControl: true
@@ -605,6 +1316,9 @@ async function renderHome(active = "home") {
         window.mapInstance.on('load', () => {
             // Force resize in case container dimensions changed during SPA render
             window.mapInstance.resize();
+            if (currentTheme === 'dark') {
+                window.enhanceDarkMapReadability(window.mapInstance);
+            }
             // Load initial map pins
             window.loadMapCategory('all');
         });
@@ -675,8 +1389,13 @@ async function fetchNearbyInsights() {
                                 <span class="msg-time">${new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</span>
                             </div>
                         </div>`;
+                        const wasNearBottom = (chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight) <= 120;
                         chatScroll.insertAdjacentHTML("beforeend", msgHtml);
-                        chatScroll.scrollTop = chatScroll.scrollHeight;
+                        if (wasNearBottom) {
+                            requestAnimationFrame(() => {
+                                chatScroll.scrollTop = chatScroll.scrollHeight;
+                            });
+                        }
                         console.log("[NearbyInsights] rendered");
                     } else {
                         console.log("[NearbyInsights] error: chatScroll container not found");
@@ -696,7 +1415,7 @@ function authShell(content, tall = false, showBack = true) {
         <section class="auth-card ${tall ? "tall" : ""}">
             <div class="auth-card-top">
                 <a class="crumb" href="/">${icons.home} Anasayfa</a>
-                ${showBack ? `<button class="back-link" data-back>${icons.arrowLeft} Geri</button>` : ""}
+                ${showBack ? `<button class="back-link" data-back>${icons.arrowLeft} Geri Dön</button>` : ""}
             </div>
             ${content}
         </section>
@@ -710,9 +1429,9 @@ function renderAuth(mode = "start") {
         authShell(`${brand("brand-card")}
             <h1 class="auth-title">Giriş Yap</h1>
             <p class="auth-subtitle">E-posta ve şifrenizle giriş yapın</p>
-            <form class="form-stack">
-                ${field("E-posta", icons.mail, "ornek@email.com", "email", true)}
-                ${passwordField("Şifre", false, true)}
+            <form class="form-stack" data-account-type="${mode}">
+                ${field('E-posta', icons.mail, "ornek@email.com", "email", true)}
+                ${passwordField('Şifre', false, true)}
                 <a class="forgot-link" href="#">Şifremi Unuttum</a>
                 <button class="primary-button" type="button" data-login-complete>Giriş Yap</button>
             </form>`);
@@ -743,12 +1462,12 @@ function renderAuth(mode = "start") {
         const businessFields = mode === "business" ? `
             <div class="field"><label>İşletme Türü *</label><div class="radio-row"><label><input type="radio" checked> Şahıs Şirketi</label><label><input type="radio"> Limited veya Anonim Şirketi</label></div></div>
             <div class="form-row" style="display:grid; grid-template-columns: 1fr 1fr; gap: 16px;">
-                ${selectField("Vergi Dairesi İli *", "İl seçin", "tax-city", true)}
-                ${selectField("Vergi Dairesi *", "Önce il seçin", "tax-office", true)}
+                ${selectField('Vergi Dairesi İli *', 'İl seçin', "tax-city", true)}
+                ${selectField('Vergi Dairesi *', 'Önce il seçin', "tax-office", true)}
             </div>
             <div class="form-row" style="display:grid; grid-template-columns: 1fr 1fr; gap: 16px;">
-                ${field("Vergi Kimlik No *", "", "1234567890", "text", true)}
-                ${field("TC Kimlik No *", "", "12345678901", "text", true)}
+                ${field('Vergi Kimlik No *', "", "1234567890", "text", true)}
+                ${field('TC Kimlik No *', "", "12345678901", "text", true)}
             </div>
             <div class="field">
                 <label>İşletme Kategorisi *</label>
@@ -758,25 +1477,25 @@ function renderAuth(mode = "start") {
                 </div>
             </div>` : "";
         authShell(`${brand("brand-card")}
-            <h1 class="auth-title">${mode === "business" ? "Kurumsal Hesap" : "Bireysel Hesap"}</h1>
-            <p class="auth-subtitle">${mode === "business" ? "İşletme bilgilerinizi girin" : "Kişisel bilgilerinizi girin"}</p>
-            <form class="form-stack">
+            <h1 class="auth-title">${mode === "business" ? 'Kurumsal Hesap' : 'Bireysel Hesap'}</h1>
+            <p class="auth-subtitle">${mode === "business" ? 'İşletme bilgilerinizi girin' : 'Kişisel bilgilerinizi girin'}</p>
+            <form class="form-stack" data-account-type="${mode}">
                 ${mode === "business" ? `
                 <div class="form-row" style="display:grid; grid-template-columns: 1fr 1fr; gap: 16px;">
-                    ${field("Yetkili Kişi Ad Soyad *", icons.user, "Adınız Soyadınız", "text", true)}
-                    ${field("İşletme Adı / Ticari Unvan *", icons.building, "İşletme Adı", "text", true)}
+                    ${field('Yetkili Kişi Ad Soyad *', icons.user, "Adınız Soyadınız", "text", true)}
+                    ${field('İşletme Adı / Ticari Unvan *', icons.building, "İşletme Adı", "text", true)}
                 </div>
-                ${field("Açık Adres *", icons.mapPin, "Mahalle, cadde, sokak, bina no...", "text", true)}
+                ${field('Açık Adres *', icons.mapPin, "Mahalle, cadde, sokak, bina no...", "text", true)}
                 ` : `
-                ${field("İsim Soyisim *", icons.user, "Adınız Soyadınız", "text", true)}
+                ${field('İsim Soyisim *', icons.user, "Adınız Soyadınız", "text", true)}
                 `}
-                ${field("E-posta *", icons.mail, "ornek@email.com", "email", true)}
-                ${passwordField("Şifre *", true, true)}
-                ${field(`Telefon ${mode === "business" ? "*" : "(opsiyonel)"}`, icons.phone, "05XX XXX XX XX", "tel", mode === "business")}
-                <div class="form-row">${selectField("İl", "İl seçin", "city", true)}${selectField("İlçe", "İlçe seçin", "district", true)}</div>
+                ${field('E-posta' + " *", icons.mail, "ornek@email.com", "email", true)}
+                ${passwordField('Şifre' + " *", true, true)}
+                ${field(`Telefon ${mode === "business" ? "*" : "(" + 'opsiyonel' + ")"}`, icons.phone, "05XX XXX XX XX", "tel", mode === "business")}
+                <div class="form-row">${selectField('İl', 'İl seçin', "city", true)}${selectField('İlçe', 'İlçe seçin', "district", true)}</div>
                 ${businessFields}
-                <label class="check-row"><input type="checkbox" required><span><a href="#">Üyelik Sözleşmesi</a>'ni okudum ve kabul ediyorum *</span></label>
-                <button class="primary-button" type="button" ${mode === "personal" ? 'data-auth="intro"' : "data-login-complete"} data-validate-step="profile">${mode === "personal" ? "Devam Et →" : "Hesap Oluştur"}</button>
+                <label class="check-row"><input type="checkbox" required><span>Üyelik Sözleşmesi'ni okudum ve kabul ediyorum *</span></label>
+                <button class="primary-button" type="button" ${mode === "personal" ? 'data-auth="intro"' : "data-login-complete"} data-validate-step="profile">${mode === "personal" ? 'Devam Et →' : 'Hesap Oluştur'}</button>
             </form>`, true);
         bindAuthButtons();
         bindLoginButtons();
@@ -793,11 +1512,22 @@ function renderAuth(mode = "start") {
             <div class="step-icon">${icons.spark}</div>
             <h2 class="auth-title">Seni daha iyi tanıyalım</h2>
             <p class="auth-subtitle">Bu bilgiler sana özel kampanya ve öneriler sunmamıza yardımcı olur. İstediğini boş bırakabilirsin.</p>
-            ${pillSet("Yaş aralığın", ["18-24", "25-34", "35-44", "45+"])}
-            ${pillSet("Cinsiyet", ["Kadın", "Erkek", "Belirtmek istemiyorum"], "three")}
-            ${pillSet("Ne sıklıkla kampanya/fırsat arıyorsun?", ["Günlük", "Haftalık", "Ara sıra"], "three")}
-            ${pillSet("Bütçe tercihin", ["Ekonomik", "Orta", "Premium"], "three")}
-            ${field("İlgi/hobi (opsiyonel)", "", "Örn: spor, kahve, sohbet, sinema")}
+            ${pillSet('Yaş aralığın', ["18-24", "25-34", "35-44", "45+"], "", null, "ageRange")}
+            ${pillSet('Cinsiyet', [{value: "Kadın", label: 'Kadın'}, {value: "Erkek", label: 'Erkek'}, {value: "Belirtmek istemiyorum", label: 'Belirtmek istemiyorum'}], "three", null, "gender")}
+            ${pillSet('Kampanyalardan ne sıklıkla yararlanıyorsun?', ["Her gün", "Haftada birkaç kez", "Ayda birkaç kez", "Nadiren", "Hiç kullanmıyorum"], "", null, "campaignUsageFrequency")}
+            <div class="field budget-field">
+                <label>Aylık dışarıda yeme, içme ve aktivitelere ne kadar bütçe ayırıyorsun? (opsiyonel)</label>
+                <div class="input-wrap" style="display:flex; gap:8px;">
+                    <input type="number" id="introMonthlyBudgetAmount" placeholder="Örn: 150" min="0" step="any" style="flex:1;" oninput="this.value = this.value.replace(/[^0-9.]/g, ''); if(this.value < 0) this.value = '';">
+                    <select id="introMonthlyBudgetCurrency" style="width:80px; flex-shrink:0; cursor:pointer; background:#fff; border:none; outline:none; font-size:14px; padding:0 8px;">
+                        <option value="EUR">€</option>
+                        <option value="TRY">₺</option>
+                        <option value="USD">$</option>
+                    </select>
+                </div>
+                <div id="introBudgetError" style="display:none; color:red; font-size:12px; margin-top:4px;">Lütfen geçerli pozitif bir sayı girin.</div>
+            </div>
+            ${field('İlgi/hobi (opsiyonel)', "", 'Örn: spor, kahve, sohbet, sinema')}
             <button class="primary-button" type="button" data-auth="interests" data-validate-step="intro">Devam Et →</button>`, true);
         bindAuthButtons();
         bindPillGroups();
@@ -862,8 +1592,14 @@ function selectField(label, placeholder, role = "", required = false) {
     return `<div class="field"><label>${label}</label><div class="input-wrap select-wrap"><select${attr}${required ? " required" : ""}><option value="">${placeholder}</option></select>${icons.chevron}</div></div>`;
 }
 
-function pillSet(title, items, extra = "", selectedValue = null) {
-    return `<div class="field"><label>${title}</label><div class="pill-grid ${extra}" data-pill-group>${items.map((item) => `<button class="pill ${item === selectedValue ? 'active' : ''}" type="button">${item}</button>`).join("")}</div></div>`;
+function pillSet(title, items, extra = "", selectedValue = null, groupKey = "") {
+    const keyAttr = groupKey ? ` data-pref-key="${groupKey}"` : "";
+    return `<div class="field"${keyAttr}><label>${title}</label><div class="pill-grid ${extra}" data-pill-group>${items.map((item) => {
+        const val = (typeof item === 'object' && item !== null) ? item.value : item;
+        const lbl = (typeof item === 'object' && item !== null) ? item.label : item;
+        const isActive = val === selectedValue || lbl === selectedValue;
+        return `<button class="pill ${isActive ? 'active' : ''}" type="button" data-value="${val}">${lbl}</button>`;
+    }).join("")}</div></div>`;
 }
 
 function interest(id, name, image, isSelected = false) {
@@ -972,7 +1708,8 @@ function collectRegistrationData() {
     const form = document.querySelector(".form-stack");
     if (!form) return {};
 
-    const accountType = document.querySelector(".auth-title")?.innerText.includes("Kurumsal") ? "business" : "individual";
+    const formAccountType = form.dataset.accountType;
+    const accountType = formAccountType || (document.querySelector(".auth-title")?.innerText.includes("Kurumsal") ? "business" : "individual");
 
     return {
         accountType: accountType,
@@ -1168,6 +1905,7 @@ function bindLoginButtons() {
                     throw new Error(err.message || "Bir hata oluştu.");
                 }
 
+                localStorage.removeItem("yerbul:token");
                 localStorage.setItem(AUTH_KEY, "true");
                 window.history.pushState({}, "", "/");
                 renderHome("home");
@@ -1200,22 +1938,40 @@ function validateStep(step) {
         password?.closest(".field")?.classList.toggle("field-error", !passwordValid);
         if (!passwordValid) isValid = false;
 
-        if (!isValid) showStepError("Lütfen zorunlu alanları doğru şekilde doldurun.");
+        if (!isValid) showStepError('Lütfen zorunlu alanları doğru şekilde doldurun.');
         return isValid;
     }
 
     if (step === "intro") {
+        let isBudgetValid = true;
+        const budgetInput = document.getElementById('introMonthlyBudgetAmount');
+        if (budgetInput && budgetInput.value) {
+            const val = parseFloat(budgetInput.value);
+            if (isNaN(val) || val < 0) {
+                isBudgetValid = false;
+                budgetInput.closest('.field').classList.add('field-error');
+                const err = document.getElementById('introBudgetError');
+                if (err) err.style.display = 'block';
+            } else {
+                budgetInput.closest('.field').classList.remove('field-error');
+                const err = document.getElementById('introBudgetError');
+                if (err) err.style.display = 'none';
+            }
+        }
+
         const groups = [...document.querySelectorAll("[data-pill-group]")];
-        const isValid = groups.every((group) => group.querySelector(".pill.active"));
+        const isGroupsValid = groups.every((group) => group.querySelector(".pill.active"));
         groups.forEach((group) => group.classList.toggle("field-error", !group.querySelector(".pill.active")));
-        if (!isValid) showStepError("Lütfen zorunlu seçimleri tamamlayın.");
+
+        const isValid = isGroupsValid && isBudgetValid;
+        if (!isValid) showStepError(isGroupsValid ? 'Lütfen geçerli bir bütçe girin.' : 'Lütfen zorunlu seçimleri tamamlayın.');
         return isValid;
     }
 
     if (step === "interests") {
         const isValid = document.querySelectorAll(".interest-card.selected").length > 0;
         document.querySelector(".interest-grid")?.classList.toggle("field-error", !isValid);
-        if (!isValid) showStepError("Lütfen en az 1 ilgi alanı seçin.");
+        if (!isValid) showStepError('Lütfen en az 1 ilgi alanı seçin.');
         return isValid;
     }
 
@@ -1514,16 +2270,26 @@ function bindGlobalActions() {
                     </div>`;
                 }
 
+                const wasNearBottom = (chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight) <= 120;
                 aiMsg.querySelector(".msg-content").innerHTML = `${html}<span class="msg-time">${time}</span>`;
                 
                 // Replaced inline hover logic because it's handled by bindHoverEffects internally.
-                
+                if (wasNearBottom) {
+                    requestAnimationFrame(() => {
+                        chatScroll.scrollTop = chatScroll.scrollHeight;
+                    });
+                }
             } catch (err) {
                 console.error(err);
+                const wasNearBottom = (chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight) <= 120;
                 aiMsg.querySelector(".msg-content").innerHTML = `Yeri şu anda sana cevap veremiyor. Daha sonra tekrar dener misin?<span class="msg-time">${time}</span>`;
+                if (wasNearBottom) {
+                    requestAnimationFrame(() => {
+                        chatScroll.scrollTop = chatScroll.scrollHeight;
+                    });
+                }
             }
             if (sendBtn) sendBtn.disabled = false;
-            chatScroll.scrollTop = chatScroll.scrollHeight;
         });
     }
 
@@ -1775,7 +2541,7 @@ async function renderBusiness() {
     const id = parseInt(params.get("id"));
     
     if (!id) {
-        app.innerHTML = '<div class="app-shell"><main class="content-page" style="padding: 2rem;"><h1>İşletme ID bulunamadı</h1><button class="outline-button" onclick="window.history.back()">Geri Dön</button></main></div>';
+        app.innerHTML = `<div class="app-shell"><main class="content-page" style="padding: 2rem;"><h1>İşletme ID bulunamadı</h1><button class="outline-button" onclick="window.history.back()">Geri Dön</button></main></div>`;
         return;
     }
 
@@ -1848,13 +2614,13 @@ async function renderBusiness() {
         
         let insightText = "";
         if (isHighlyRated && hasCampaign) {
-            insightText = "Yüksek puanı ve aktif kampanyasıyla şu an en iyi seçeneklerden biri.";
+            insightText = 'Yüksek puanı ve aktif kampanyasıyla şu an en iyi seçeneklerden biri.';
         } else if (isHighlyRated) {
-            insightText = "Yakınlığı ve yüksek puanıyla güçlü seçeneklerden biri.";
+            insightText = 'Yakınlığı ve yüksek puanıyla güçlü seçeneklerden biri.';
         } else if (hasCampaign) {
-            insightText = "Şu anda aktif bir kampanyası da bulunuyor, değerlendirmelisin.";
+            insightText = 'Şu anda aktif bir kampanyası da bulunuyor, değerlendirmelisin.';
         } else {
-            insightText = "Konumuna yakın, değerlendirebileceğin seçeneklerden biri.";
+            insightText = 'Konumuna yakın, değerlendirebileceğin seçeneklerden biri.';
         }
 
         const isFav = isFavorite(business.id);
@@ -1907,6 +2673,10 @@ async function renderBusiness() {
 
                             <!-- Action Bar -->
                             <div style="display: flex; gap: 12px; margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--line); flex-wrap: wrap;">
+                                <button class="outline-button" id="recordVisitBtn" onclick="window.recordBusinessVisit(${business.id})" style="flex: 1; min-width: 140px; display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 14px; padding: 10px;">
+                                    ${icons.check} Buraya gittim
+                                </button>
+                                
                                 <button class="primary-button" onclick="focusBusinessOnMap(${business.id})" style="flex: 1; min-width: 140px; display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 14px; padding: 10px;">
                                     ${icons.target} Haritada Göster
                                 </button>
@@ -1957,198 +2727,855 @@ window.removeFavorite = function(id) {
     favs = favs.filter(f => f.id !== id);
     localStorage.setItem("yerbul:favorites", JSON.stringify(favs));
     renderProfile();
-}
+};
+
+window.profileCache = window.profileCache || { profileData: null, preferences: {}, favListHtml: '' };
 
 async function renderProfile() {
+    window.activeProfileSection = window.activeProfileSection || 'profile-info';
+    window.isSavedExpanded = window.isSavedExpanded || false;
+    
     const favs = getFavorites();
     const categoryMap = {1: 'Restoran', 2: 'Kafe', 7: 'Market', 8: 'Eczane'};
     
     let favListHtml = '';
     if (favs.length === 0) {
-        favListHtml = '<p style="color: var(--muted); text-align: center; padding: 24px;">Henüz kaydettiğin bir yer yok.</p>';
+        favListHtml = '<div class="profile-empty-state" style="background: var(--surface-primary); padding: 48px 32px; border-radius: 14px; border: 1px solid var(--border-primary); text-align: center; color: var(--text-secondary);"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="margin-bottom: 16px; opacity: 0.9; color: var(--text-secondary); display: inline-block;"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg><p style="font-size: 15px; font-weight: 500; color: var(--text-secondary); margin: 0;">Henüz kaydettiğin bir işletme yok.</p></div>';
     } else {
         favListHtml = favs.map(f => {
             const catName = categoryMap[f.categoryId] || 'İşletme';
             let imageUrl = f.coverImagePath;
-            if (!imageUrl) {
-                if (catName === 'Market') imageUrl = 'https://images.unsplash.com/photo-1604719312566-8912e9227c6a?auto=format&fit=crop&w=400&q=80';
-                else if (catName === 'Restoran') imageUrl = 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=400&q=80';
-                else if (catName === 'Kafe') imageUrl = 'https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=400&q=80';
-                else if (catName === 'Eczane') imageUrl = 'https://images.unsplash.com/photo-1587854692152-cbe660dbde88?auto=format&fit=crop&w=400&q=80';
-                else imageUrl = 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=400&q=80';
-            }
+            if (imageUrl && !imageUrl.startsWith('http')) imageUrl = 'http://localhost:5000' + imageUrl;
             
-            const ratingNum = parseFloat(f.rating || '8.7');
-
+            const ratingNum = f.rating || 4.5;
+            
             return `
-            <div style="background: #fff; border-radius: 12px; border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(0,0,0,0.02); overflow: hidden; display: flex; flex-direction: column; margin-bottom: 16px;">
-                <div style="display: flex; flex-direction: row; align-items: stretch;">
-                    <div style="width: 100px; flex-shrink: 0; background-image: url('${imageUrl}'); background-size: cover; background-position: center;"></div>
-                    <div style="padding: 16px; flex: 1; display: flex; flex-direction: column; justify-content: center;">
-                        <span style="font-size: 11px; color: var(--blue); font-weight: 600; text-transform: uppercase;">${catName}</span>
-                        <h3 style="margin: 4px 0 8px 0; font-size: 16px; color: var(--text);">${f.name}</h3>
+            <div class="favorite-item" style="border: 1px solid var(--border-primary); border-radius: 12px; overflow: hidden; background: var(--surface-primary); margin-bottom: 16px;">
+                <div style="display: flex; cursor: pointer;" onclick="window.history.pushState({}, '', '/business-detail?id=${f.id}'); route();">
+                    <img src="${imageUrl || 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=500&q=80'}" style="width: 120px; height: 120px; object-fit: cover;">
+                    <div style="padding: 12px; display: flex; flex-direction: column; justify-content: center;">
+                        <span style="font-size: 11px; font-weight: 600; color: #f59e0b; text-transform: uppercase; letter-spacing: 0.5px;">${catName}</span>
+                        <h3 style="margin: 4px 0 8px 0; font-size: 16px; color: var(--text-primary);">${f.name}</h3>
                         <div style="display: flex; gap: 8px;">
-                            <span style="background: #f1f5f9; color: #475569; padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 500;">Yakınında</span>
+                            <span class="favorite-badge-near" style="background: var(--surface-secondary); color: var(--text-secondary); padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 500;">Yakınında</span>
                             <span style="background: var(--soft); color: var(--primary-dark); padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 700;">★ ${ratingNum.toFixed(1)}</span>
                         </div>
                     </div>
                 </div>
-                <div style="padding: 12px; background: #fafafa; border-top: 1px solid var(--line); display: flex; gap: 8px;">
+                <div class="favorite-item-footer" style="padding: 12px; background: var(--surface-secondary); border-top: 1px solid var(--border-primary); display: flex; gap: 8px;">
                     <button class="primary-button" onclick="focusBusinessOnMap(${f.id})" style="flex: 1; padding: 6px; font-size: 12px; display: flex; justify-content: center; align-items: center; gap: 4px;">
                         ${icons.target} Haritada Göster
                     </button>
                     <button class="outline-button" onclick="window.history.pushState({}, '', '/business-detail?id=${f.id}'); route();" style="flex: 1; padding: 6px; font-size: 12px;">
                         Detay
                     </button>
-                    <button class="outline-button" onclick="window.removeFavorite(${f.id})" style="padding: 6px 12px; font-size: 12px; color: #ef4444; border-color: #fca5a5;">
+                    <button class="outline-button favorite-remove-btn" onclick="window.removeFavorite(${f.id})" style="padding: 6px 12px; font-size: 12px; color: var(--danger-text, #ef4444); border-color: rgba(239, 68, 68, 0.4);">
                         Kaldır
                     </button>
                 </div>
             </div>`;
         }).join('');
     }
+    
+    window.profileCache.favListHtml = favListHtml;
 
-    let profileData = null;
-    let preferences = {};
     if (isAuthenticated()) {
         try {
             app.innerHTML = `<div class="app-shell">${topbar()}<main class="content-page"><div class="spinner"></div></main>${bottomNav("profile")}</div>`;
-            const res = await fetch('/api/auth/me', { cache: 'no-store' });
+            const res = await fetch('/api/auth/me', { 
+                cache: 'no-store',
+                headers: getAuthHeaders(),
+                credentials: 'same-origin'
+            });
+            if (res.status === 401) {
+                localStorage.removeItem(AUTH_KEY);
+                try { localStorage.removeItem("yerbul:token"); } catch (_) {}
+                window.profileCache = null;
+                window.location.href = '/auth';
+                return;
+            }
             if (res.ok) {
-                profileData = await res.json();
+                const profileData = await res.json();
+                window.profileCache.profileData = profileData;
                 if (profileData.preferences) {
                     try {
-                        preferences = typeof profileData.preferences === 'string' ? JSON.parse(profileData.preferences) : profileData.preferences;
+                        window.profileCache.preferences = typeof profileData.preferences === 'string' ? JSON.parse(profileData.preferences) : profileData.preferences;
                     } catch(err) {
                         console.error("Failed to parse preferences:", err);
-                        preferences = {};
+                        window.profileCache.preferences = {};
                     }
                 }
-            } else {
-                console.error("GET /api/auth/me returned", res.status);
             }
         } catch(e) {
             console.error("GET /api/auth/me error:", e);
         }
     }
 
-    const ageRange = preferences.ageRange || "";
-    const gender = preferences.gender || "";
-    const campaignFrequency = preferences.campaignFrequency || "";
-    const budgetPreference = preferences.budgetPreference || "";
-    const hobby = preferences.hobby || "";
-    const prefCats = preferences.preferredCategories || [];
-
     app.innerHTML = `<div class="app-shell">
         ${topbar()}
-        <main class="content-page"><div class="content-wrap profile-panel">
-            <aside class="profile-side"><div class="avatar">${icons.user}</div><h2>${profileData?.fullName || 'Kullanıcı'}</h2><p>${profileData?.accountType === 'business' ? 'Kurumsal' : 'Bireysel'} Hesap</p></aside>
-            <section class="profile-main">
-                <h1 style="margin-bottom: 24px; color: var(--primary-dark);">Kaydettiklerim</h1>
-                <div class="favorite-list" style="display: block; margin-bottom: 40px;">
-                    ${favListHtml}
+        <main class="content-page">
+            <div class="content-wrap profile-panel" style="display: flex; width: calc(100% - 48px); max-width: 1320px; margin: 28px auto; background: var(--surface-primary, #fff); border: 1px solid var(--border-primary, var(--line)); border-radius: 12px; overflow: hidden; align-items: stretch; margin-bottom: 40px; min-height: 600px;">
+                <aside class="profile-side" id="profile-sidebar-container" style="width: 260px; flex-shrink: 0; border-right: 1px solid var(--border-primary, var(--line)); padding: 32px 16px; background: var(--surface-primary, #fff); display: flex; flex-direction: column;"></aside>
+                <section class="profile-main" id="profile-content" style="flex: 1; min-width: 0; padding: 36px 32px; background: var(--surface-secondary, #fafcff);"></section>
+            </div>
+        </main>
+        ${isAuthenticated() ? yeriMascot() : ""}
+        ${bottomNav("profile")}
+    </div>`;
+
+    bindGlobalActions();
+
+    window.renderProfileSidebar = function() {
+        const sidebar = document.getElementById('profile-sidebar-container');
+        if (!sidebar) return;
+        
+        const active = window.activeProfileSection;
+        const expanded = window.isSavedExpanded;
+        const pData = window.profileCache.profileData || {};
+        
+        const avatarUrl = getAvatarUrl(pData.avatarKey);
+        const avatarHtml = avatarUrl 
+            ? `<img src="${avatarUrl}" style="width: 56px; height: 56px; border-radius: 50%; object-fit: cover;">`
+            : `<div class="avatar" style="width: 56px; height: 56px; background: var(--soft); color: var(--blue); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 24px;">${icons.user}</div>`;
+        
+        sidebar.innerHTML = `
+            <div style="display: flex; align-items: center; gap: 16px; margin-bottom: 32px; padding: 0 8px;">
+                ${avatarHtml}
+                <div>
+                    <h2 style="font-size: 18px; margin: 0 0 4px 0; color: var(--text-primary); font-weight: 700;">${pData.fullName || 'Kullanıcı'}</h2>
+                    <p style="font-size: 13px; color: var(--text-muted); margin: 0;">${pData.accountType === 'business' ? 'Kurumsal' : 'Bireysel'} Hesap</p>
                 </div>
+            </div>
+            
+            <div class="profile-menu" style="display: flex; flex-direction: column; gap: 4px;">
+                <button class="profile-menu-btn ${active === 'profile-info' ? 'active' : ''}" onclick="window.setProfileSection('profile-info')">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                    Profil Bilgilerim
+                </button>
+                <button class="profile-menu-btn ${active === 'preferences' ? 'active' : ''}" onclick="window.setProfileSection('preferences')">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
+                    Tercihlerim
+                </button>
+                <button class="profile-menu-btn ${(['saved-campaigns', 'saved-businesses', 'saved-routes'].includes(active) || expanded) ? 'active' : ''} ${expanded ? 'expanded' : ''}" onclick="window.setProfileSection('saved-menu-toggle')">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
+                    Kaydettiklerim
+                    <span class="profile-menu-chevron" style="margin-left: auto; font-size: 16px;">${expanded ? '▾' : '▴'}</span>
+                </button>
                 
-                <h1 style="margin-bottom: 16px; font-size: 20px; color: var(--primary-dark);">Tercihlerim</h1>
-                <div class="preferences-section" style="background: #fff; padding: 20px; border-radius: 12px; border: 1px solid var(--line);">
+                <div class="profile-submenu" style="max-height: ${expanded ? '300px' : '0'}; overflow: hidden; transition: max-height .2s ease, opacity .2s ease; opacity: ${expanded ? '1' : '0'}; display: flex; flex-direction: column;">
+                    <button class="profile-submenu-btn ${active === 'saved-campaigns' ? 'active' : ''}" onclick="window.setProfileSection('saved-campaigns')">Kaydettiğim Kampanyalar</button>
+                    <button class="profile-submenu-btn ${active === 'saved-businesses' ? 'active' : ''}" onclick="window.setProfileSection('saved-businesses')">Kaydettiğim İşletmeler</button>
+                    <button class="profile-submenu-btn ${active === 'saved-routes' ? 'active' : ''}" onclick="window.setProfileSection('saved-routes')">Kaydettiğim Rotalar</button>
+                </div>
+            </div>
+        `;
+    };
+
+    window.selectProfileAvatar = function(el) {
+        document.querySelectorAll('.avatar-option').forEach(img => img.classList.remove('selected'));
+        el.classList.add('selected');
+        const key = el.getAttribute('data-avatar');
+        window.selectedAvatarForProfile = key;
+        const url = getAvatarUrl(key);
+        if(url) {
+            const preview = document.getElementById('profile-preview-avatar');
+            if (preview) preview.src = url;
+        }
+    };
+
+    window.saveProfileInfo = async function() {
+        const payload = {
+            fullName: document.getElementById('pi-fullname')?.value || '',
+            phone: document.getElementById('pi-phone')?.value || '',
+            city: document.getElementById('pi-city')?.value || '',
+            district: document.getElementById('pi-district')?.value || '',
+            avatarKey: window.selectedAvatarForProfile
+        };
+        const emailInput = document.getElementById('pi-email')?.value || '';
+        const currentEmail = window.profileCache.profileData?.email;
+
+        if(!emailInput || !emailInput.includes('@')) {
+            showToast("Geçerli bir e-posta girin.");
+            return;
+        }
+
+        const btn = document.querySelector('button[onclick="window.saveProfileInfo()"]');
+        const originalText = btn ? btn.innerText : "";
+        if (btn) {
+            btn.innerText = "Kaydediliyor...";
+            btn.disabled = true;
+        }
+
+        if (window.profileCache.profileData?.accountType === 'business') {
+            payload.businessType = document.getElementById('pi-businesstype')?.value || '';
+            payload.taxCity = document.getElementById('pi-taxcity')?.value || '';
+            payload.taxOffice = document.getElementById('pi-taxoffice')?.value || '';
+            payload.taxNumber = document.getElementById('pi-taxnumber')?.value || '';
+            payload.tcKimlikNo = document.getElementById('pi-tckimlik')?.value || '';
+        }
+
+        try {
+            const profileRes = await fetch("/api/auth/me/profile", {
+                method: "PUT",
+                headers: getAuthHeaders({ "Content-Type": "application/json" }),
+                credentials: 'same-origin',
+                body: JSON.stringify(payload)
+            });
+
+            let profileError = null;
+            if (!profileRes.ok) {
+                const err = await profileRes.json();
+                profileError = err.message || "Profil güncellenirken hata oluştu.";
+            }
+
+            let emailError = null;
+            let emailUpdated = false;
+            if (emailInput !== currentEmail && !profileError) {
+                const emailRes = await fetch("/api/auth/me/email", {
+                    method: "PUT",
+                    headers: getAuthHeaders({ "Content-Type": "application/json" }),
+                    credentials: 'same-origin',
+                    body: JSON.stringify({ newEmail: emailInput })
+                });
+                
+                if (!emailRes.ok) {
+                    const err = await emailRes.json();
+                    emailError = err.message || "E-posta güncellenemedi.";
+                } else {
+                    emailUpdated = true;
+                }
+            }
+
+            if (profileError) {
+                showToast(profileError);
+            } else if (emailError) {
+                showToast(emailError);
+            } else {
+                showToast("Profil bilgileriniz güncellendi.");
+                window.profileCache.profileData = { ...window.profileCache.profileData, ...payload };
+                if (emailUpdated) {
+                    window.profileCache.profileData.email = emailInput;
+                }
+                renderProfileSidebar();
+                if (window.refreshTopbarAvatar) window.refreshTopbarAvatar();
+            }
+        } catch (e) {
+            console.error(e);
+            showToast("Bağlantı hatası.");
+        } finally {
+            if (btn) {
+                btn.innerText = originalText;
+                btn.disabled = false;
+            }
+        }
+    };
+
+    window.saveProfileEmail = async function() {
+        const email = document.getElementById('pi-email')?.value;
+        if(!email || !email.includes('@')) {
+            showToast("Geçerli bir e-posta girin.");
+            return;
+        }
+        
+        const btn = document.querySelector('button[onclick="window.saveProfileEmail()"]');
+        const originalText = btn ? btn.innerText : "";
+        if (btn) {
+            btn.innerText = "Bekleyin...";
+            btn.disabled = true;
+        }
+
+        try {
+            const res = await fetch("/api/auth/me/email", {
+                method: "PUT",
+                headers: getAuthHeaders({ "Content-Type": "application/json" }),
+                credentials: 'same-origin',
+                body: JSON.stringify({ newEmail: email })
+            });
+            if (res.ok) {
+                showToast("E-posta adresiniz güncellendi.");
+                if (window.profileCache.profileData) window.profileCache.profileData.email = email;
+            } else {
+                const err = await res.json();
+                showToast(err.message || "E-posta güncellenemedi.");
+            }
+        } catch (e) {
+            console.error(e);
+            showToast("Bağlantı hatası.");
+        } finally {
+            if (btn) {
+                btn.innerText = originalText;
+                btn.disabled = false;
+            }
+        }
+    };
+
+    window.saveProfilePassword = async function() {
+        const cur = document.getElementById('pi-current-pw')?.value;
+        const newPw = document.getElementById('pi-new-pw')?.value;
+        const confPw = document.getElementById('pi-confirm-pw')?.value;
+
+        if(!cur || !newPw || !confPw) {
+            showToast("Lütfen tüm şifre alanlarını doldurun.");
+            return;
+        }
+        if (newPw !== confPw) {
+            showToast("Yeni şifreler eşleşmiyor.");
+            return;
+        }
+
+        const btn = document.querySelector('button[onclick="window.saveProfilePassword()"]');
+        const originalText = btn ? btn.innerText : "";
+        if (btn) {
+            btn.innerText = "Bekleyin...";
+            btn.disabled = true;
+        }
+
+        try {
+            const res = await fetch("/api/auth/me/password", {
+                method: "PUT",
+                headers: getAuthHeaders({ "Content-Type": "application/json" }),
+                credentials: 'same-origin',
+                body: JSON.stringify({ currentPassword: cur, newPassword: newPw, confirmPassword: confPw })
+            });
+            if (res.ok) {
+                showToast("Şifreniz başarıyla değiştirildi.");
+                if (document.getElementById('pi-current-pw')) document.getElementById('pi-current-pw').value = '';
+                if (document.getElementById('pi-new-pw')) document.getElementById('pi-new-pw').value = '';
+                if (document.getElementById('pi-confirm-pw')) document.getElementById('pi-confirm-pw').value = '';
+            } else {
+                const err = await res.json();
+                showToast(err.message || "Şifre güncellenemedi.");
+            }
+        } catch (e) {
+            console.error(e);
+            showToast("Bağlantı hatası.");
+        } finally {
+            if (btn) {
+                btn.innerText = originalText;
+                btn.disabled = false;
+            }
+        }
+    };
+
+    window.renderProfileContent = function() {
+        const content = document.getElementById('profile-content');
+        if (!content) return;
+        
+        const active = window.activeProfileSection;
+        
+        if (active === 'profile-info') {
+            const user = window.profileCache.profileData || {};
+            const defAvatar = user.avatarKey ? '/assets/avatars/' + user.avatarKey + '.png' : '/assets/avatars/avatar-1.png';
+            window.selectedAvatarForProfile = user.avatarKey || 'avatar-1';
+            
+            content.innerHTML = `
+                <h1 style="margin-bottom: 24px; color: var(--text-primary); font-size: 26px; font-weight: 700;">Profil Bilgilerim</h1>
+                
+                <div class="profile-card" style="background: var(--surface-primary); border: 1px solid var(--border-primary); border-radius: 14px; padding: 24px; margin-bottom: 24px;">
+                    <h2 class="profile-card-title" style="font-size: 18px; margin-bottom: 16px; color: var(--text-primary); font-weight: 600;">Profil Fotoğrafı</h2>
+                    <div class="avatar-selection-area" style="display: flex; gap: 24px; align-items: center; flex-wrap: wrap;">
+                        <img id="profile-preview-avatar" src="${defAvatar}" class="avatar-large-preview" style="width: 80px; height: 80px; border-radius: 50%; object-fit: cover; border: 2px solid var(--blue, #0284c7);">
+                        <div class="avatar-grid" style="display: flex; gap: 10px; flex-wrap: wrap;">
+                            ${[1,2,3,4,5,6,7,8].map(i => `<img src="/assets/avatars/avatar-${i}.png" class="avatar-option ${window.selectedAvatarForProfile === 'avatar-'+i ? 'selected' : ''}" data-avatar="avatar-${i}" onclick="window.selectProfileAvatar(this)" style="width: 48px; height: 48px; border-radius: 50%; cursor: pointer; border: 2px solid ${window.selectedAvatarForProfile === 'avatar-'+i ? 'var(--blue, #0284c7)' : 'transparent'}; transition: all 0.2s;">`).join('')}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="profile-card" style="background: var(--surface-primary); border: 1px solid var(--border-primary); border-radius: 14px; padding: 24px; margin-bottom: 24px;">
+                    <h2 class="profile-card-title" style="font-size: 18px; margin-bottom: 16px; color: var(--text-primary); font-weight: 600;">Hesap Bilgileri</h2>
+                    <div class="profile-form-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px;">
+                        <div class="form-group">
+                            <label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px;">Ad / Kullanıcı Adı</label>
+                            <input type="text" id="pi-fullname" value="${user.fullName || ''}" class="profile-input" style="width: 100%; height: 42px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-primary); background: var(--surface-secondary); color: var(--text-primary);">
+                        </div>
+                        <div class="form-group">
+                            <label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px;">E-posta</label>
+                            <input type="email" id="pi-email" value="${user.email || ''}" class="profile-input" style="width: 100%; height: 42px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-primary); background: var(--surface-secondary); color: var(--text-primary);">
+                        </div>
+                        <div class="form-group">
+                            <label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px;">Telefon</label>
+                            <input type="text" id="pi-phone" value="${user.phone || ''}" class="profile-input" style="width: 100%; height: 42px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-primary); background: var(--surface-secondary); color: var(--text-primary);">
+                        </div>
+                        <div class="form-group">
+                            <label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px;">İl</label>
+                            <input type="text" id="pi-city" value="${user.city || ''}" class="profile-input" style="width: 100%; height: 42px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-primary); background: var(--surface-secondary); color: var(--text-primary);">
+                        </div>
+                        <div class="form-group">
+                            <label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px;">İlçe</label>
+                            <input type="text" id="pi-district" value="${user.district || ''}" class="profile-input" style="width: 100%; height: 42px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-primary); background: var(--surface-secondary); color: var(--text-primary);">
+                        </div>
+                        <div class="form-group">
+                            <label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px;">Hesap Türü</label>
+                            <input type="text" value="${user.accountType === 'business' ? 'Kurumsal Hesap' : 'Bireysel Hesap'}" class="profile-input" readonly style="width: 100%; height: 42px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-primary); background: var(--surface-secondary); color: var(--text-muted); cursor: not-allowed;">
+                        </div>
+                        ${user.accountType === 'business' ? `
+                            <div class="form-group"><label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px;">Şirket Türü</label><input type="text" id="pi-businesstype" value="${user.businessType || ''}" class="profile-input" style="width: 100%; height: 42px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-primary); background: var(--surface-secondary); color: var(--text-primary);"></div>
+                            <div class="form-group"><label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px;">Vergi Dairesi İl</label><input type="text" id="pi-taxcity" value="${user.taxCity || ''}" class="profile-input" style="width: 100%; height: 42px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-primary); background: var(--surface-secondary); color: var(--text-primary);"></div>
+                            <div class="form-group"><label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px;">Vergi Dairesi</label><input type="text" id="pi-taxoffice" value="${user.taxOffice || ''}" class="profile-input" style="width: 100%; height: 42px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-primary); background: var(--surface-secondary); color: var(--text-primary);"></div>
+                            <div class="form-group"><label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px;">Vergi No</label><input type="text" id="pi-taxnumber" value="${user.taxNumber || ''}" class="profile-input" style="width: 100%; height: 42px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-primary); background: var(--surface-secondary); color: var(--text-primary);"></div>
+                            <div class="form-group"><label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px;">TC Kimlik No</label><input type="text" id="pi-tckimlik" value="${user.tcKimlikNo || ''}" class="profile-input" style="width: 100%; height: 42px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-primary); background: var(--surface-secondary); color: var(--text-primary);"></div>
+                        ` : ''}
+                    </div>
+                    <div class="profile-actions" style="margin-top: 24px; display: flex; gap: 12px; flex-wrap: wrap;">
+                        <button class="primary-button" onclick="window.saveProfileInfo()">Kişisel Bilgileri Kaydet</button>
+                        <button class="outline-button" onclick="window.saveProfileEmail()">E-postayı Değiştir</button>
+                    </div>
+                </div>
+
+                <div class="profile-card" style="background: var(--surface-primary); border: 1px solid var(--border-primary); border-radius: 14px; padding: 24px;">
+                    <h2 class="profile-card-title" style="font-size: 18px; margin-bottom: 16px; color: var(--text-primary); font-weight: 600;">Şifre Değiştir</h2>
+                    <div class="profile-form-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px;">
+                        <div class="form-group">
+                            <label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px;">Mevcut Şifre</label>
+                            <input type="password" id="pi-current-pw" class="profile-input" style="width: 100%; height: 42px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-primary); background: var(--surface-secondary); color: var(--text-primary);">
+                        </div>
+                        <div class="form-group">
+                            <label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px;">Yeni Şifre</label>
+                            <input type="password" id="pi-new-pw" class="profile-input" style="width: 100%; height: 42px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-primary); background: var(--surface-secondary); color: var(--text-primary);">
+                        </div>
+                        <div class="form-group">
+                            <label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px;">Yeni Şifre Tekrar</label>
+                            <input type="password" id="pi-confirm-pw" class="profile-input" style="width: 100%; height: 42px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-primary); background: var(--surface-secondary); color: var(--text-primary);">
+                        </div>
+                    </div>
+                    <div class="profile-actions" style="margin-top: 24px;">
+                        <button class="primary-button" onclick="window.saveProfilePassword()">Şifreyi Değiştir</button>
+                    </div>
+                </div>
+            `;
+        } 
+        else if (active === 'preferences') {
+            const preferences = window.profileCache.preferences || {};
+            const ageRange = preferences.ageRange || "";
+            const gender = preferences.gender || "";
+            const campaignUsageFrequency = preferences.campaignUsageFrequency || preferences.campaignFrequency || "";
+            const budgetPreference = preferences.budgetPreference || "";
+            const monthlyBudgetAmount = preferences.monthlyBudgetAmount || "";
+            const monthlyBudgetCurrency = preferences.monthlyBudgetCurrency || "EUR";
+            const hobby = preferences.hobby || "";
+            
+            content.innerHTML = `
+                <h1 style="margin-bottom: 24px; color: var(--text-primary); font-size: 26px; font-weight: 700;">Tercihlerim</h1>
+                <div class="preferences-section">
                     <style>
-                        .compact-preferences { display: grid; grid-template-columns: 1fr; gap: 16px; margin-bottom: 20px; }
-                        @media (min-width: 768px) { .compact-preferences { grid-template-columns: 1fr 1fr; } }
+                        .preferences-section {
+                            background: var(--surface-primary, #fff); 
+                            padding: 24px; 
+                            border-radius: 14px; 
+                            border: 1px solid var(--border-primary, var(--line));
+                            margin-bottom: 120px;
+                        }
+                        .compact-preferences { 
+                            display: flex; 
+                            flex-direction: column;
+                            gap: 24px; 
+                            margin-bottom: 32px; 
+                        }
+                        @media (min-width: 768px) { 
+                            .compact-preferences { 
+                                display: grid; 
+                                grid-template-columns: 1fr 1fr; 
+                                gap: 32px;
+                            } 
+                        }
                         .compact-preferences .field { margin-bottom: 0; }
-                        .compact-preferences .pill-grid { gap: 6px; }
-                        .compact-preferences .pill { padding: 6px 12px; font-size: 13px; min-height: 36px; }
-                        .compact-preferences input { padding: 8px 12px; font-size: 13px; height: 38px; }
+                        .compact-preferences .field > label { 
+                            font-size: 14px; 
+                            font-weight: 600; 
+                            color: var(--text-primary); 
+                            margin-bottom: 12px; 
+                            display: block; 
+                            line-height: 1.4;
+                        }
+                        .compact-preferences .pill-grid { 
+                            display: flex; 
+                            flex-wrap: wrap; 
+                            gap: 10px; 
+                        }
+                        .compact-preferences .pill-grid.campaign-freq-grid {
+                            display: grid;
+                            grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+                            gap: 10px;
+                        }
+                        .compact-preferences .pill { 
+                            padding: 10px 14px; 
+                            font-size: 14px; 
+                            min-height: 48px;
+                            height: auto;
+                            white-space: normal;
+                            text-align: center;
+                            line-height: 1.25;
+                        }
+                        .compact-preferences input:not([type="number"]),
+                        .budget-field .input-wrap input,
+                        .budget-field .input-wrap select {
+                            background: var(--surface-secondary, #f8fafc);
+                            border: 1px solid var(--border-primary, var(--line));
+                            border-radius: 10px;
+                            padding: 0 16px;
+                            height: 48px;
+                            font-size: 15px;
+                            color: var(--text-primary);
+                            transition: border-color 0.2s;
+                            box-sizing: border-box;
+                        }
+                        .compact-preferences input:focus,
+                        .budget-field .input-wrap input:focus,
+                        .budget-field .input-wrap select:focus {
+                            border-color: var(--blue);
+                            outline: none;
+                        }
+                        .budget-field .input-wrap {
+                            display: flex; 
+                            gap: 12px;
+                            padding: 0;
+                            border: none;
+                            background: transparent;
+                        }
+                        .budget-field .input-wrap select {
+                            width: 120px;
+                            flex-shrink: 0;
+                            cursor: pointer;
+                            appearance: auto;
+                        }
+                        .budget-field .input-wrap input {
+                            flex: 1;
+                        }
                         .compact-preferences-cats { grid-column: 1 / -1; }
-                        .compact-preferences-cats .interest-grid { display: flex; flex-wrap: wrap; gap: 8px; grid-template-columns: none; }
-                        .compact-preferences-cats .interest-card { width: auto; height: auto; aspect-ratio: auto; border-radius: 20px; padding: 6px 16px; border: 1px solid var(--line); background: #f8fafc; }
-                        .compact-preferences-cats .interest-card.selected { background: var(--primary-light); border-color: var(--primary); }
-                        .compact-preferences-cats .interest-card-inner { position: static; width: auto; height: auto; }
-                        .compact-preferences-cats .interest-face { position: static; width: auto; height: auto; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 500; color: #475569; background: none; box-shadow: none; padding: 0; border: none; }
-                        .compact-preferences-cats .interest-back { display: none; }
-                        .compact-preferences-cats .interest-card.selected .interest-back { display: flex; color: var(--primary-dark); }
-                        .compact-preferences-cats .interest-card.selected .interest-front { display: none; }
-                        .compact-preferences-cats .interest-face span { margin-top: 0; }
-                        .compact-preferences-cats .interest-face .check { width: 14px; height: 14px; margin-left: 6px; background: var(--primary-dark); }
+                        .compact-preferences-cats .interest-grid { display: flex; flex-wrap: wrap; gap: 10px; grid-template-columns: none; }
+                        .compact-preferences-cats .interest-card {
+                            display: inline-flex; align-items: center; justify-content: center;
+                            padding: 10px 16px; border-radius: 10px; border: 1px solid var(--border-primary, var(--line));
+                            background: var(--surface-primary, #fff); color: var(--text-primary); font-size: 14px; font-weight: 500; height: auto; transition: all 0.2s; cursor: pointer;
+                        }
+                        .compact-preferences-cats .interest-card:hover { background: var(--surface-secondary, #f8fafc); border-color: var(--blue); }
+                        .compact-preferences-cats .interest-card.selected { background: var(--soft, #eaf6fd); border-color: var(--blue); color: var(--blue); font-weight: 600; }
+                        .save-btn-wrapper {
+                            grid-column: 1 / -1;
+                            display: flex;
+                            justify-content: flex-end;
+                            margin-top: 16px;
+                        }
+                        .save-btn-wrapper button {
+                            width: 100%;
+                            max-width: 250px;
+                            height: 48px;
+                            font-size: 15px;
+                            font-weight: 600;
+                            border-radius: 10px;
+                        }
                     </style>
                     <form id="preferences-form">
                         <div class="compact-preferences">
                             ${pillSet("Yaş aralığın", ["18-24", "25-34", "35-44", "45+"], "", ageRange)}
                             ${pillSet("Cinsiyet", ["Kadın", "Erkek", "Belirtmek istemiyorum"], "", gender)}
-                            ${pillSet("Kampanya Sıklığı", ["Günlük", "Haftalık", "Ara sıra"], "", campaignFrequency)}
-                            ${pillSet("Bütçe", ["Ekonomik", "Orta", "Premium"], "", budgetPreference)}
-                            <div class="field" style="grid-column: 1 / -1;"><label>İlgi/hobi (opsiyonel)</label><div class="input-wrap"><input type="text" id="pref-hobby" placeholder="Örn: spor, kahve, sohbet, sinema" value="${hobby}"></div></div>
-                            <div class="field compact-preferences-cats"><label>Tercih edilen kategoriler</label>
+                            
+                            <div style="grid-column: 1 / -1;">
+                                ${pillSet("Kampanyalardan ne sıklıkla yararlanıyorsun?", ["Her gün", "Haftada birkaç kez", "Ayda birkaç kez", "Nadiren", "Hiç kullanmıyorum"], "campaign-freq-grid", campaignUsageFrequency)}
+                            </div>
+                            
+                            <div class="field budget-field" style="grid-column: 1 / -1; max-width: 600px;">
+                                <label>Aylık dışarıda yeme, içme ve aktivitelere ne kadar bütçe ayırıyorsun? (opsiyonel)</label>
+                                <div class="input-wrap">
+                                    <input type="number" id="profileMonthlyBudgetAmount" placeholder="Örn: 1500" min="0" step="any" value="${monthlyBudgetAmount}" oninput="this.value = this.value.replace(/[^0-9.]/g, ''); if(this.value < 0) this.value = '';">
+                                    <select id="profileMonthlyBudgetCurrency">
+                                        <option value="EUR" ${monthlyBudgetCurrency === 'EUR' ? 'selected' : ''}>€</option>
+                                        <option value="TRY" ${monthlyBudgetCurrency === 'TRY' ? 'selected' : ''}>₺</option>
+                                        <option value="USD" ${monthlyBudgetCurrency === 'USD' ? 'selected' : ''}>$</option>
+                                    </select>
+                                </div>
+                                <div id="profileBudgetError" style="display:none; color:red; font-size:12px; margin-top:6px;">Lütfen geçerli pozitif bir sayı girin.</div>
+                            </div>
+                            
+                            <div class="field" style="grid-column: 1 / -1; max-width: 600px;">
+                                <label>İlgi/hobi (opsiyonel)</label>
+                                <div class="input-wrap">
+                                    <input type="text" id="pref-hobby" placeholder="Örn: spor, kahve, sohbet, sinema" value="${hobby}" style="width: 100%;">
+                                </div>
+                            </div>
+                            
+                            <div class="field compact-preferences-cats">
+                                <label>Tercih edilen kategoriler</label>
                                 <div class="interest-grid" id="profile-interests">
                                     <div class="spinner"></div><p>Kategoriler yükleniyor...</p>
                                 </div>
                             </div>
+
+                            <div class="save-btn-wrapper">
+                                <button type="submit" class="primary-button" id="savePreferencesBtn">Değişiklikleri Kaydet</button>
+                            </div>
                         </div>
-                        <button type="button" class="primary-button" id="save-preferences-btn" style="width: 100%; max-width: 250px;">Tercihleri Kaydet</button>
                     </form>
                 </div>
-
-            </section>
-        </div></main>
-        ${isAuthenticated() ? yeriMascot() : ""}
-        ${bottomNav("profile")}
-    </div>`;
-    bindGlobalActions();
-
-    bindPillGroups();
-    fetch('/api/categories').then(r => r.json()).then(cats => {
-        const grid = document.getElementById('profile-interests');
-        if (grid) {
-            grid.innerHTML = cats.map(c => {
-                const isSelected = prefCats.find(pc => pc.id == c.id) != null;
-                return interest(c.id, c.name, c.image || 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=500&q=80', isSelected);
-            }).join('');
-            bindInterestCards();
-        }
-    });
-
-    document.getElementById('save-preferences-btn')?.addEventListener('click', async (e) => {
-            const btn = e.target;
-            const orig = btn.innerText;
-            btn.innerText = "Kaydediliyor...";
-            btn.disabled = true;
+            `;
             
-            const getPillValue = (labelText) => {
-                const labels = Array.from(document.querySelectorAll('#preferences-form .field label'));
-                const label = labels.find(l => l.innerText.includes(labelText));
-                return label ? label.parentElement.querySelector('.pill.active')?.innerText : undefined;
-            };
+            // Categories loading for preferences
+            const prefCats = preferences.preferredCategories || [];
+            fetch('/api/categories').then(res => {
+                if (!res.ok) throw new Error("HTTP " + res.status);
+                return res.json();
+            }).then(cats => {
+                const container = document.getElementById('profile-interests');
+                if(!container) return;
+                
+                const selectedIds = new Set(prefCats.map(c => typeof c === 'object' && c !== null ? Number(c.id) : Number(c)));
+                
+                container.innerHTML = cats.map(c => `
+                    <div class="interest-card ${selectedIds.has(Number(c.id)) ? 'selected' : ''}" data-id="${c.id}" data-name="${c.name}">
+                        <span>${c.name}</span>
+                    </div>
+                `).join('');
 
-            const safePrefs = {
-                ageRange: getPillValue("Yaş aralığın"),
-                gender: getPillValue("Cinsiyet"),
-                campaignFrequency: getPillValue("Kampanya Sıklığı"),
-                budgetPreference: getPillValue("Bütçe"),
-                hobby: document.getElementById('pref-hobby')?.value,
-                preferredCategories: Array.from(document.querySelectorAll('#profile-interests .interest-card.selected')).map(c => ({
-                    id: parseInt(c.dataset.id),
-                    name: c.dataset.name
-                }))
-            };
-
-            try {
-                const res = await fetch('/api/auth/me/preferences', {
-                    method: 'PUT',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify(safePrefs)
+                container.querySelectorAll('.interest-card').forEach(card => {
+                    card.addEventListener('click', () => {
+                        card.classList.toggle('selected');
+                    });
                 });
-                if (res.ok) {
-                    btn.innerText = "Kaydedildi!";
-                    setTimeout(() => { btn.innerText = orig; btn.disabled = false; }, 2000);
-                } else {
-                    btn.innerText = "Hata oluştu";
-                    setTimeout(() => { btn.innerText = orig; btn.disabled = false; }, 2000);
-                }
-            } catch(err) {
-                btn.innerText = "Bağlantı hatası";
-                setTimeout(() => { btn.innerText = orig; btn.disabled = false; }, 2000);
+            }).catch(e => {
+                console.error("Kategoriler yüklenemedi:", e);
+                const container = document.getElementById('profile-interests');
+                if(container) container.innerHTML = `<p style="color:red">Kategoriler yüklenemedi</p>`;
+            });
+
+            // Form Submit for preferences
+            const form = document.getElementById('preferences-form');
+            if (form) {
+                form.addEventListener('submit', async (e) => {
+                    e.preventDefault();
+                    const btn = document.getElementById('savePreferencesBtn');
+                    const orig = btn.innerText;
+                    btn.innerText = "Kaydediliyor...";
+                    btn.disabled = true;
+
+                    const budgetInput = document.getElementById('profileMonthlyBudgetAmount');
+                    const budgetError = document.getElementById('profileBudgetError');
+                    if (budgetInput && budgetInput.value) {
+                        const val = parseFloat(budgetInput.value);
+                        if (isNaN(val) || val < 0) {
+                            if (budgetError) budgetError.style.display = 'block';
+                            btn.innerText = orig;
+                            btn.disabled = false;
+                            return;
+                        }
+                    }
+                    if (budgetError) budgetError.style.display = 'none';
+
+                    const getPillValue = (labelText) => {
+                        const labels = Array.from(document.querySelectorAll('#preferences-form .field label, #preferences-form label'));
+                        const label = labels.find(l => l.innerText.includes(labelText));
+                        return label ? label.parentElement.querySelector('.pill.active')?.innerText : undefined;
+                    };
+
+                    const existingPrefs = window.profileCache.preferences || {};
+                    const safePrefs = {
+                        ...existingPrefs,
+                        ageRange: getPillValue("Yaş aralığın") || existingPrefs.ageRange,
+                        gender: getPillValue("Cinsiyet") || existingPrefs.gender,
+                        campaignUsageFrequency: getPillValue("Kampanyalardan ne sıklıkla yararlanıyorsun?") || existingPrefs.campaignUsageFrequency,
+                        campaignFrequency: getPillValue("Kampanyalardan ne sıklıkla yararlanıyorsun?") || existingPrefs.campaignFrequency,
+                        hobby: document.getElementById('pref-hobby')?.value,
+                        preferredCategories: Array.from(document.querySelectorAll('#profile-interests .interest-card.selected')).map(c => ({
+                            id: parseInt(c.dataset.id),
+                            name: c.dataset.name
+                        }))
+                    };
+                    
+                    if (budgetInput && budgetInput.value) {
+                        safePrefs.monthlyBudgetAmount = parseFloat(budgetInput.value);
+                        safePrefs.monthlyBudgetCurrency = document.getElementById('profileMonthlyBudgetCurrency')?.value || 'EUR';
+                    } else {
+                        safePrefs.monthlyBudgetAmount = null;
+                        safePrefs.monthlyBudgetCurrency = document.getElementById('profileMonthlyBudgetCurrency')?.value || 'EUR';
+                    }
+
+                    try {
+                        const res = await fetch('/api/auth/me/preferences', {
+                            method: 'PUT',
+                            headers: getAuthHeaders({'Content-Type': 'application/json'}),
+                            credentials: 'same-origin',
+                            body: JSON.stringify(safePrefs)
+                        });
+                        if (res.ok) {
+                            btn.innerText = "Kaydedildi!";
+                            window.profileCache.preferences = safePrefs;
+                            if (window.profileCache.profileData) {
+                                window.profileCache.profileData.preferences = safePrefs;
+                            }
+                            showToast("Tercihleriniz güncellendi.");
+                            setTimeout(() => { btn.innerText = orig; btn.disabled = false; }, 2000);
+                        } else {
+                            btn.innerText = "Hata oluştu";
+                            showToast("Tercihler kaydedilemedi.");
+                            setTimeout(() => { btn.innerText = orig; btn.disabled = false; }, 2000);
+                        }
+                    } catch(err) {
+                        btn.innerText = "Bağlantı hatası";
+                        showToast("Bağlantı hatası.");
+                        setTimeout(() => { btn.innerText = orig; btn.disabled = false; }, 2000);
+                    }
+                });
             }
-        });
+        }
+        else if (active === 'saved-campaigns') {
+            content.innerHTML = `
+                <h1 style="margin-bottom: 24px; color: var(--text-primary); font-size: 26px; font-weight: 700;">Kaydettiğim Kampanyalar</h1>
+                <div id="profile-saved-campaigns"></div>
+            `;
+            if (typeof window.fetchAndRenderSavedCampaigns === 'function') {
+                window.fetchAndRenderSavedCampaigns();
+            }
+        }
+        else if (active === 'saved-businesses') {
+            content.innerHTML = `
+                <h1 style="margin-bottom: 24px; color: var(--text-primary); font-size: 26px; font-weight: 700;">Kaydettiğim İşletmeler</h1>
+                <div class="favorite-list" style="display: block;">
+                    ${window.profileCache.favListHtml}
+                </div>
+            `;
+        }
+        else if (active === 'saved-routes') {
+            content.innerHTML = `
+                <h1 style="margin-bottom: 24px; color: var(--text-primary); font-size: 26px; font-weight: 700;">Kaydettiğim Rotalar</h1>
+                <div class="saved-routes-empty" style="background: var(--surface-primary); padding: 48px 32px; border-radius: 14px; border: 1px solid var(--border-primary); text-align: center; color: var(--text-secondary);">
+                    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="margin-bottom: 16px; opacity: 0.8; display: inline-block;"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
+                    <p style="font-size: 15px; font-weight: 500; margin: 0;">Henüz kaydettiğin bir rota yok.</p>
+                </div>
+            `;
+        }
+    };
+
+    window.setProfileSection = function(section) {
+        if (['saved-campaigns', 'saved-businesses', 'saved-routes'].includes(section)) {
+            window.isSavedExpanded = true;
+        }
+        if (section === 'saved-menu-toggle') {
+            window.isSavedExpanded = !window.isSavedExpanded;
+            renderProfileSidebar();
+            return;
+        }
+        window.activeProfileSection = section;
+        renderProfileSidebar();
+        renderProfileContent();
+    };
+
+    renderProfileSidebar();
+    renderProfileContent();
 }
+
+// --- FAVORITE CAMPAIGNS IN PROFILE ---
+
+window.fetchAndRenderSavedCampaigns = async function() {
+    const container = document.getElementById('profile-saved-campaigns');
+    if(!container) return;
+    
+    container.innerHTML = `<div class="spinner"></div><p style="margin-top:8px;">Yükleniyor...</p>`;
+    try {
+        const res = await fetch('/api/auth/me/favorites/campaigns', { cache: 'no-store', credentials: 'same-origin', headers: getAuthHeaders() });
+        if(!res.ok) throw new Error("API hatası");
+        const data = await res.json();
+        
+        window.savedCampaigns = new Set(data.map(c => Number(c.id)));
+        
+        if (data.length === 0) {
+            container.innerHTML = `<div class="empty-state" style="background: var(--surface-primary); padding: 36px 24px; border-radius: 12px; border: 1px solid var(--border-primary); text-align: center; color: var(--text-secondary); font-size: 14px;">Henüz kaydedilmiş kampanya yok.</div>`;
+            return;
+        }
+        
+        window.savedCampaignPage = window.savedCampaignPage || 0;
+        const totalPages = Math.max(1, Math.ceil(data.length / 2));
+        if (window.savedCampaignPage >= totalPages) {
+            window.savedCampaignPage = Math.max(0, totalPages - 1);
+        }
+
+        const start = window.savedCampaignPage * 2;
+        const visibleCampaigns = data.slice(start, start + 2);
+
+        let html = `
+        <div class="saved-campaigns-carousel">
+            <button class="saved-carousel-prev" style="${window.savedCampaignPage > 0 ? '' : 'display:none;'}">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+            </button>
+            <div class="saved-campaigns-grid">
+        `;
+        
+        html += visibleCampaigns.map(c => `<div class="saved-campaign-card">${renderCampaignCard(c)}</div>`).join("");
+        html += `
+            </div>
+            <button class="saved-carousel-next" style="${window.savedCampaignPage < totalPages - 1 ? '' : 'display:none;'}">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
+            </button>
+        </div>`;
+        
+        container.innerHTML = html;
+        
+        document.querySelectorAll('#profile-saved-campaigns .saved-carousel-prev').forEach(btn => {
+            btn.addEventListener('click', () => {
+                window.savedCampaignPage--;
+                window.fetchAndRenderSavedCampaigns();
+            });
+        });
+        
+        document.querySelectorAll('#profile-saved-campaigns .saved-carousel-next').forEach(btn => {
+            btn.addEventListener('click', () => {
+                window.savedCampaignPage++;
+                window.fetchAndRenderSavedCampaigns();
+            });
+        });
+        
+        document.querySelectorAll('#profile-saved-campaigns .save-campaign-btn').forEach(btn => {
+            btn.onclick = null;
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                window.removeSavedCampaignFromProfile(btn.dataset.saveCampaignId);
+            });
+        });
+        
+        document.querySelectorAll('#profile-saved-campaigns [data-campaign-id]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                const id = e.currentTarget.dataset.campaignId;
+                const campaign = data.find(c => c.id == id);
+                if (campaign) showCampaignDetail(campaign);
+            });
+        });
+        
+    } catch(e) {
+        console.error("[SAVED CAMPAIGNS ERROR]", e);
+        container.innerHTML = `<div style="color:var(--red);">Bir hata oluştu</div>`;
+    }
+};
+
+window.removeSavedCampaignFromProfile = async function(id) {
+    try {
+        const res = await fetch(`/api/auth/me/favorites/campaigns/${id}`, { method: 'DELETE', credentials: 'same-origin', headers: getAuthHeaders() });
+        if(res.ok) {
+            window.savedCampaigns.delete(Number(id));
+            window.fetchAndRenderSavedCampaigns();
+        }
+    } catch(e) { console.error(e); }
+};
+
+window.ensureProfileData = async function() {
+    if (!isAuthenticated()) return null;
+    if (window.profileCache?.profileData) return window.profileCache.profileData;
+    
+    try {
+        const response = await fetch('/api/auth/me', { cache: 'no-store', headers: getAuthHeaders(), credentials: 'same-origin' });
+        if (!response.ok) return null;
+        const data = await response.json();
+        window.profileCache = window.profileCache || {};
+        window.profileCache.profileData = data;
+        
+        if (data.preferences) {
+            try {
+                window.profileCache.preferences = typeof data.preferences === 'string' ? JSON.parse(data.preferences) : data.preferences;
+            } catch(e) {}
+        }
+        return data;
+    } catch (e) {
+        return null;
+    }
+};
 
 function renderChat() {
     app.innerHTML = `<div class="app-shell">
@@ -2259,7 +3686,7 @@ async function fetchAndRenderCampaigns(category) {
                 <div class="empty-state">
                     <div class="empty-icon">${icons.ticket}</div>
                     <h3>Aktif Kampanya Bulunamadı</h3>
-                    <p>Şu anda bu kategoride aktif kampanya bulunmuyor.</p>
+                    <p>Henüz aktif bir kampanya bulunmuyor.</p>
                     <button class="outline-button" onclick="document.querySelector('.filter-chip[data-category=\\'Tümü\\']').click()">Tüm Kategorileri Gör</button>
                 </div>
             `;
@@ -2311,7 +3738,7 @@ function renderCampaignCard(campaign) {
     return `
         <div class="campaign-card-ui" style="${opacityStyle}">
             <div class="campaign-image" style="background-image: url('${campaign.imageUrl}')">
-                <div class="campaign-badge" style="background: ${badgeBg}">${isExpired ? 'Süresi Doldu' : campaign.discountLabel}</div>
+                <div class="campaign-badge" style="background: ${badgeBg}">${isExpired ? 'Süresi doldu' : campaign.discountLabel}</div>
             </div>
             <div class="campaign-info">
                 <div class="campaign-meta">
@@ -2615,7 +4042,7 @@ function showCampaignDetail(campaign) {
                 ${icons.target} Haritada Göster
             </button>
             <button class="outline-button" onclick="window.history.pushState({}, '', '/business-detail?id=${campaign.businessId}'); route(); document.querySelector('.campaign-modal-backdrop').remove(); document.body.style.overflow = '';" style="flex: 1; min-width: 140px; margin: 0;">
-                İşletmeyi Gör
+                İşletmeye Git
             </button>
         </footer>
     </section>`;
@@ -2643,11 +4070,13 @@ function showCampaignDetail(campaign) {
 
 function route() {
     const path = window.location.pathname.toLowerCase();
+    if (path.includes("menu")) return renderMenu();
     if (path.includes("business-profile")) return renderBusinessProfile();
     if (path.includes("auth")) return renderAuth("start");
     if (path.includes("profile")) return renderProfile();
     if (path.includes("business-detail")) return renderBusiness();
     if (path.includes("ai-chat")) return renderChat();
+    if (path.includes("business-campaigns")) return renderBusinessCampaigns();
     if (path.includes("campaigns")) return renderCampaigns();
     if (path.includes("categories")) {
         const params = new URLSearchParams(window.location.search);
@@ -2717,7 +4146,7 @@ async function renderCategories() {
                         
                         <div style="position: relative; max-width: 500px; margin: 0 auto;">
                             <form id="cat-search-form" onsubmit="event.preventDefault(); const q=document.getElementById('cat-search').value.trim(); if(q) { window.history.pushState({}, '', '/categories?q=' + encodeURIComponent(q)); route(); }">
-                                <input type="text" id="cat-search" placeholder="Market, kafe veya bir yer ara..." 
+                                <input type="text" id="cat-search" placeholder="Kategori veya mekan ara..." 
                                     style="width: 100%; height: 54px; padding: 0 48px 0 20px; border-radius: 12px; border: 1px solid var(--line); font-size: 15px; box-shadow: 0 4px 12px rgba(0,0,0,0.03);">
                                 <button type="submit"
                                     style="position: absolute; right: 8px; top: 8px; width: 38px; height: 38px; border-radius: 8px; border: none; background: var(--primary); color: white; display: grid; place-items: center; cursor: pointer;">
@@ -2751,9 +4180,9 @@ async function renderCategories() {
                         <h2 style="font-size: 18px; color: var(--text); margin: 0 0 20px 0;">Şu an neye ihtiyacın var?</h2>
                         <div style="display: flex; flex-wrap: wrap; gap: 12px;">
                             ${[
-                                { label: 'Kahve içmek istiyorum', cat: 'Kafe' },
-                                { label: 'Acıktım', cat: 'Restoran' },
-                                { label: 'Alışveriş yapacağım', cat: 'Alışveriş' },
+                                { label: '☕ Kahve içmek istiyorum', cat: 'Kafe' },
+                                { label: '🍽️ Acıktım', cat: 'Restoran' },
+                                { label: '🛍️ Alışveriş yapacağım', cat: 'Alışveriş' },
                                 ].map(n => {
                                 const matchedCat = categories.find(c => c.name === n.cat);
                                 const onclick = matchedCat ? `window.history.pushState({}, '', '/categories?id=${matchedCat.id}'); route();` : `alert('Yakında!')`;
@@ -2789,8 +4218,8 @@ async function renderCategoryResults(categoryId, query = "") {
         const res = await fetch(url);
         let businesses = res.ok ? await res.json() : [];
         
-        let headerTitle = "Kategori Sonuçları";
-        let headerSubtitle = "Yakınınızdaki işletmeler";
+        let headerTitle = 'Sonuçlar';
+        let headerSubtitle = 'Yakınınızdaki işletmeler';
         
         if (categoryId) {
             const catRes = await fetch('/api/categories');
@@ -2804,7 +4233,7 @@ async function renderCategoryResults(categoryId, query = "") {
             }
         } else if (query) {
             headerTitle = `"${query}" Sonuçları`;
-            headerSubtitle = `Arama sonuçları`;
+            headerSubtitle = 'Sonuçlar';
         }
         
         if (businesses.length === 0) {
@@ -2817,7 +4246,7 @@ async function renderCategoryResults(categoryId, query = "") {
                         </button>
                         <div class="empty-state" style="text-align:center; padding: 60px 20px; background: #fff; border-radius: 16px; box-shadow: 0 4px 12px rgba(0,0,0,0.03);">
                             <div class="empty-icon" style="font-size: 48px; color: var(--line); margin-bottom: 16px;">${icons.target}</div>
-                            <h3 style="color: var(--primary-dark); font-size: 20px; margin-bottom: 8px;">Sonuç Bulunamadı</h3>
+                            <h3 style="color: var(--primary-dark); font-size: 20px; margin-bottom: 8px;">Aramanıza uygun sonuç bulunamadı.</h3>
                             <p style="color: var(--muted); margin-bottom: 24px;">Bu arama için henüz yakınında bir işletme bulamadık.</p>
                             <button class="primary-button" onclick="window.history.pushState({}, '', '/'); route();">Haritada Keşfet</button>
                         </div>
@@ -2927,18 +4356,24 @@ function renderBusinessResultCard(business, hasCampaign) {
 
 
 function collectIntroData() {
-    const getPillValue = (labelText) => {
-        const labels = Array.from(document.querySelectorAll('.field label'));
-        const label = labels.find(l => l.innerText.includes(labelText));
-        return label ? label.parentElement.querySelector('.pill.active')?.innerText : undefined;
+    const getPillValue = (key) => {
+        const field = document.querySelector(`.field[data-pref-key="${key}"]`);
+        if (field) {
+            const active = field.querySelector('.pill.active');
+            if (active) return active.dataset.value || active.innerText;
+        }
+        return undefined;
     };
     return {
         preferences: {
-            ageRange: getPillValue("Yaş aralığın"),
-            gender: getPillValue("Cinsiyet"),
-            campaignFrequency: getPillValue("Ne sıklıkla"),
-            budgetPreference: getPillValue("Bütçe tercihin"),
-            hobby: document.querySelector('input[placeholder="Örn: spor, kahve, sohbet, sinema"]')?.value
+            ageRange: getPillValue("ageRange"),
+            gender: getPillValue("gender"),
+            campaignUsageFrequency: getPillValue("campaignUsageFrequency") || getPillValue("campaignFrequency"),
+            campaignFrequency: getPillValue("campaignUsageFrequency") || getPillValue("campaignFrequency"),
+            budgetPreference: getPillValue("budgetPreference"),
+            monthlyBudgetAmount: document.getElementById('introMonthlyBudgetAmount')?.value ? parseFloat(document.getElementById('introMonthlyBudgetAmount').value) : null,
+            monthlyBudgetCurrency: document.getElementById('introMonthlyBudgetCurrency')?.value || 'EUR',
+            hobby: document.querySelector('.field input[placeholder*="spor"]')?.value || document.querySelector('.field input[type="text"]')?.value
         }
     };
 }
@@ -2970,67 +4405,117 @@ function showToast(message) {
 
 // --- BUSINESS PROFILE ---
 
+var bpMap = null;
+var bpMarker = null;
+
 async function renderBusinessProfile() {
+    window.activeBusinessProfileSection = window.activeBusinessProfileSection || 'bp-sec-info';
+    if (bpMap) bpMap.remove();
+    bpMap = null;
+    bpMarker = null;
+    window._bpMapInitialized = false;
+    
     app.innerHTML = `<div class="app-shell">
-        <main class="content-page" style="padding-bottom: 100px; background: #E8EDF3; min-height: 100vh;">
-            <div class="content-wrap" style="max-width: 900px; margin: 0 auto; padding: 24px 16px;">
+        ${topbar()}
+        <main class="content-page bp-page" style="background: var(--bg-primary); min-height: 100vh;">
+            <div class="content-wrap bp-layout">
                 
-                <!-- Header with Save -->
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; position: sticky; top: 0; z-index: 50; background: #E8EDF3; padding: 8px 0;">
-                    <h2 style="margin: 0; color: var(--primary-dark); font-size: 22px;">İşletmem</h2>
-                    <button id="bp-save-all-btn" class="primary-button" onclick="bpSaveAll()" style="width: auto; padding: 10px 28px; font-size: 14px; font-weight: 600;">Tüm Değişiklikleri Kaydet</button>
-                </div>
+                <!-- Sidebar -->
+                <aside class="profile-sidebar profile-card" id="bp-sidebar" style="display: flex; flex-direction: column; padding: 32px 16px; box-sizing: border-box; margin-bottom: 0; border: 1px solid var(--border-primary); background: var(--surface-primary); border-radius: 12px;">
+                      
+                      <div style="display: flex; align-items: center; gap: 16px; margin-bottom: 32px; padding: 0 8px;">
+                          <div id="bp-sidebar-logo-container" style="width: 56px; height: 56px; background: var(--surface-secondary); color: var(--accent-primary); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 24px; overflow: hidden; flex-shrink: 0;">
+                              ${icons.building}
+                          </div>
+                          <div style="flex: 1; min-width: 0; text-align: left;">
+                              <h2 id="bp-sidebar-name" style="font-size: 18px; margin: 0 0 4px 0; color: var(--text-primary); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Yükleniyor...</h2>
+                              <p style="font-size: 13px; color: var(--text-muted); margin: 0;">İşletme Hesabı</p>
+                          </div>
+                      </div>
+
+                      <nav class="profile-menu" style="display: flex; flex-direction: column; gap: 4px;">
+                          <div>
+                              <button class="profile-menu-btn" id="bp-menu-info" style="justify-content: space-between;" onclick="bpToggleSection('bp-sec-info')">
+                                  <div style="display: flex; align-items: center; gap: 10px;">
+                                      ${icons.building} İşletme Bilgileri
+                                  </div>
+                                  <svg class="profile-menu-chevron" id="bp-info-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width: 16px; height: 16px; transition: transform 0.2s;"><path d="M6 9l6 6 6-6"></path></svg>
+                              </button>
+                              <div class="profile-submenu" id="bp-info-submenu" style="display: none; flex-direction: column; gap: 2px; padding-left: 12px; margin-top: 4px;">
+                                  <button class="profile-submenu-btn" id="bp-menu-tax" onclick="bpToggleSection('bp-sec-tax')">Vergi Bilgileri</button>
+                                  <button class="profile-submenu-btn" id="bp-menu-logo" onclick="bpToggleSection('bp-sec-logo')">İşletme Logosu</button>
+                              </div>
+                          </div>
+                          <button class="profile-menu-btn" id="bp-menu-address" onclick="bpToggleSection('bp-sec-address')">
+                              ${icons.target} Adres & Konum
+                          </button>
+                          <button class="profile-menu-btn" id="bp-menu-auth" onclick="bpToggleSection('bp-sec-auth')">
+                              ${icons.user} Yetkili / Hesap Bilgileri
+                          </button>
+                          
+                      </nav>
+                  </aside>
                 
-                <div id="bp-loading" style="text-align:center; padding: 40px; color: var(--muted);">Yükleniyor...</div>
-                
-                <div id="bp-content" style="display: none; flex-direction: column; gap: 8px;">
+                <!-- Right Content Area -->
+                <section class="profile-main" id="bp-main-content" style="background: var(--surface-primary); border-radius: 12px; border: 1px solid var(--border-primary);">
+                      <h1 id="bp-section-title" style="color: var(--text-primary); font-size: 24px; font-weight: 700; margin: 0 0 32px 0;">İşletme Bilgileri</h1>
+                    <div id="bp-loading" style="text-align:center; padding: 40px; color: var(--text-muted);">Yükleniyor...</div>
                     
-                    <!-- Accordion: İşletme Bilgileri -->
-                    <div class="bp-accordion-card" style="background: #FFF; border: 1px solid #DCE3EA; border-radius: 12px; box-shadow: 0 2px 8px rgba(15,23,42,0.04); overflow: hidden;">
-                        <div class="bp-acc-header" onclick="bpToggleSection('bp-sec-info')" style="padding: 16px 20px; cursor: pointer; display:flex; justify-content:space-between; align-items:center; user-select:none;">
-                            <h3 style="margin: 0; font-size: 15px; font-weight: 600; color: var(--text);">İşletme Bilgileri</h3>
-                            <span class="bp-chevron" id="bp-chev-bp-sec-info" style="transition: transform 0.2s; display:inline-block;">▼</span>
-                        </div>
-                        <div id="bp-sec-info" class="bp-acc-body" style="padding: 0 20px 20px 20px;">
+                    <div id="bp-content" style="display: none;">
+                        
+                        <!-- İşletme Bilgileri -->
+                        <div id="bp-sec-info" class="profile-card" style="display: none;">
                             <div class="field" style="margin-bottom:12px;">
                                 <label>İşletme Adı / Ticari Unvan</label>
-                                <input type="text" id="bp-name" class="input-field" style="width:100%;" />
+                                <input type="text" id="bp-name" class="profile-input" style="width:100%;" />
                             </div>
                             <div class="field" style="margin-bottom:12px;">
                                 <label>Kategori</label>
-                                <select id="bp-category" class="input-field" style="width:100%;"><option value="">Yükleniyor...</option></select>
+                                <select id="bp-category" class="profile-input" style="width:100%;"><option value="">Yükleniyor...</option></select>
                             </div>
                             <div class="field" style="margin-bottom:0;">
                                 <label>İşletme Telefonu</label>
-                                <input type="tel" id="bp-phone" class="input-field" style="width:100%;" />
+                                <input type="tel" id="bp-phone" class="profile-input" style="width:100%;" />
+                            </div>
+
+                            <hr style="border:0; border-top: 1px solid var(--line); margin: 32px 0 24px 0;" />
+                            <h3 style="font-size: 16px; font-weight: 600; margin-bottom: 16px; color: var(--text);">Çalışma Saatleri</h3>
+                            
+                            <div style="display:flex; gap:16px;">
+                                <div class="field" style="flex:1;">
+                                    <label>Açılış</label>
+                                    <input type="time" id="bp-open" class="profile-input" style="width:100%;" />
+                                </div>
+                                <div class="field" style="flex:1;">
+                                    <label>Kapanış</label>
+                                    <input type="time" id="bp-close" class="profile-input" style="width:100%;" />
+                                </div>
+                            </div>
+                            
+                            <div style="text-align: right; margin-top: 24px;">
+                                <button class="primary-button" onclick="bpSaveAll(this)" style="height: 46px; border-radius: 9px; font-size: 14px; padding: 0 24px;">Değişiklikleri Kaydet</button>
                             </div>
                         </div>
-                    </div>
-                    
-                    <!-- Accordion: Adres & Konum -->
-                    <div class="bp-accordion-card" style="background: #FFF; border: 1px solid #DCE3EA; border-radius: 12px; box-shadow: 0 2px 8px rgba(15,23,42,0.04); overflow: hidden;">
-                        <div class="bp-acc-header" onclick="bpToggleSection('bp-sec-address')" style="padding: 16px 20px; cursor: pointer; display:flex; justify-content:space-between; align-items:center; user-select:none;">
-                            <h3 style="margin: 0; font-size: 15px; font-weight: 600; color: var(--text);">Adres & Konum</h3>
-                            <span class="bp-chevron" id="bp-chev-bp-sec-address" style="transition: transform 0.2s; display:inline-block;">▶</span>
-                        </div>
-                        <div id="bp-sec-address" class="bp-acc-body" style="display:none; padding: 0 20px 20px 20px;">
+                        <!-- Adres & Konum -->
+                        <div id="bp-sec-address" class="profile-card" style="display: none;">
+                            
                             <div class="field" style="margin-bottom:12px;">
                                 <label>İl</label>
-                                <select id="bp-city" class="input-field" style="width:100%;" onchange="bpLoadDistricts()"></select>
+                                <select id="bp-city" class="profile-input" style="width:100%;" onchange="bpLoadDistricts()"></select>
                             </div>
                             <div class="field" style="margin-bottom:12px;">
                                 <label>İlçe</label>
-                                <select id="bp-district" class="input-field" style="width:100%;" onchange="bpLoadNeighborhoods()"></select>
+                                <select id="bp-district" class="profile-input" style="width:100%;" onchange="bpLoadNeighborhoods()"></select>
                             </div>
                             <div class="field" style="margin-bottom:12px; position:relative;">
                                 <label>Mahalle</label>
-                                <input type="text" id="bp-neighborhood-search" class="input-field" style="width:100%;" placeholder="Ara veya seç..." autocomplete="off" onfocus="document.getElementById('bp-neighborhood-dropdown').style.display='block'" oninput="bpFilterNeighborhoods(this.value)" />
+                                <input type="text" id="bp-neighborhood-search" class="profile-input" style="width:100%;" placeholder="Ara veya seç..." autocomplete="off" onfocus="document.getElementById('bp-neighborhood-dropdown').style.display='block'" oninput="bpFilterNeighborhoods(this.value)" />
                                 <input type="hidden" id="bp-neighborhood-id" />
-                                <div id="bp-neighborhood-dropdown" style="display:none; position:absolute; top:100%; left:0; right:0; max-height:200px; overflow-y:auto; background:#fff; border:1px solid #ddd; border-radius: 8px; z-index:100; box-shadow: 0 4px 12px rgba(0,0,0,0.1);"></div>
+                                <div id="bp-neighborhood-dropdown" style="display:none; position:absolute; top:100%; left:0; right:0; max-height:200px; overflow-y:auto; background:var(--surface-primary); border:1px solid var(--border-primary); border-radius: 8px; z-index:100; box-shadow: 0 4px 12px var(--shadow-color, rgba(0,0,0,0.1));"></div>
                             </div>
                             <div class="field" style="margin-bottom:12px;">
                                 <label>Açık Adres</label>
-                                <textarea id="bp-address" class="input-field" style="width:100%; min-height: 60px; resize: vertical;"></textarea>
+                                <textarea id="bp-address" class="profile-input" style="width:100%; min-height: 60px; resize: vertical;"></textarea>
                             </div>
                             <div style="margin-bottom: 8px; display:flex; justify-content:space-between; align-items:center;">
                                 <label style="font-weight:600; font-size:13px;">Haritada Doğrula</label>
@@ -3039,31 +4524,29 @@ async function renderBusinessProfile() {
                             <div id="bp-map" style="width:100%; height: 200px; border-radius: 8px; border: 1px solid #DCE3EA; background: #eee;"></div>
                             <input type="hidden" id="bp-lat" />
                             <input type="hidden" id="bp-lng" />
+                            <div style="text-align: right; margin-top: 24px;">
+                                <button class="primary-button" onclick="bpSaveAll(this)" style="height: 46px; border-radius: 9px; font-size: 14px; padding: 0 24px;">Değişiklikleri Kaydet</button>
+                            </div>
                         </div>
-                    </div>
-                    
-                    <!-- Accordion: Yetkili / Hesap Bilgileri -->
-                    <div class="bp-accordion-card" style="background: #FFF; border: 1px solid #DCE3EA; border-radius: 12px; box-shadow: 0 2px 8px rgba(15,23,42,0.04); overflow: hidden;">
-                        <div class="bp-acc-header" onclick="bpToggleSection('bp-sec-auth')" style="padding: 16px 20px; cursor: pointer; display:flex; justify-content:space-between; align-items:center; user-select:none;">
-                            <h3 style="margin: 0; font-size: 15px; font-weight: 600; color: var(--text);">Yetkili / Hesap Bilgileri</h3>
-                            <span class="bp-chevron" id="bp-chev-bp-sec-auth" style="transition: transform 0.2s; display:inline-block;">▶</span>
-                        </div>
-                        <div id="bp-sec-auth" class="bp-acc-body" style="display:none; padding: 0 20px 20px 20px;">
+                        
+                        <!-- Yetkili / Hesap Bilgileri -->
+                        <div id="bp-sec-auth" class="profile-card" style="display: none;">
+                            
                             <div class="field" style="margin-bottom:12px;">
                                 <label>Yetkili Kişi Ad Soyad</label>
-                                <input type="text" id="bp-fullname" class="input-field" style="width:100%;" />
+                                <input type="text" id="bp-fullname" class="profile-input" style="width:100%;" />
                             </div>
                             <div class="field" style="margin-bottom:12px;">
                                 <label>Yetkili Telefonu</label>
-                                <input type="tel" id="bp-profile-phone" class="input-field" style="width:100%;" />
+                                <input type="tel" id="bp-profile-phone" class="profile-input" style="width:100%;" />
                             </div>
                             <div class="field" style="margin-bottom:12px;">
                                 <label>TC Kimlik No</label>
-                                <input type="text" id="bp-tc" class="input-field" style="width:100%;" placeholder="Maskelenmiş gösterilir" />
+                                <input type="text" id="bp-tc" class="profile-input" style="width:100%;" placeholder="Maskelenmiş gösterilir" />
                             </div>
                             <div class="field" style="margin-bottom:12px;">
                                 <label>İşletme Türü</label>
-                                <select id="bp-bustype" class="input-field" style="width:100%;">
+                                <select id="bp-bustype" class="profile-input" style="width:100%;">
                                     <option value="">Seçiniz</option>
                                     <option value="sole">Şahıs Şirketi</option>
                                     <option value="corp">Limited veya Anonim Şirketi</option>
@@ -3073,121 +4556,154 @@ async function renderBusinessProfile() {
                             <div class="field" style="margin-bottom:12px;">
                                 <label>E-posta (Hesap)</label>
                                 <div style="display:flex; gap: 8px;">
-                                    <input type="email" id="bp-email" class="input-field" style="flex:1;" readonly />
+                                    <input type="email" id="bp-email" class="profile-input" style="flex:1;" readonly />
                                     <button class="outline-button" onclick="bpEditEmail()" style="padding: 0 12px; font-size: 13px;">Değiştir</button>
                                 </div>
                             </div>
-                            <button class="outline-button" onclick="bpEditPassword()" style="width:100%; font-size: 13px;">Şifre Değiştir</button>
+                            <hr style="border:0; border-top: 1px solid var(--line); margin: 32px 0 24px 0;" />
+                            <h3 style="font-size: 18px; font-weight: 600; margin-bottom: 16px; color: var(--text);">Şifre Değiştir</h3>
+                            <div id="bp-password-message" style="display: none; padding: 12px; border-radius: 8px; font-size: 13px; font-weight: 500; margin-bottom: 16px;"></div>
+                            
+                            <div class="field" style="margin-bottom:12px;">
+                                <label>Mevcut Şifre</label>
+                                <div style="position: relative;">
+                                    <input type="password" id="bp-pwd-current" class="profile-input" style="width:100%; padding-right: 40px;" />
+                                    <span onclick="bpTogglePasswordVisibility('bp-pwd-current', this)" style="position: absolute; right: 14px; top: 50%; transform: translateY(-50%); cursor: pointer; color: var(--muted); display: flex; align-items: center; justify-content: center;">
+                                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                                    </span>
+                                </div>
+                            </div>
+                            
+                            <div class="field" style="margin-bottom:12px;">
+                                <label>Yeni Şifre</label>
+                                <div style="position: relative;">
+                                    <input type="password" id="bp-pwd-new" class="profile-input" style="width:100%; padding-right: 40px;" />
+                                    <span onclick="bpTogglePasswordVisibility('bp-pwd-new', this)" style="position: absolute; right: 14px; top: 50%; transform: translateY(-50%); cursor: pointer; color: var(--muted); display: flex; align-items: center; justify-content: center;">
+                                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                                    </span>
+                                </div>
+                            </div>
+                            
+                            <div class="field" style="margin-bottom:24px;">
+                                <label>Yeni Şifre Tekrar</label>
+                                <div style="position: relative;">
+                                    <input type="password" id="bp-pwd-confirm" class="profile-input" style="width:100%; padding-right: 40px;" />
+                                    <span onclick="bpTogglePasswordVisibility('bp-pwd-confirm', this)" style="position: absolute; right: 14px; top: 50%; transform: translateY(-50%); cursor: pointer; color: var(--muted); display: flex; align-items: center; justify-content: center;">
+                                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                                    </span>
+                                </div>
+                            </div>
+                            
+                            <div>
+                                <button class="primary-button" id="bp-btn-password" onclick="bpSubmitPassword()" style="height: 46px; border-radius: 9px; font-size: 14px; padding: 0 24px;">Şifreyi Değiştir</button>
+                            </div>
+                            <div style="text-align: right; margin-top: 24px;">
+                                <button class="primary-button" onclick="bpSaveAll(this)" style="height: 46px; border-radius: 9px; font-size: 14px; padding: 0 24px;">Değişiklikleri Kaydet</button>
+                            </div>
                         </div>
-                    </div>
-                    
-                    <!-- Accordion: Vergi Bilgileri -->
-                    <div class="bp-accordion-card" style="background: #FFF; border: 1px solid #DCE3EA; border-radius: 12px; box-shadow: 0 2px 8px rgba(15,23,42,0.04); overflow: hidden;">
-                        <div class="bp-acc-header" onclick="bpToggleSection('bp-sec-tax')" style="padding: 16px 20px; cursor: pointer; display:flex; justify-content:space-between; align-items:center; user-select:none;">
-                            <h3 style="margin: 0; font-size: 15px; font-weight: 600; color: var(--text);">Vergi Bilgileri</h3>
-                            <span class="bp-chevron" id="bp-chev-bp-sec-tax" style="transition: transform 0.2s; display:inline-block;">▶</span>
-                        </div>
-                        <div id="bp-sec-tax" class="bp-acc-body" style="display:none; padding: 0 20px 20px 20px;">
+                        
+                        <!-- Vergi Bilgileri -->
+                        <div id="bp-sec-tax" class="profile-card" style="display: none;">
+                            
                             <div class="field" style="margin-bottom:12px;">
                                 <label>Vergi Dairesi İli</label>
-                                <select id="bp-taxcity" class="input-field" style="width:100%;" onchange="bpLoadTaxOffices()"></select>
+                                <select id="bp-taxcity" class="profile-input" style="width:100%;" onchange="bpLoadTaxOffices()"></select>
                             </div>
                             <div class="field" style="margin-bottom:12px;">
                                 <label>Vergi Dairesi</label>
-                                <select id="bp-taxoffice" class="input-field" style="width:100%;"></select>
+                                <select id="bp-taxoffice" class="profile-input" style="width:100%;"></select>
                             </div>
                             <div class="field" style="margin-bottom:0;">
                                 <label>Vergi Kimlik No</label>
-                                <input type="text" id="bp-taxno" class="input-field" style="width:100%;" />
+                                <input type="text" id="bp-taxno" class="profile-input" style="width:100%;" />
+                            </div>
+                            <div style="text-align: right; margin-top: 24px;">
+                                <button class="primary-button" onclick="bpSaveAll(this)" style="height: 46px; border-radius: 9px; font-size: 14px; padding: 0 24px;">Değişiklikleri Kaydet</button>
                             </div>
                         </div>
-                    </div>
-                    
-                    <!-- Accordion: İşletme Logosu -->
-                    <div class="bp-accordion-card" style="background: #FFF; border: 1px solid #DCE3EA; border-radius: 12px; box-shadow: 0 2px 8px rgba(15,23,42,0.04); overflow: hidden;">
-                        <div class="bp-acc-header" onclick="bpToggleSection('bp-sec-logo')" style="padding: 16px 20px; cursor: pointer; display:flex; justify-content:space-between; align-items:center; user-select:none;">
-                            <h3 style="margin: 0; font-size: 15px; font-weight: 600; color: var(--text);">İşletme Logosu</h3>
-                            <span class="bp-chevron" id="bp-chev-bp-sec-logo" style="transition: transform 0.2s; display:inline-block;">▶</span>
-                        </div>
-                        <div id="bp-sec-logo" class="bp-acc-body" style="display:none; padding: 0 20px 20px 20px;">
+                        
+                        <!-- İşletme Logosu -->
+                        <div id="bp-sec-logo" class="profile-card" style="display: none;">
                             <div style="display:flex; gap: 16px; align-items:center;">
-                                <div id="bp-logo-container" style="width:80px; height:80px; border-radius:12px; border:2px dashed #DCE3EA; display:flex; align-items:center; justify-content:center; overflow:hidden; background:#f8fafc; flex-shrink:0;">
-                                    <span id="bp-logo-placeholder" style="color:#94a3b8; font-size:11px; text-align:center;">Logo yok</span>
+                                <div id="bp-logo-container" style="width:80px; height:80px; border-radius:12px; border:2px dashed var(--border-primary, #DCE3EA); display:flex; align-items:center; justify-content:center; overflow:hidden; background:var(--surface-secondary, #f8fafc); flex-shrink:0;">
+                                    <span id="bp-logo-placeholder" style="color:var(--text-muted, #94a3b8); font-size:11px; text-align:center;">Logo yok</span>
                                     <img id="bp-logo-preview" style="width:100%; height:100%; object-fit:contain; display:none;" />
                                 </div>
                                 <div style="flex:1;">
                                     <input type="file" id="bp-logo-file" accept=".jpg,.jpeg,.png,.webp" style="font-size:13px; margin-bottom:8px;" onchange="bpHandleLogoSelect(this)" />
-                                    <p style="font-size:11px; color:var(--muted); margin:0;">Maksimum 5MB. JPG, PNG, WEBP.</p>
+                                    <p style="font-size:12px; color:var(--text-muted, #64748b); margin:0;">Maksimum 5MB. JPG, PNG, WEBP.</p>
                                 </div>
+                            </div>
+                            <div style="text-align: right; margin-top: 24px;">
+                                <button class="primary-button" onclick="bpSaveAll(this)" style="height: 46px; border-radius: 9px; font-size: 14px; padding: 0 24px;">Değişiklikleri Kaydet</button>
                             </div>
                         </div>
                     </div>
-                    
-                    <!-- Accordion: Çalışma Saatleri -->
-                    <div class="bp-accordion-card" style="background: #FFF; border: 1px solid #DCE3EA; border-radius: 12px; box-shadow: 0 2px 8px rgba(15,23,42,0.04); overflow: hidden;">
-                        <div class="bp-acc-header" onclick="bpToggleSection('bp-sec-hours')" style="padding: 16px 20px; cursor: pointer; display:flex; justify-content:space-between; align-items:center; user-select:none;">
-                            <h3 style="margin: 0; font-size: 15px; font-weight: 600; color: var(--text);">Çalışma Saatleri</h3>
-                            <span class="bp-chevron" id="bp-chev-bp-sec-hours" style="transition: transform 0.2s; display:inline-block;">▶</span>
-                        </div>
-                        <div id="bp-sec-hours" class="bp-acc-body" style="display:none; padding: 0 20px 20px 20px;">
-                            <div style="display:flex; gap:16px;">
-                                <div class="field" style="flex:1;">
-                                    <label>Açılış</label>
-                                    <input type="time" id="bp-open" class="input-field" style="width:100%;" />
-                                </div>
-                                <div class="field" style="flex:1;">
-                                    <label>Kapanış</label>
-                                    <input type="time" id="bp-close" class="input-field" style="width:100%;" />
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    
-                </div>
+                </section>
             </div>
         </main>
-        ${bottomNav("business-profile", "business")}
+        ${bottomNav("profile", "business")}
     </div>`;
-    
+
+    bindGlobalActions();
     await bpLoadInitialData();
 }
 
-let bpMap = null;
-let bpMarker = null;
-let bpNeighborhoodsCache = [];
-let bpLogoChanged = false;
-
 function bpToggleSection(sectionId) {
-    const section = document.getElementById(sectionId);
-    const chevron = document.getElementById('bp-chev-' + sectionId);
-    if (!section) return;
-    
-    const isOpen = section.style.display !== 'none';
-    
-    // Close all sections first (accordion behavior)
-    document.querySelectorAll('.bp-acc-body').forEach(el => {
-        el.style.display = 'none';
-    });
-    document.querySelectorAll('.bp-chevron').forEach(el => {
-        el.textContent = '▶';
+    window.activeBusinessProfileSection = sectionId;
+    const sections = ['bp-sec-info', 'bp-sec-address', 'bp-sec-auth', 'bp-sec-tax', 'bp-sec-logo'];
+    sections.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = (id === sectionId) ? 'block' : 'none';
     });
     
-    if (!isOpen) {
-        section.style.display = 'block';
-        if (chevron) chevron.textContent = '▼';
-        
-        // If opening the map section, init or resize the map
-        if (sectionId === 'bp-sec-address') {
-            setTimeout(() => {
-                if (!window._bpMapInitialized) {
-                    bpInitMap(window._bpInitLat, window._bpInitLng);
-                } else if (bpMap) {
-                    bpMap.resize();
-                }
-            }, 150);
-        }
+    document.querySelectorAll('.profile-menu-btn, .profile-submenu-btn').forEach(btn => {
+        btn.classList.remove('active');
+    });
+    
+    const menuMap = {
+        'bp-sec-info': 'bp-menu-info',
+        'bp-sec-address': 'bp-menu-address',
+        'bp-sec-auth': 'bp-menu-auth',
+        'bp-sec-tax': 'bp-menu-tax',
+        'bp-sec-logo': 'bp-menu-logo'
+    };
+    
+    const activeBtn = document.getElementById(menuMap[sectionId]);
+    if (activeBtn) activeBtn.classList.add('active');
+    
+    const isSub = ['bp-sec-tax', 'bp-sec-logo'].includes(sectionId);
+    const submenu = document.getElementById('bp-info-submenu');
+    const chevron = document.getElementById('bp-info-chevron');
+    
+    if (isSub && submenu && chevron) {
+        submenu.style.display = 'flex';
+        chevron.style.transform = 'rotate(180deg)';
+        const parentBtn = document.getElementById('bp-menu-info');
+        if (parentBtn) parentBtn.classList.add('active');
+    } else if (sectionId === 'bp-sec-info' && submenu && chevron) {
+        submenu.style.display = 'flex';
+        chevron.style.transform = 'rotate(180deg)';
+    } else if (submenu && chevron) {
+        submenu.style.display = 'none';
+        chevron.style.transform = 'rotate(0deg)';
+    }
+    
+    const titleEl = document.getElementById('bp-section-title');
+    if (titleEl && activeBtn) {
+        titleEl.textContent = activeBtn.textContent.trim();
+    }
+    
+    if (sectionId === 'bp-sec-address') {
+        requestAnimationFrame(() => {
+            const addressSection = document.getElementById('bp-sec-address');
+            if (!addressSection || addressSection.style.display !== 'block' || !addressSection.getClientRects().length) return;
+            if (!bpMap) bpInitMap(window._bpInitLat, window._bpInitLng);
+            else bpMap.resize();
+        });
     }
 }
+
 
 function bpHandleLogoSelect(input) {
     if (input.files && input.files[0]) {
@@ -3207,8 +4723,8 @@ function bpHandleLogoSelect(input) {
 async function bpLoadInitialData() {
     try {
         const [profileRes, businessRes, catsRes, citiesRes] = await Promise.all([
-            fetch("/api/auth/me", { cache: 'no-store' }),
-            fetch("/api/businesses/me", { cache: 'no-store' }),
+            fetch("/api/auth/me", { cache: 'no-store', headers: getAuthHeaders(), credentials: 'same-origin' }),
+            fetch("/api/businesses/me", { cache: 'no-store', headers: getAuthHeaders(), credentials: 'same-origin' }),
             fetch("/api/categories"),
             fetch("/api/locations/cities")
         ]);
@@ -3293,18 +4809,9 @@ async function bpLoadInitialData() {
         // Show content
         document.getElementById("bp-loading").style.display = "none";
         document.getElementById("bp-content").style.display = "flex";
-        
-        // Map
-        setTimeout(() => {
-            if (document.getElementById("bp-sec-address").style.display !== 'none') {
-                bpInitMap(business.latitude, business.longitude);
-            } else {
-                // Store coords for lazy init
-                window._bpInitLat = business.latitude;
-                window._bpInitLng = business.longitude;
-                window._bpMapInitialized = false;
-            }
-        }, 100);
+        window._bpInitLat = business.latitude;
+        window._bpInitLng = business.longitude;
+        bpToggleSection(window.activeBusinessProfileSection);
 
     } catch(e) {
         console.error("Error loading business profile:", e);
@@ -3423,11 +4930,21 @@ function bpInitMap(lat, lng) {
         document.getElementById("bp-lng").value = lng;
     }
     
+    const currentTheme = document.documentElement.getAttribute('data-theme') || 'light';
+    const initialStyle = currentTheme === 'dark'
+        ? 'https://tiles.openfreemap.org/styles/dark'
+        : 'https://tiles.openfreemap.org/styles/positron';
+
     bpMap = new maplibregl.Map({
         container: 'bp-map',
-        style: 'https://tiles.openfreemap.org/styles/positron',
+        style: initialStyle,
         center: center,
         zoom: zoom
+    });
+    bpMap.on('load', () => {
+        if (currentTheme === 'dark') {
+            window.enhanceDarkMapReadability(bpMap);
+        }
     });
     
     if(lat && lng) {
@@ -3512,6 +5029,8 @@ async function bpSaveAll() {
                 
                 const logoRes = await fetch("/api/businesses/me/upload", {
                     method: "POST",
+                    headers: getAuthHeaders(),
+                    credentials: 'same-origin',
                     body: formData
                 });
                 if (!logoRes.ok) {
@@ -3541,7 +5060,8 @@ async function bpSaveAll() {
 
         const pRes = await fetch("/api/auth/me/profile", {
             method: "PUT",
-            headers: { "Content-Type": "application/json" },
+            headers: getAuthHeaders({ "Content-Type": "application/json" }),
+            credentials: 'same-origin',
             body: JSON.stringify(profilePayload)
         });
         if (!pRes.ok) {
@@ -3568,7 +5088,8 @@ async function bpSaveAll() {
 
         const bRes = await fetch("/api/businesses/me", {
             method: "PUT",
-            headers: { "Content-Type": "application/json" },
+            headers: getAuthHeaders({ "Content-Type": "application/json" }),
+            credentials: 'same-origin',
             body: JSON.stringify(businessPayload)
         });
         if (!bRes.ok) {
@@ -3600,7 +5121,8 @@ function bpEditEmail() {
     if(newEmail) {
         fetch("/api/auth/me/email", {
             method: "PUT",
-            headers: { "Content-Type": "application/json" },
+            headers: getAuthHeaders({ "Content-Type": "application/json" }),
+            credentials: 'same-origin',
             body: JSON.stringify({ newEmail })
         }).then(async res => {
             if (res.ok) {
@@ -3626,7 +5148,8 @@ function bpEditPassword() {
     }
     fetch("/api/auth/me/password", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders({ "Content-Type": "application/json" }),
+        credentials: 'same-origin',
         body: JSON.stringify({ currentPassword: current, newPassword: newP, confirmPassword: confirmP })
     }).then(async res => {
         if(res.ok) showToast("Şifreniz güncellendi.");
@@ -3638,3 +5161,1048 @@ function bpEditPassword() {
 }
 
 // --- END BUSINESS PROFILE ---
+
+
+// --- MENU ---
+
+async function renderMenu() {
+    window.activeMenuCategory = null;
+    window.menuData = { categories: [], items: {}, recentItems: [] };
+    
+    app.innerHTML = `<div class="app-shell">
+        ${topbar()}
+        <main class="content-page" style="padding: 24px; max-width: 1200px; margin: 0 auto; padding-bottom: 100px; background: var(--bg-primary); min-height: 100vh;">
+            <div class="content-header menu-header-card">
+                <div style="display:flex; align-items:center; gap: 16px; margin-bottom: 24px;">
+                    <div style="width: 48px; height: 48px; background: var(--primary); color: white; border-radius: 12px; display:flex; align-items:center; justify-content:center; flex-shrink: 0;">
+                        ${icons.utensils || '🍽️'}
+                    </div>
+                    <div>
+                        <h1 style="margin: 0; font-size: 24px; color: var(--text-primary);">Menüm</h1>
+                        <p style="margin: 4px 0 0 0; color: var(--muted); font-size: 14px;">Menünü birkaç farklı yöntemle kolayca ekle ve yönet.</p>
+                    </div>
+                </div>
+
+                <div class="menu-action-cards">
+                    <div onclick="openMenuModal('pdf')" class="menu-action-card menu-action-pdf" style="background: #fdf2f2; border: 1px solid #fecaca;">
+                        <div class="menu-action-icon-wrap" style="background: white; color: #ef4444;">📄</div>
+                        <div class="menu-action-content" style="flex:1; min-width: 0;">
+                            <div class="menu-action-title" style="font-weight: 600; font-size: 15px; color: #7f1d1d;">PDF Yükle</div>
+                            <div class="menu-action-desc" style="font-size: 12px; color: #991b1b; margin-top: 2px; line-height: 1.4;">Menü dosyanı yükle, ürünlerini otomatik çıkar.</div>
+                        </div>
+                        <div class="menu-action-arrow" style="color: #ef4444; flex-shrink: 0;">${icons.chevron || '>'}</div>
+                    </div>
+
+                    <div onclick="openMenuModal('link')" class="menu-action-card menu-action-link" style="background: #f0fdf4; border: 1px solid #bbf7d0;">
+                        <div class="menu-action-icon-wrap" style="background: white; color: #22c55e;">🔗</div>
+                        <div class="menu-action-content" style="flex:1; min-width: 0;">
+                            <div class="menu-action-title" style="font-weight: 600; font-size: 15px; color: #14532d;">Linkten Aktar</div>
+                            <div class="menu-action-desc" style="font-size: 12px; color: #166534; margin-top: 2px; line-height: 1.4;">Web sitedeki menü linkini ekle, biz içe aktaralım.</div>
+                        </div>
+                        <div class="menu-action-arrow" style="color: #22c55e; flex-shrink: 0;">${icons.chevron || '>'}</div>
+                    </div>
+
+                    <div onclick="openMenuModal('photo')" class="menu-action-card menu-action-photo" style="background: #faf5ff; border: 1px solid #e9d5ff;">
+                        <div class="menu-action-icon-wrap" style="background: white; color: #a855f7;">📸</div>
+                        <div class="menu-action-content" style="flex:1; min-width: 0;">
+                            <div class="menu-action-title" style="font-weight: 600; font-size: 15px; color: #581c87;">Fotoğraf Tara</div>
+                            <div class="menu-action-desc" style="font-size: 12px; color: #6b21a8; margin-top: 2px; line-height: 1.4;">Menü fotoğrafını yükle, ürünleri tanıyalım.</div>
+                        </div>
+                        <div class="menu-action-arrow" style="color: #a855f7; flex-shrink: 0;">${icons.chevron || '>'}</div>
+                    </div>
+
+                    <div onclick="openMenuItemModal()" class="menu-action-card menu-action-item" style="background: #fffbeb; border: 1px solid #fde68a;">
+                        <div class="menu-action-icon-wrap" style="background: white; color: #f59e0b;">➕</div>
+                        <div class="menu-action-content" style="flex:1; min-width: 0;">
+                            <div class="menu-action-title" style="font-weight: 600; font-size: 15px; color: #78350f;">Elle Ürün Gir</div>
+                            <div class="menu-action-desc" style="font-size: 12px; color: #92400e; margin-top: 2px; line-height: 1.4;">Ürünlerini manuel olarak ekle, istediğin gibi düzenle.</div>
+                        </div>
+                        <div class="menu-action-arrow" style="color: #f59e0b; flex-shrink: 0;">${icons.chevron || '>'}</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="menu-categories-section">
+                <div class="menu-categories-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px;">
+                    <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0;">
+                        <h2 style="margin: 0; font-size: 18px; color: var(--text); white-space: nowrap;">Menü Kategorilerin</h2>
+                        <div style="position: relative; min-width: 140px;">
+                            <input type="text" id="menuSearchInput" placeholder="Ürün ara..." oninput="debounceMenuSearch(event)" style="padding: 6px 12px 6px 32px; border-radius: 16px; border: 1px solid var(--border-primary); background: var(--surface-secondary); color: var(--text-primary); font-size: 13px; width: 160px; max-width: 100%; outline: none; box-sizing: border-box;">
+                            <span style="position: absolute; left: 10px; top: 7px; color: var(--muted); width: 14px; height: 14px; display:flex; align-items:center;">${icons.search || '🔍'}</span>
+                        </div>
+                    </div>
+                    <button class="outline-button" onclick="openMenuCategoryModal()" style="font-size: 13px; padding: 6px 12px; white-space: nowrap;">+ Kategori Ekle</button>
+                </div>
+                
+                <div id="menuCategoriesContainer" style="display: flex; gap: 16px; overflow-x: auto; padding-bottom: 8px; min-height: 120px;">
+                    <div class="spinner"></div>
+                </div>
+
+                <div id="menuItemsContainer" style="margin-top: 24px; display: none;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; padding-bottom: 8px; border-bottom: 1px solid var(--line); flex-wrap: wrap; gap: 8px;">
+                        <h3 id="activeCategoryTitle" style="margin: 0; font-size: 16px; color: var(--primary-dark);">Kategori Adı</h3>
+                        <button onclick="toggleAllItems()" id="toggleAllItemsBtn" class="text-button" style="font-size: 13px; color: var(--primary);">Tümünü Gör →</button>
+                    </div>
+                    <div id="menuItemsList" style="display: flex; gap: 12px; overflow-x: auto; padding-bottom: 8px; transition: flex-wrap 0.3s;"></div>
+                </div>
+            </div>
+
+            <div class="menu-recent-section" style="margin-bottom: 40px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+                    <h2 style="margin: 0; font-size: 16px; color: var(--text);">Son Eklenen Ürünler</h2>
+                </div>
+                <div id="menuRecentItemsContainer" style="display: flex; gap: 16px; overflow-x: auto; min-height: 80px;">
+                    <div class="spinner"></div>
+                </div>
+            </div>
+        </main>
+        ${bottomNav('menu', 'business')}
+    </div>`;
+
+    await loadMenuCategories();
+    await loadMenuRecentItems();
+}
+
+let menuSearchTimeout;
+function debounceMenuSearch(e) {
+    clearTimeout(menuSearchTimeout);
+    const q = e.target.value.toLowerCase().trim();
+    menuSearchTimeout = setTimeout(() => {
+        if (!q) {
+            document.getElementById('menuCategoriesContainer').style.display = 'flex';
+            if(window.activeMenuCategory) {
+                document.getElementById('menuItemsContainer').style.display = 'block';
+            }
+        } else {
+            document.getElementById('menuCategoriesContainer').style.display = 'none';
+            document.getElementById('menuItemsContainer').style.display = 'block';
+            document.getElementById('activeCategoryTitle').innerText = 'Arama Sonuçları';
+            document.getElementById('toggleAllItemsBtn').style.display = 'none';
+            searchMenuLocally(q);
+        }
+    }, 300);
+}
+
+async function loadMenuCategories() {
+    const container = document.getElementById('menuCategoriesContainer');
+    try {
+        const res = await apiCall('/api/menu/categories');
+        if (!res.ok) {
+            let errorMsg = "Kategoriler yüklenirken hata oluştu";
+            try {
+                const errData = await res.json();
+                if (errData && errData.message) errorMsg = errData.message;
+            } catch (_) {}
+            throw new Error(errorMsg);
+        }
+        const data = await res.json();
+        window.menuData.categories = Array.isArray(data) ? data : [];
+        renderMenuCategories();
+    } catch(e) {
+        console.error("Menü kategorileri yükleme hatası:", e);
+        if (container) {
+            container.innerHTML = `
+                <div style="width: 100%; text-align: center; padding: 28px 16px;">
+                    <p style="margin: 0 0 10px 0; color: #ef4444; font-size: 13px; font-weight: 500;">${(e && e.message) ? e.message : 'Kategoriler yüklenirken hata oluştu.'}</p>
+                    <button class="outline-button" onclick="loadMenuCategories()" style="font-size: 12px; padding: 6px 14px;">Tekrar Dene</button>
+                </div>
+            `;
+        }
+        showToast((e && e.message) ? e.message : "Kategoriler yüklenirken hata oluştu", "error");
+    }
+}
+
+function renderMenuCategories() {
+    const container = document.getElementById('menuCategoriesContainer');
+    if(!container) return;
+
+    if(!window.menuData.categories || window.menuData.categories.length === 0) {
+        container.innerHTML = `
+            <div style="width: 100%; text-align: center; padding: 40px 20px;">
+                <p style="margin:0; font-weight:500; color:var(--text);">Henüz kategori oluşturmadın.</p>
+                <p style="margin:4px 0 16px 0; font-size:13px; color:var(--muted);">İlk kategorini oluşturarak menünü hazırlamaya başla.</p>
+                <button class="primary-button" onclick="openMenuCategoryModal()">+ İlk Kategorini Oluştur</button>
+            </div>
+        `;
+        return;
+    }
+
+    container.innerHTML = window.menuData.categories.map(c => `
+        <div class="menu-category-card ${window.activeMenuCategory === c.id ? 'active' : ''}" onclick="selectMenuCategory(${c.id})" style="flex-shrink: 0; width: 240px; height: 120px; border-radius: 12px; overflow: hidden; position: relative; cursor: pointer; border: 2px solid ${window.activeMenuCategory === c.id ? 'var(--primary)' : 'transparent'}; box-sizing: border-box; transition: transform 0.2s, box-shadow 0.2s; background: #eee;">
+            <img src="${c.imageUrl || '/assets/default-category.jpg'}" onerror="this.src='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAlIiBoZWlnaHQ9IjEwMCUiIGZpbGw9IiNlN2U1ZTQiPjxyZWN0IHdpZHRoPSIxMDAlIiBoZWlnaHQ9IjEwMCUiLz48L3N2Zz4='" style="width: 100%; height: 100%; object-fit: cover;">
+            <div style="position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,0.8) 0%, rgba(0,0,0,0) 60%);"></div>
+            <div style="position: absolute; bottom: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: flex-end;">
+                <div style="color: white; font-weight: 700; font-size: 16px; text-shadow: 0 1px 3px rgba(0,0,0,0.5);">${c.name}</div>
+                <div style="color: rgba(255,255,255,0.9); font-size: 12px;">${c.itemCount} ürün ${icons.chevron || '>'}</div>
+            </div>
+            <button class="icon-button" onclick="event.stopPropagation(); openCategoryContextMenu(${c.id})" style="position: absolute; top: 8px; right: 8px; background: rgba(255,255,255,0.2); backdrop-filter: blur(4px); color: white; width: 28px; height: 28px;">⋮</button>
+        </div>
+    `).join('');
+
+    if(!window.activeMenuCategory && window.menuData.categories.length > 0) {
+        selectMenuCategory(window.menuData.categories[0].id);
+    }
+}
+
+async function selectMenuCategory(id) {
+    window.activeMenuCategory = id;
+    renderMenuCategories();
+    
+    const cat = window.menuData.categories.find(c => c.id === id);
+    if(cat) {
+        document.getElementById('activeCategoryTitle').innerText = cat.name;
+        document.getElementById('menuItemsContainer').style.display = 'block';
+        document.getElementById('toggleAllItemsBtn').style.display = 'block';
+        document.getElementById('menuItemsList').style.flexWrap = 'nowrap';
+        document.getElementById('toggleAllItemsBtn').innerText = 'Tümünü Gör →';
+        
+        await loadMenuItems(id);
+    }
+}
+
+async function loadMenuItems(categoryId) {
+    const list = document.getElementById('menuItemsList');
+    if (list) list.innerHTML = '<div class="spinner"></div>';
+    try {
+        const res = await apiCall(`/api/menu/categories/${categoryId}/items`);
+        if (!res.ok) {
+            let errorMsg = "Ürünler yüklenirken hata oluştu";
+            try {
+                const errData = await res.json();
+                if (errData && errData.message) errorMsg = errData.message;
+            } catch (_) {}
+            throw new Error(errorMsg);
+        }
+        const data = await res.json();
+        window.menuData.items[categoryId] = Array.isArray(data) ? data : [];
+        renderMenuItems(categoryId);
+    } catch(e) {
+        console.error(`Kategori (${categoryId}) ürünleri yükleme hatası:`, e);
+        if (list) {
+            list.innerHTML = `
+                <div style="display: flex; align-items: center; gap: 10px; padding: 12px 0;">
+                    <p style="color: #ef4444; font-size: 12px; margin: 0;">${(e && e.message) ? e.message : 'Ürünler yüklenemedi.'}</p>
+                    <button class="text-button" onclick="loadMenuItems(${categoryId})" style="font-size: 12px; text-decoration: underline; color: var(--primary); cursor: pointer;">Tekrar dene</button>
+                </div>
+            `;
+        }
+    }
+}
+
+function renderMenuItems(categoryId) {
+    const list = document.getElementById('menuItemsList');
+    if(!list) return;
+
+    const items = window.menuData.items[categoryId] || [];
+    if(items.length === 0) {
+        list.innerHTML = `
+            <div style="width: 100%; padding: 20px 0;">
+                <p style="margin:0 0 12px 0; font-size:13px; color:var(--muted);">Bu kategoride henüz ürün yok.</p>
+                <button class="outline-button" onclick="openMenuItemModal(null, ${categoryId})" style="font-size:12px; padding:6px 12px;">+ Ürün Ekle</button>
+            </div>
+        `;
+        return;
+    }
+
+    list.innerHTML = items.map(item => createMenuItemHtml(item)).join('');
+}
+
+function searchMenuLocally(query) {
+    let allItems = [];
+    Object.values(window.menuData.items).forEach(arr => allItems.push(...arr));
+    
+    // Fallback: If not all items are loaded, we might need a global search API, but let's just search loaded for now, or just show empty if not loaded.
+    const filtered = allItems.filter(i => i.name.toLowerCase().includes(query));
+    document.getElementById('menuItemsList').style.flexWrap = 'wrap';
+    if(filtered.length === 0) {
+        document.getElementById('menuItemsList').innerHTML = '<p style="font-size:13px; color:var(--muted);">Sonuç bulunamadı.</p>';
+    } else {
+        document.getElementById('menuItemsList').innerHTML = filtered.map(i => createMenuItemHtml(i)).join('');
+    }
+}
+
+function createMenuItemHtml(item) {
+    return `
+        <div class="menu-item-card" onclick="openMenuItemModal(${item.id})" style="flex-shrink: 0; display: flex; align-items: center; gap: 12px; width: 220px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 8px; cursor: pointer; transition: all 0.2s;">
+            <div style="width: 48px; height: 48px; border-radius: 8px; overflow: hidden; background: #f3f4f6; flex-shrink: 0;">
+                <img src="${item.imageUrl || '/assets/default-item.jpg'}" onerror="this.style.display='none'" style="width: 100%; height: 100%; object-fit: cover;">
+            </div>
+            <div style="flex: 1; min-width: 0;">
+                <div style="font-weight: 600; font-size: 14px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${item.name}</div>
+                <div style="font-weight: 700; font-size: 14px; color: var(--primary); margin-top: 4px;">${item.price} ₺</div>
+            </div>
+        </div>
+    `;
+}
+
+function toggleAllItems() {
+    const list = document.getElementById('menuItemsList');
+    const btn = document.getElementById('toggleAllItemsBtn');
+    if (list.style.flexWrap === 'wrap') {
+        list.style.flexWrap = 'nowrap';
+        btn.innerText = 'Tümünü Gör →';
+    } else {
+        list.style.flexWrap = 'wrap';
+        btn.innerText = 'Daha Az Göster';
+    }
+}
+
+async function loadMenuRecentItems() {
+    const container = document.getElementById('menuRecentItemsContainer');
+    if (!container) return;
+    try {
+        const res = await apiCall('/api/menu/items/recent');
+        if (!res.ok) {
+            let errorMsg = "Son ürünler yüklenirken hata oluştu";
+            try {
+                const errData = await res.json();
+                if (errData && errData.message) errorMsg = errData.message;
+            } catch (_) {}
+            throw new Error(errorMsg);
+        }
+        const data = await res.json();
+        const items = Array.isArray(data) ? data : [];
+        window.menuData.recentItems = items;
+        
+        if(items.length === 0) {
+            container.innerHTML = '<p style="font-size:13px; color:var(--muted); margin:0; padding:12px 0;">Henüz ürün eklenmedi.</p>';
+            return;
+        }
+        
+        container.innerHTML = items.map(i => createMenuItemHtml(i)).join('');
+    } catch(e) {
+        console.error("Son ürünler yükleme hatası:", e);
+        container.innerHTML = `
+            <div style="display: flex; align-items: center; gap: 10px; padding: 8px 0;">
+                <p style="color: #ef4444; font-size: 12px; margin: 0;">${(e && e.message) ? e.message : 'Yüklenemedi.'}</p>
+                <button class="text-button" onclick="loadMenuRecentItems()" style="font-size: 12px; text-decoration: underline; color: var(--primary); cursor: pointer;">Tekrar dene</button>
+            </div>
+        `;
+    }
+}
+
+// Modals
+window.openMenuModal = function(type) {
+    let title, content;
+    if(type === 'pdf') {
+        title = "PDF Menü Yükle";
+        content = `
+            <div style="border: 2px dashed var(--line); border-radius: 12px; padding: 32px 16px; text-align: center; margin-bottom: 16px;">
+                <div style="font-size:32px; margin-bottom:8px;">📄</div>
+                <p style="margin:0 0 8px 0; font-size:14px; color:var(--text);">Sürükle bırak veya <b>Dosya Seç</b></p>
+                <p style="margin:0; font-size:12px; color:var(--muted);">Sadece PDF (Maks 10 MB)</p>
+                <input type="file" id="menuPdfFile" accept="application/pdf" style="display:none;" onchange="document.getElementById('pdfFileName').innerText = this.files[0] ? this.files[0].name : ''">
+                <button type="button" class="outline-button" style="margin-top:16px;" onclick="document.getElementById('menuPdfFile').click()">Dosya Seç</button>
+                <div id="pdfFileName" style="margin-top:12px; font-size:13px; font-weight:600; color:var(--primary);"></div>
+            </div>
+        `;
+    } else if (type === 'link') {
+        title = "Menü Linki Ekle";
+        content = `
+            <div class="form-group" style="margin-bottom:16px;">
+                <label>Web Sitesi veya Menü Linki</label>
+                <input type="url" id="menuLinkUrl" placeholder="https://..." class="form-input">
+            </div>
+        `;
+    } else if (type === 'photo') {
+        title = "Menü Fotoğrafı Yükle";
+        content = `
+            <div style="border: 2px dashed var(--line); border-radius: 12px; padding: 32px 16px; text-align: center; margin-bottom: 16px;">
+                <div style="font-size:32px; margin-bottom:8px;">📸</div>
+                <p style="margin:0 0 8px 0; font-size:14px; color:var(--text);">Sürükle bırak veya <b>Dosya Seç</b></p>
+                <p style="margin:0; font-size:12px; color:var(--muted);">JPG, PNG, WEBP (Birden fazla seçilebilir)</p>
+                <input type="file" id="menuPhotoFiles" accept="image/jpeg, image/png, image/webp" multiple style="display:none;" onchange="document.getElementById('photoFilesCount').innerText = this.files.length + ' dosya seçildi'">
+                <button type="button" class="outline-button" style="margin-top:16px;" onclick="document.getElementById('menuPhotoFiles').click()">Dosya Seç</button>
+                <div id="photoFilesCount" style="margin-top:12px; font-size:13px; font-weight:600; color:var(--primary);"></div>
+            </div>
+        `;
+    }
+
+    const modalId = `menuSourceModal_${Date.now()}`;
+    const modalHtml = `
+        <div id="${modalId}" class="modal-overlay" style="display:flex;">
+            <div class="modal-content" style="max-width: 400px;">
+                <h3 style="margin-top:0;">${title}</h3>
+                ${content}
+                <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:24px;">
+                    <button class="text-button" onclick="document.getElementById('${modalId}').remove()">İptal</button>
+                    <button class="primary-button" onclick="submitMenuSource('${type}', '${modalId}')">Yükle</button>
+                </div>
+            </div>
+        </div>
+    `;
+    document.body.insertAdjacentHTML('beforeend', modalHtml);
+}
+
+window.submitMenuSource = async function(type, modalId) {
+    try {
+        if(type === 'pdf') {
+            const file = document.getElementById('menuPdfFile').files[0];
+            if(!file) return showToast('Lütfen bir PDF dosyası seçin.', 'error');
+            const fd = new FormData(); fd.append('file', file);
+            await apiCall('/api/menu/upload-pdf', { method: 'POST', body: fd }, false);
+            showToast('Menü dosyan başarıyla yüklendi.', 'success');
+        } else if (type === 'link') {
+            const url = document.getElementById('menuLinkUrl').value;
+            if(!url) return showToast('Lütfen link girin.', 'error');
+            await apiCall('/api/menu/import-link', { method: 'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({url}) });
+            showToast('Menü linkin başarıyla kaydedildi.', 'success');
+        } else if (type === 'photo') {
+            const files = document.getElementById('menuPhotoFiles').files;
+            if(files.length === 0) return showToast('Lütfen fotoğraf seçin.', 'error');
+            const fd = new FormData();
+            for(let i=0; i<files.length; i++) fd.append('files', files[i]);
+            await apiCall('/api/menu/upload-images', { method: 'POST', body: fd }, false);
+            showToast('Menü fotoğrafların başarıyla yüklendi.', 'success');
+        }
+        document.getElementById(modalId).remove();
+    } catch(e) {
+        showToast('Bir hata oluştu.', 'error');
+    }
+}
+
+window.openMenuCategoryModal = function(categoryId = null) {
+    const cat = categoryId ? window.menuData.categories.find(c => c.id === categoryId) : null;
+    const modalId = `categoryModal_${Date.now()}`;
+    const modalHtml = `
+        <div id="${modalId}" class="modal-overlay" style="display:flex;">
+            <div class="modal-content" style="max-width: 400px;">
+                <h3 style="margin-top:0;">${cat ? 'Kategori Düzenle' : 'Yeni Kategori Ekle'}</h3>
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label>Kategori Adı *</label>
+                    <input type="text" id="catName" class="form-input" value="${cat ? cat.name : ''}">
+                </div>
+                <div class="form-group" style="margin-bottom:16px;">
+                    <label>Kategori Fotoğrafı (Opsiyonel)</label>
+                    <input type="file" id="catImage" class="form-input" accept="image/*">
+                </div>
+                <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:24px;">
+                    <button class="text-button" onclick="document.getElementById('${modalId}').remove()">İptal</button>
+                    <button class="primary-button" onclick="saveMenuCategory(${categoryId || 'null'}, '${modalId}')">Kategoriyi Kaydet</button>
+                </div>
+            </div>
+        </div>
+    `;
+    document.body.insertAdjacentHTML('beforeend', modalHtml);
+}
+
+window.saveMenuCategory = async function(id, modalId) {
+    const name = document.getElementById('catName').value;
+    if(!name) return showToast('Kategori adı zorunludur.', 'error');
+    
+    const file = document.getElementById('catImage').files[0];
+    const fd = new FormData();
+    fd.append('name', name);
+    if(file) fd.append('image', file);
+
+    try {
+        const url = id ? `/api/menu/categories/${id}` : '/api/menu/categories';
+        const method = id ? 'PUT' : 'POST';
+        const res = await apiCall(url, { method, body: fd }, false);
+        if(!res.ok) throw new Error();
+        showToast(id ? 'Kategori güncellendi.' : 'Kategori başarıyla oluşturuldu.', 'success');
+        document.getElementById(modalId).remove();
+        loadMenuCategories();
+    } catch(e) {
+        showToast('Bir hata oluştu.', 'error');
+    }
+}
+
+window.openCategoryContextMenu = function(categoryId) {
+    if(confirm('Kategoriyi silmek istediğine emin misin? (İçindeki ürünlerle birlikte silinmeyebilir)')) {
+        apiCall(`/api/menu/categories/${categoryId}`, { method: 'DELETE' })
+        .then(async res => {
+            const data = await res.json();
+            if(!res.ok) {
+                showToast(data.message || 'Kategori silinemedi.', 'error');
+                return;
+            }
+            if(data.message && data.message.includes('ürün bulunuyor')) {
+                alert(data.message);
+            } else {
+                showToast(data.message || 'Kategori silindi.', 'success');
+                if(window.activeMenuCategory === categoryId) window.activeMenuCategory = null;
+                loadMenuCategories();
+            }
+        })
+        .catch(() => showToast('Bir hata oluştu.', 'error'));
+    }
+}
+
+window.openMenuItemModal = function(itemId = null, prefillCategoryId = null) {
+    if(window.menuData.categories.length === 0) {
+        return showToast('Önce bir kategori oluşturmalısın.', 'error');
+    }
+
+    let item = null;
+    if (itemId) {
+        // Find item in loaded arrays
+        Object.values(window.menuData.items).forEach(arr => {
+            const found = arr.find(i => i.id === itemId);
+            if (found) item = found;
+        });
+        if(!item) item = window.menuData.recentItems.find(i => i.id === itemId);
+    }
+
+    const catId = item ? item.categoryId : (prefillCategoryId || window.activeMenuCategory || window.menuData.categories[0].id);
+
+    const catOptions = window.menuData.categories.map(c => `<option value="${c.id}" ${c.id === catId ? 'selected' : ''}>${c.name}</option>`).join('');
+
+    const modalId = `itemModal_${Date.now()}`;
+    const modalHtml = `
+        <div id="${modalId}" class="modal-overlay" style="display:flex;">
+            <div class="modal-content" style="max-width: 400px; width:100%;">
+                <h3 style="margin-top:0;">${item ? 'Ürün Düzenle' : 'Yeni Ürün Ekle'}</h3>
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label>Ürün Adı *</label>
+                    <input type="text" id="itemName" class="form-input" value="${item ? item.name : ''}">
+                </div>
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label>Kategori *</label>
+                    <select id="itemCatId" class="form-input">
+                        ${catOptions}
+                    </select>
+                </div>
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label>Fiyat (₺) *</label>
+                    <input type="number" id="itemPrice" class="form-input" step="0.01" min="0" value="${item ? item.price : ''}">
+                </div>
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label>Ürün Fotoğrafı</label>
+                    <input type="file" id="itemImage" class="form-input" accept="image/*">
+                </div>
+                <div class="form-group" style="margin-bottom:16px;">
+                    <label>Açıklama (Opsiyonel)</label>
+                    <textarea id="itemDesc" class="form-input" rows="2">${item ? (item.description || '') : ''}</textarea>
+                </div>
+                <div class="form-group" style="margin-bottom:16px;">
+                    <label style="display:flex; align-items:center; gap:8px;">
+                        <input type="checkbox" id="itemActive" ${item ? (item.isActive ? 'checked' : '') : 'checked'}> Aktif
+                    </label>
+                </div>
+                <div style="display:flex; justify-content:space-between; margin-top:24px;">
+                    ${item ? `<button class="text-button" style="color:red;" onclick="deleteMenuItem(${item.id}, '${modalId}')">Sil</button>` : '<div></div>'}
+                    <div style="display:flex; gap:8px;">
+                        <button class="text-button" onclick="document.getElementById('${modalId}').remove()">İptal</button>
+                        <button class="primary-button" onclick="saveMenuItem(${itemId || 'null'}, '${modalId}')">${item ? 'Değişiklikleri Kaydet' : 'Ürünü Kaydet'}</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+    document.body.insertAdjacentHTML('beforeend', modalHtml);
+}
+
+window.saveMenuItem = async function(id, modalId) {
+    const name = document.getElementById('itemName').value;
+    const catId = document.getElementById('itemCatId').value;
+    const price = document.getElementById('itemPrice').value;
+    const desc = document.getElementById('itemDesc').value;
+    const isActive = document.getElementById('itemActive').checked;
+    
+    if(!name || !price) return showToast('Lütfen zorunlu alanları doldurun.', 'error');
+    if(price <= 0) return showToast('Fiyat 0 veya daha az olamaz.', 'error');
+
+    const file = document.getElementById('itemImage').files[0];
+    const fd = new FormData();
+    fd.append('name', name);
+    fd.append('categoryId', catId);
+    fd.append('price', price);
+    if(desc) fd.append('description', desc);
+    fd.append('isActive', isActive);
+    if(file) fd.append('image', file);
+
+    try {
+        const url = id ? `/api/menu/items/${id}` : '/api/menu/items';
+        const method = id ? 'PUT' : 'POST';
+        const res = await apiCall(url, { method, body: fd }, false);
+        if(!res.ok) {
+            const err = await res.json();
+            throw new Error(err.message || 'Hata');
+        }
+        showToast(id ? 'Ürün güncellendi.' : 'Ürün başarıyla eklendi.', 'success');
+        document.getElementById(modalId).remove();
+        
+        // Reload category items
+        if(window.activeMenuCategory == catId) {
+            await loadMenuItems(catId);
+        }
+        loadMenuCategories(); // to update counts
+        loadMenuRecentItems();
+    } catch(e) {
+        showToast(e.message || 'Bir hata oluştu.', 'error');
+    }
+}
+
+window.deleteMenuItem = async function(id, modalId) {
+    if(confirm('Bu ürünü silmek istediğine emin misin?\nBu işlem geri alınamaz.')) {
+        try {
+            await apiCall(`/api/menu/items/${id}`, { method: 'DELETE' });
+            showToast('Ürün silindi.', 'success');
+            document.getElementById(modalId).remove();
+            
+            if(window.activeMenuCategory) {
+                await loadMenuItems(window.activeMenuCategory);
+            }
+            loadMenuCategories(); // to update counts
+            loadMenuRecentItems();
+        } catch(e) {
+            showToast('Bir hata oluştu.', 'error');
+        }
+    }
+}
+
+
+let myCampaigns = [];
+
+async function fetchMyCampaigns() {
+    try {
+        const res = await fetch('/api/campaigns/my', { headers: getAuthHeaders(), credentials: 'same-origin' });
+        if (res.ok) {
+            myCampaigns = await res.json();
+            return myCampaigns;
+        }
+    } catch (e) { console.error("Error fetching my campaigns", e); }
+    return [];
+}
+
+async function renderBusinessCampaigns() {
+    await fetchMyCampaigns();
+    
+    let activeCampaigns = myCampaigns.filter(c => c.status === "Active");
+    let upcomingCampaigns = myCampaigns.filter(c => c.status === "Upcoming");
+    let finishedCampaigns = myCampaigns.filter(c => c.status === "Finished");
+    let totalViews = myCampaigns.reduce((sum, c) => sum + (c.viewCount || 0), 0);
+
+    let recentCampaigns = [];
+    if (activeCampaigns.length > 0) recentCampaigns.push(activeCampaigns[0]);
+    if (upcomingCampaigns.length > 0) recentCampaigns.push(upcomingCampaigns[0]);
+    if (finishedCampaigns.length > 0) recentCampaigns.push(finishedCampaigns[0]);
+    
+    // If we don't have exactly 3, just take first 3 from all
+    if (recentCampaigns.length < 3) {
+        recentCampaigns = [...new Set([...recentCampaigns, ...myCampaigns])].slice(0, 3);
+    }
+
+    const campaignSummaryHtml = recentCampaigns.length > 0 
+        ? recentCampaigns.map(c => `
+            <div class="campaign-summary-card" style="position: relative; border-radius: 12px; overflow: hidden; background: var(--surface-primary); box-shadow: 0 4px 6px var(--shadow-color, rgba(0,0,0,0.05)); border: 1px solid var(--border-primary); display: flex; flex-direction: column;">
+                <div style="height: 140px; background-image: url('${c.imageUrl || ''}'); background-size: cover; background-position: center; background-color: var(--surface-secondary); position: relative;">
+                    <div style="position: absolute; top: 12px; left: 12px; background: ${c.status === 'Active' ? '#10b981' : (c.status === 'Upcoming' ? '#3b82f6' : '#64748b')}; color: white; padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: 600; display: flex; align-items: center; gap: 4px;">
+                        <div style="width: 6px; height: 6px; background: white; border-radius: 50%;"></div>
+                        ${c.status === 'Active' ? 'Aktif' : (c.status === 'Upcoming' ? 'Yakında' : 'Tamamlandı')}
+                    </div>
+                    ${c.badgeText ? `<div style="position: absolute; top: 12px; right: 12px; background: #f43f5e; color: white; padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: 600;">${c.badgeText}</div>` : ''}
+                </div>
+                <div style="padding: 16px; flex: 1; display: flex; flex-direction: column;">
+                    <h3 style="margin: 0 0 6px 0; font-size: 16px; font-weight: 600; color: var(--text-primary);">${c.title}</h3>
+                    <p style="margin: 0 0 12px 0; font-size: 13px; color: var(--text-secondary); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${c.description || ''}</p>
+                    <div style="margin-top: auto; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+                        ${new Date(c.startDate).toLocaleDateString('tr-TR', {day: 'numeric', month: 'short', year: 'numeric'})} - ${new Date(c.endDate).toLocaleDateString('tr-TR', {day: 'numeric', month: 'short', year: 'numeric'})}
+                    </div>
+                    <div style="display: flex; gap: 16px; border-top: 1px solid var(--border-primary); padding-top: 12px;">
+                        <div style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-primary); font-weight: 500;">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                            <div>${c.viewCount || 0}<div style="font-size: 10px; color: var(--text-muted); font-weight: 400;">Görüntülenme</div></div>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-primary); font-weight: 500;">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path><line x1="4" y1="22" x2="4" y2="15"></line></svg>
+                            <div>${c.usageCount || 0}<div style="font-size: 10px; color: var(--text-muted); font-weight: 400;">Kupon Kullanımı</div></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `).join('')
+        : `<div style="grid-column: 1 / -1; text-align: center; padding: 40px; background: var(--surface-secondary); border-radius: 12px; border: 1px dashed var(--border-primary); color: var(--text-muted);">
+            Henüz kampanya oluşturmadınız.<br>
+            <button class="primary-button" onclick="openCampaignFormModal()" style="margin-top: 16px; padding: 8px 16px; border-radius: 8px;">Yeni Kampanya Oluştur</button>
+           </div>`;
+
+    app.innerHTML = `<div class="app-shell" style="background: var(--bg-primary); min-height: 100vh;">
+        ${topbar()}
+        <main class="content-page" style="padding: 24px; max-width: 1200px; margin: 0 auto; padding-bottom: 100px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; background: var(--surface-primary); border: 1px solid var(--border-primary); padding: 20px 24px; border-radius: 16px; box-shadow: 0 1px 3px var(--shadow-color, rgba(0,0,0,0.05));">
+                <div style="display: flex; gap: 16px; align-items: center;">
+                    <div style="width: 48px; height: 48px; background: #6366f1; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: white;">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>
+                    </div>
+                    <div>
+                        <h1 style="margin: 0 0 4px 0; font-size: 24px; color: var(--text-primary);">Kampanyalar</h1>
+                        <p style="margin: 0; color: var(--text-muted); font-size: 14px;">İşletmenizi öne çıkaracak kampanyalar oluşturun ve yönetin.</p>
+                    </div>
+                </div>
+                <button class="primary-button" onclick="openCampaignFormModal()" style="background: #6366f1; border: none; padding: 12px 24px; border-radius: 8px; color: white; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 8px; box-shadow: 0 4px 6px rgba(99, 102, 241, 0.2);">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                    Yeni Kampanya
+                </button>
+            </div>
+
+            <!-- 4 Summary Cards -->
+            <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 24px;">
+                <div style="background: rgba(16, 185, 129, 0.12); padding: 20px; border-radius: 12px; border: 1px solid rgba(16, 185, 129, 0.3); display: flex; align-items: center; gap: 16px;">
+                    <div style="width: 40px; height: 40px; background: rgba(16, 185, 129, 0.2); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #34d399; box-shadow: 0 2px 4px rgba(0,0,0,0.05);"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon></svg></div>
+                    <div>
+                        <div style="font-size: 24px; font-weight: 700; color: #34d399; line-height: 1;">${activeCampaigns.length}</div>
+                        <div style="font-size: 14px; font-weight: 600; color: #34d399; margin-top: 4px;">Aktif Kampanyalar</div>
+                        <div style="font-size: 11px; color: #34d399; opacity: 0.8;">Şu anda yayında</div>
+                    </div>
+                </div>
+                <div style="background: rgba(59, 130, 246, 0.12); padding: 20px; border-radius: 12px; border: 1px solid rgba(59, 130, 246, 0.3); display: flex; align-items: center; gap: 16px;">
+                    <div style="width: 40px; height: 40px; background: rgba(59, 130, 246, 0.2); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #60a5fa; box-shadow: 0 2px 4px rgba(0,0,0,0.05);"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg></div>
+                    <div>
+                        <div style="font-size: 24px; font-weight: 700; color: #60a5fa; line-height: 1;">${upcomingCampaigns.length}</div>
+                        <div style="font-size: 14px; font-weight: 600; color: #60a5fa; margin-top: 4px;">Yaklaşan Kampanyalar</div>
+                        <div style="font-size: 11px; color: #60a5fa; opacity: 0.8;">Yakında başlayacak</div>
+                    </div>
+                </div>
+                <div style="background: var(--surface-primary); padding: 20px; border-radius: 12px; border: 1px solid var(--border-primary); display: flex; align-items: center; gap: 16px;">
+                    <div style="width: 40px; height: 40px; background: var(--surface-secondary); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--text-muted); box-shadow: 0 2px 4px rgba(0,0,0,0.05);"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg></div>
+                    <div>
+                        <div style="font-size: 24px; font-weight: 700; color: var(--text-muted); line-height: 1;">${finishedCampaigns.length}</div>
+                        <div style="font-size: 14px; font-weight: 600; color: var(--text-muted); margin-top: 4px;">Biten Kampanyalar</div>
+                        <div style="font-size: 11px; color: var(--text-muted); opacity: 0.8;">Tamamlanan kampanyalar</div>
+                    </div>
+                </div>
+                <div style="background: rgba(67, 190, 219, 0.12); padding: 20px; border-radius: 12px; border: 1px solid rgba(67, 190, 219, 0.3); display: flex; align-items: center; gap: 16px;">
+                    <div style="width: 40px; height: 40px; background: rgba(67, 190, 219, 0.2); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--accent-primary); box-shadow: 0 2px 4px rgba(0,0,0,0.05);"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg></div>
+                    <div>
+                        <div style="font-size: 24px; font-weight: 700; color: var(--accent-primary); line-height: 1;">${totalViews.toLocaleString('tr-TR')}</div>
+                        <div style="font-size: 14px; font-weight: 600; color: var(--accent-primary); margin-top: 4px;">Toplam Görüntülenme</div>
+                        <div style="font-size: 11px; color: var(--accent-primary); opacity: 0.8;">Tüm kampanyalarınız</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Status Buttons to Open Modals -->
+            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 32px;">
+                <button onclick="openCampaignListModal('Active')" style="background: var(--surface-primary); border: 1px solid var(--border-primary); padding: 16px; border-radius: 12px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 16px; font-weight: 600; color: var(--text-primary); transition: all 0.2s; box-shadow: 0 1px 2px var(--shadow-color, rgba(0,0,0,0.05));" onmouseover="this.style.borderColor='var(--accent-primary)'" onmouseout="this.style.borderColor='var(--border-primary)'">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon></svg>
+                    Aktif Kampanyalar (${activeCampaigns.length})
+                </button>
+                <button onclick="openCampaignListModal('Upcoming')" style="background: var(--surface-primary); border: 1px solid var(--border-primary); padding: 16px; border-radius: 12px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 16px; font-weight: 600; color: var(--text-primary); transition: all 0.2s; box-shadow: 0 1px 2px var(--shadow-color, rgba(0,0,0,0.05));" onmouseover="this.style.borderColor='var(--accent-primary)'" onmouseout="this.style.borderColor='var(--border-primary)'">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                    Yaklaşan Kampanyalar (${upcomingCampaigns.length})
+                </button>
+                <button onclick="openCampaignListModal('Finished')" style="background: var(--surface-primary); border: 1px solid var(--border-primary); padding: 16px; border-radius: 12px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 16px; font-weight: 600; color: var(--text-primary); transition: all 0.2s; box-shadow: 0 1px 2px var(--shadow-color, rgba(0,0,0,0.05));" onmouseover="this.style.borderColor='var(--accent-primary)'" onmouseout="this.style.borderColor='var(--border-primary)'">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+                    Biten Kampanyalar (${finishedCampaigns.length})
+                </button>
+            </div>
+
+            <!-- Campaign Summary -->
+            <div style="background: var(--surface-primary); border: 1px solid var(--border-primary); border-radius: 16px; padding: 24px; box-shadow: 0 1px 3px var(--shadow-color, rgba(0,0,0,0.05));">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
+                    <div>
+                        <h2 style="margin: 0 0 4px 0; font-size: 20px; color: var(--text-primary);">Kampanya Özetin</h2>
+                        <p style="margin: 0; color: var(--text-muted); font-size: 14px;">Son kampanyalarınızdan bazıları.</p>
+                    </div>
+                    ${myCampaigns.length > 0 ? `<button onclick="openCampaignListModal('All')" style="background: var(--surface-secondary); border: 1px solid var(--border-primary); padding: 8px 16px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--text-primary); cursor: pointer; display: flex; align-items: center; gap: 6px;">Tümünü Gör <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"></polyline></svg></button>` : ''}
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px;">
+                    ${campaignSummaryHtml}
+                </div>
+            </div>
+
+        </main>
+        ${bottomNav("campaigns", "business")}
+    </div>`;
+
+    bindGlobalActions();
+}
+
+// Global modal reference to prevent scrolling behind
+let activeModals = [];
+
+function createModalLayout(title, content, width = "600px", description = "") {
+    const modal = document.createElement("div");
+    modal.className = "modal-overlay";
+    modal.style.cssText = "position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.6); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; z-index: 9999; opacity: 0; transition: opacity 0.2s;";
+    
+    modal.innerHTML = `
+        <div class="modal-content" style="background: var(--surface-primary, #ffffff); color: var(--text-primary, #0f172a); border: 1px solid var(--border-primary, #e2e8f0); width: 100%; max-width: ${width}; max-height: 90vh; border-radius: 16px; box-shadow: 0 20px 25px -5px var(--shadow-color, rgba(0,0,0,0.15)); display: flex; flex-direction: column; overflow: hidden; transform: scale(0.95); transition: transform 0.2s;">
+            <div style="padding: 20px 24px; border-bottom: 1px solid var(--border-primary, #e2e8f0); display: flex; justify-content: space-between; align-items: flex-start; background: var(--surface-secondary, #f8fafc);">
+                <div>
+                    <h2 style="margin: 0 0 4px 0; font-size: 18px; color: var(--text-primary, #0f172a);">${title}</h2>
+                    ${description ? `<p style="margin: 0; font-size: 13px; color: var(--text-muted, #64748b);">${description}</p>` : ''}
+                </div>
+                <button class="modal-close" style="background: transparent; border: none; font-size: 20px; color: var(--text-muted, #64748b); cursor: pointer; padding: 4px;">&times;</button>
+            </div>
+            <div style="padding: 24px; overflow-y: auto; flex: 1;">
+                ${content}
+            </div>
+        </div>
+    `;
+
+    document.body.appendChild(modal);
+    document.body.style.overflow = "hidden";
+    activeModals.push(modal);
+
+    setTimeout(() => {
+        modal.style.opacity = "1";
+        modal.querySelector('.modal-content').style.transform = "scale(1)";
+    }, 10);
+
+    const closeFn = () => {
+        modal.style.opacity = "0";
+        modal.querySelector('.modal-content').style.transform = "scale(0.95)";
+        setTimeout(() => {
+            modal.remove();
+            activeModals.pop();
+            if (activeModals.length === 0) document.body.style.overflow = "";
+        }, 200);
+    };
+
+    modal.querySelector('.modal-close').addEventListener('click', closeFn);
+    modal.addEventListener('click', (e) => { if (e.target === modal) closeFn(); });
+
+    return { modal, closeFn };
+}
+
+function openCampaignListModal(statusParam) {
+    let list = myCampaigns;
+    let title = "Tüm Kampanyalar";
+    let desc = "İşletmenize ait tüm kampanyalar.";
+
+    if (statusParam === "Active") {
+        list = myCampaigns.filter(c => c.status === "Active");
+        title = "Aktif Kampanyalar";
+        desc = "Şu anda yayında olan kampanyalarınız.";
+    } else if (statusParam === "Upcoming") {
+        list = myCampaigns.filter(c => c.status === "Upcoming");
+        title = "Yaklaşan Kampanyalar";
+        desc = "Henüz başlamamış, yakında yayına girecek kampanyalarınız.";
+    } else if (statusParam === "Finished") {
+        list = myCampaigns.filter(c => c.status === "Finished");
+        title = "Biten Kampanyalar";
+        desc = "Süresi dolmuş kampanyalarınız.";
+    }
+
+    let contentHtml = "";
+    if (list.length === 0) {
+        contentHtml = `<div style="text-align: center; padding: 40px; color: var(--text-muted, #64748b);">${statusParam === 'Active' ? 'Şu anda aktif kampanyanız bulunmuyor.' : (statusParam === 'Upcoming' ? 'Yaklaşan kampanya bulunmuyor.' : (statusParam === 'Finished' ? 'Biten kampanya bulunmuyor.' : 'Kampanya bulunmuyor.'))}</div>`;
+    } else {
+        contentHtml = `<div style="display: flex; flex-direction: column; gap: 12px;">` + list.map(c => `
+            <div style="display: flex; align-items: center; gap: 16px; border: 1px solid var(--border-primary, #e2e8f0); padding: 12px; border-radius: 12px; background: var(--surface-primary, #fff);">
+                <div style="width: 80px; height: 60px; background-color: var(--surface-secondary, #f1f5f9); background-image: url('${c.imageUrl || ''}'); background-size: cover; background-position: center; border-radius: 8px;"></div>
+                <div style="flex: 1;">
+                    <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
+                        <span style="background: ${c.status === 'Active' ? '#10b981' : (c.status === 'Upcoming' ? '#3b82f6' : (c.status === 'Finished' ? '#64748b' : '#f59e0b'))}; color: white; padding: 2px 8px; border-radius: 12px; font-size: 10px; font-weight: 600;">${c.status === 'Active' ? 'Aktif' : (c.status === 'Upcoming' ? 'Yakında' : (c.status === 'Finished' ? 'Tamamlandı' : 'Pasif'))}</span>
+                        <h4 style="margin: 0; font-size: 15px; color: var(--text-primary, #1e293b);">${c.title}</h4>
+                    </div>
+                    <div style="font-size: 12px; color: var(--text-muted, #64748b);">${new Date(c.startDate).toLocaleDateString('tr-TR')} - ${new Date(c.endDate).toLocaleDateString('tr-TR')}</div>
+                </div>
+                <div style="display: flex; gap: 8px;">
+                    <button onclick="openCampaignFormModal(${c.id})" style="background: var(--surface-secondary, #f1f5f9); border: 1px solid var(--border-primary, transparent); color: var(--accent-primary, #3b82f6); width: 32px; height: 32px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background 0.2s;" title="Düzenle"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg></button>
+                    <button onclick="confirmCampaignDelete(${c.id})" style="background: var(--danger-background, #fff1f2); border: 1px solid var(--border-primary, transparent); color: var(--danger-text, #e11d48); width: 32px; height: 32px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background 0.2s;" title="Sil"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></button>
+                </div>
+            </div>
+        `).join('') + `</div>`;
+    }
+
+    const footer = `<div style="margin-top: 24px; text-align: right;"><button class="outline-button" onclick="this.closest('.modal-overlay').querySelector('.modal-close').click()" style="padding: 8px 16px;">Kapat</button></div>`;
+    
+    createModalLayout(title, contentHtml + footer, "700px", desc);
+}
+
+function confirmCampaignDelete(id) {
+    const content = `
+        <div style="text-align: center; padding: 16px 0;">
+            <div style="width: 64px; height: 64px; background: var(--danger-background, #fff1f2); color: var(--danger-text, #e11d48); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px auto;">
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+            </div>
+            <h3 style="margin: 0 0 8px 0; font-size: 18px; color: var(--text-primary, #0f172a);">Kampanya silinsin mi?</h3>
+            <p style="margin: 0; color: var(--text-muted, #64748b); font-size: 14px;">Bu işlem geri alınamaz.</p>
+        </div>
+        <div style="display: flex; gap: 12px; justify-content: center; margin-top: 24px;">
+            <button class="outline-button" onclick="this.closest('.modal-overlay').querySelector('.modal-close').click()" style="flex: 1; padding: 10px;">Vazgeç</button>
+            <button class="primary-button" onclick="executeDeleteCampaign(${id}, this)" style="flex: 1; padding: 10px; background: #e11d48; border-color: #e11d48;">Sil</button>
+        </div>
+    `;
+    createModalLayout("Silme Onayı", content, "400px");
+}
+
+async function executeDeleteCampaign(id, btn) {
+    btn.disabled = true;
+    btn.textContent = "Siliniyor...";
+    try {
+        const res = await fetch('/api/campaigns/' + id, {
+            method: 'DELETE',
+            headers: getAuthHeaders(),
+            credentials: 'same-origin'
+        });
+        if (res.ok) {
+            showToast("Kampanya başarıyla silindi", "success");
+            btn.closest('.modal-overlay').querySelector('.modal-close').click();
+            // close any open list modals
+            activeModals.forEach(m => {
+                if (m.querySelector('h2').textContent.includes("Kampanyalar")) {
+                    m.querySelector('.modal-close').click();
+                }
+            });
+            renderBusinessCampaigns(); // Refresh page without reload
+        } else {
+            showToast("Silme işlemi başarısız", "error");
+            btn.disabled = false;
+            btn.textContent = "Sil";
+        }
+    } catch (e) {
+        console.error(e);
+        showToast("Bir hata oluştu", "error");
+        btn.disabled = false;
+        btn.textContent = "Sil";
+    }
+}
+
+function openCampaignFormModal(id = null) {
+    const isEdit = id !== null;
+    const campaign = isEdit ? myCampaigns.find(c => c.id === id) : {};
+    
+    // Format dates for input[type=date]
+    let startDateStr = "";
+    let endDateStr = "";
+    if (campaign.startDate) {
+        const d = new Date(campaign.startDate);
+        startDateStr = d.toISOString().split('T')[0];
+    }
+    if (campaign.endDate) {
+        const d = new Date(campaign.endDate);
+        endDateStr = d.toISOString().split('T')[0];
+    }
+
+    const formHtml = `
+        <form id="campaignForm" onsubmit="submitCampaignForm(event, ${id})">
+            <div style="display: flex; flex-direction: column; gap: 16px;">
+                <div>
+                    <label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-secondary, #334155); margin-bottom: 6px;">Kampanya Adı *</label>
+                    <input type="text" name="title" required value="${campaign.title || ''}" class="form-input" style="width: 100%; padding: 10px 12px; border: 1px solid var(--input-border, #cbd5e1); background: var(--input-background, #ffffff); color: var(--text-primary, #0f172a); border-radius: 8px; font-size: 14px;">
+                </div>
+                <div>
+                    <label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-secondary, #334155); margin-bottom: 6px;">Açıklama</label>
+                    <textarea name="description" rows="3" class="form-input" style="width: 100%; padding: 10px 12px; border: 1px solid var(--input-border, #cbd5e1); background: var(--input-background, #ffffff); color: var(--text-primary, #0f172a); border-radius: 8px; font-size: 14px;">${campaign.description || ''}</textarea>
+                </div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+                    <div>
+                        <label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-secondary, #334155); margin-bottom: 6px;">Kampanya Türü</label>
+                        <select name="campaignType" class="form-input" style="width: 100%; padding: 10px 12px; border: 1px solid var(--input-border, #cbd5e1); background: var(--input-background, #ffffff); color: var(--text-primary, #0f172a); border-radius: 8px; font-size: 14px;">
+                            <option value="Discount" ${campaign.campaignType === 'Discount' ? 'selected' : ''}>İndirim</option>
+                            <option value="SpecialMenu" ${campaign.campaignType === 'SpecialMenu' ? 'selected' : ''}>Özel Menü</option>
+                            <option value="Buy1Get1" ${campaign.campaignType === 'Buy1Get1' ? 'selected' : ''}>2 Al 1 Öde</option>
+                            <option value="Coupon" ${campaign.campaignType === 'Coupon' ? 'selected' : ''}>Kupon</option>
+                            <option value="Other" ${campaign.campaignType === 'Other' ? 'selected' : ''}>Diğer</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-secondary, #334155); margin-bottom: 6px;">Etiket (Örn: %20 İndirim)</label>
+                        <input type="text" name="badgeText" value="${campaign.badgeText || ''}" class="form-input" style="width: 100%; padding: 10px 12px; border: 1px solid var(--input-border, #cbd5e1); background: var(--input-background, #ffffff); color: var(--text-primary, #0f172a); border-radius: 8px; font-size: 14px;">
+                    </div>
+                </div>
+                <div>
+                    <label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-secondary, #334155); margin-bottom: 6px;">İndirim Oranı (%)</label>
+                    <input type="number" name="discountRate" min="0" max="100" value="${campaign.discountRate || ''}" class="form-input" style="width: 100%; padding: 10px 12px; border: 1px solid var(--input-border, #cbd5e1); background: var(--input-background, #ffffff); color: var(--text-primary, #0f172a); border-radius: 8px; font-size: 14px;">
+                </div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+                    <div>
+                        <label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-secondary, #334155); margin-bottom: 6px;">Başlangıç Tarihi *</label>
+                        <input type="date" name="startDate" required value="${startDateStr}" class="form-input" style="width: 100%; padding: 10px 12px; border: 1px solid var(--input-border, #cbd5e1); background: var(--input-background, #ffffff); color: var(--text-primary, #0f172a); border-radius: 8px; font-size: 14px;">
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-secondary, #334155); margin-bottom: 6px;">Bitiş Tarihi *</label>
+                        <input type="date" name="endDate" required value="${endDateStr}" class="form-input" style="width: 100%; padding: 10px 12px; border: 1px solid var(--input-border, #cbd5e1); background: var(--input-background, #ffffff); color: var(--text-primary, #0f172a); border-radius: 8px; font-size: 14px;">
+                    </div>
+                </div>
+                <div>
+                    <label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-secondary, #334155); margin-bottom: 6px;">Görsel Yükle (Zorunlu Değil)</label>
+                    <input type="file" name="image" accept=".jpg,.jpeg,.png,.webp" class="form-input" style="width: 100%; padding: 8px; border: 1px dashed var(--input-border, #cbd5e1); background: var(--input-background, #ffffff); color: var(--text-primary, #0f172a); border-radius: 8px; font-size: 13px;">
+                    ${campaign.imageUrl ? `<div style="margin-top: 8px; font-size: 12px; color: var(--text-muted, #64748b);">Mevcut görsel yüklü. Değiştirmek isterseniz yeni dosya seçin.</div>` : ''}
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px; margin-top: 8px;">
+                    <input type="checkbox" name="isActive" id="isActiveCheck" ${campaign.isActive === false ? '' : 'checked'} style="width: 16px; height: 16px; cursor: pointer;">
+                    <label for="isActiveCheck" style="font-size: 14px; font-weight: 500; color: var(--text-secondary, #334155); cursor: pointer;">Kampanya Aktif (Yayında)</label>
+                </div>
+            </div>
+            <div style="display: flex; gap: 12px; justify-content: flex-end; margin-top: 32px; border-top: 1px solid var(--border-primary, #e2e8f0); padding-top: 16px;">
+                <button type="button" class="outline-button" onclick="this.closest('.modal-overlay').querySelector('.modal-close').click()" style="padding: 10px 20px;">İptal</button>
+                <button type="submit" class="primary-button" id="campaignSubmitBtn" style="padding: 10px 24px;">${isEdit ? 'Güncelle' : 'Kaydet'}</button>
+            </div>
+        </form>
+    `;
+    createModalLayout(isEdit ? "Kampanya Düzenle" : "Yeni Kampanya Oluştur", formHtml, "550px");
+}
+
+async function submitCampaignForm(e, id) {
+    e.preventDefault();
+    const form = e.target;
+    const btn = document.getElementById('campaignSubmitBtn');
+    btn.disabled = true;
+    btn.textContent = "Kaydediliyor...";
+
+    const formData = new FormData(form);
+    
+    // Date validation
+    const start = new Date(formData.get('startDate'));
+    const end = new Date(formData.get('endDate'));
+    if (start > end) {
+        showToast("Başlangıç tarihi bitiş tarihinden büyük olamaz", "error");
+        btn.disabled = false;
+        btn.textContent = id ? "Güncelle" : "Kaydet";
+        return;
+    }
+
+    // Convert checkbox to boolean value for backend if needed
+    formData.set('isActive', form.querySelector('#isActiveCheck').checked);
+
+    const isEdit = id !== null;
+    const url = isEdit ? '/api/campaigns/' + id : '/api/campaigns';
+    const method = isEdit ? 'PUT' : 'POST';
+
+    try {
+        const res = await fetch(url, {
+            method: method,
+            headers: getAuthHeaders(),
+            credentials: 'same-origin',
+            body: formData
+        });
+
+        if (res.ok) {
+            showToast(isEdit ? "Kampanya güncellendi" : "Kampanya oluşturuldu", "success");
+            btn.closest('.modal-overlay').querySelector('.modal-close').click();
+            
+            // if we are editing from within a list modal, close it too
+            activeModals.forEach(m => {
+                if (m.querySelector('h2').textContent.includes("Kampanyalar")) {
+                    m.querySelector('.modal-close').click();
+                }
+            });
+
+            renderBusinessCampaigns(); // Refresh page without reload
+        } else {
+            const errorText = await res.text();
+            console.error("API Hatası:", errorText);
+            let errorMessage = "İşlem başarısız";
+            try {
+                const data = JSON.parse(errorText);
+                errorMessage = data.Message || data.title || errorMessage;
+            } catch (parseErr) {
+                // Not JSON
+            }
+            showToast(errorMessage, "error");
+            btn.disabled = false;
+            btn.textContent = isEdit ? "Güncelle" : "Kaydet";
+        }
+    } catch (err) {
+        console.error("Yakalanan Hata:", err);
+        showToast("Kampanya oluşturulamadı. Lütfen tekrar deneyin.", "error");
+        btn.disabled = false;
+        btn.textContent = isEdit ? "Güncelle" : "Kaydet";
+    }
+}
+
+
+// ==========================================
+// SEMANTIC & BACKWARD COMPATIBILITY ALIASES
+// ==========================================
+window.initTheme = function() { if (window.applyTheme && window.getThemePreference) window.applyTheme(window.getThemePreference()); };
+window.setTheme = function(pref) { if (window.setThemePreference) window.setThemePreference(pref); };
+window.renderBusinessDetail = function() { return renderBusiness(); };
+window.renderBusinessMenu = function() { if (typeof renderMenu === 'function') return renderMenu(); };

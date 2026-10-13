@@ -1,0 +1,138 @@
+diff --git a/Yerbul.Web/wwwroot/js/app.js b/Yerbul.Web/wwwroot/js/app.js
+index 2e9ff22..44ce283 100644
+--- a/Yerbul.Web/wwwroot/js/app.js
++++ b/Yerbul.Web/wwwroot/js/app.js
+@@ -869,10 +869,7 @@ function pillSet(title, items, extra = "", selectedValue = null) {
+ function interest(id, name, image, isSelected = false) {
+     const style = image ? ` style="background-image:url('${image}')"` : "";
+     return `<button class="interest-card ${isSelected ? 'selected' : ''}" type="button" data-id="${id}" data-name="${name}">
+-        <span class="interest-card-inner">
+-            <span class="interest-face interest-front"><span>${name}</span></span>
+-            <span class="interest-face interest-back"${style}><span>${name}</span><span class="check">${icons.check}</span></span>
+-        </span>
++        <span>${name}</span>
+     </button>`;
+ }
+ 
+@@ -1764,10 +1761,7 @@ function openYeriLoginModal() {
+ }
+ 
+ function yeriMascot() {
+-    return `<aside class="yeri-mascot" aria-label="Yeri asistan">
+-        <model-viewer src="/yeri.glb" autoplay style="width: 100%; height: 100%; background-color: transparent;"></model-viewer>
+-        <div class="yeri-name">Yeri</div>
+-    </aside>`;
++    return "";
+ }
+ 
+ async function renderBusiness() {
+@@ -2049,6 +2043,9 @@ async function renderProfile() {
+                     ${favListHtml}
+                 </div>
+                 
++                <h1 style="margin-bottom: 16px; font-size: 20px; color: var(--primary-dark);">Kaydedilen Kampanyalar</h1>
++                <div id="profile-saved-campaigns" style="margin-bottom: 40px;"></div>
++
+                 <h1 style="margin-bottom: 16px; font-size: 20px; color: var(--primary-dark);">Tercihlerim</h1>
+                 <div class="preferences-section" style="background: #fff; padding: 20px; border-radius: 12px; border: 1px solid var(--line);">
+                     <style>
+@@ -2060,15 +2057,28 @@ async function renderProfile() {
+                         .compact-preferences input { padding: 8px 12px; font-size: 13px; height: 38px; }
+                         .compact-preferences-cats { grid-column: 1 / -1; }
+                         .compact-preferences-cats .interest-grid { display: flex; flex-wrap: wrap; gap: 8px; grid-template-columns: none; }
+-                        .compact-preferences-cats .interest-card { width: auto; height: auto; aspect-ratio: auto; border-radius: 20px; padding: 6px 16px; border: 1px solid var(--line); background: #f8fafc; }
+-                        .compact-preferences-cats .interest-card.selected { background: var(--primary-light); border-color: var(--primary); }
+-                        .compact-preferences-cats .interest-card-inner { position: static; width: auto; height: auto; }
+-                        .compact-preferences-cats .interest-face { position: static; width: auto; height: auto; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 500; color: #475569; background: none; box-shadow: none; padding: 0; border: none; }
+-                        .compact-preferences-cats .interest-back { display: none; }
+-                        .compact-preferences-cats .interest-card.selected .interest-back { display: flex; color: var(--primary-dark); }
+-                        .compact-preferences-cats .interest-card.selected .interest-front { display: none; }
+-                        .compact-preferences-cats .interest-face span { margin-top: 0; }
+-                        .compact-preferences-cats .interest-face .check { width: 14px; height: 14px; margin-left: 6px; background: var(--primary-dark); }
++                        .compact-preferences-cats .interest-card {
++                            display: inline-flex;
++                            align-items: center;
++                            justify-content: center;
++                            padding: 6px 12px;
++                            border-radius: 8px;
++                            border: 1px solid var(--line);
++                            background: #fff;
++                            color: var(--text);
++                            font-size: 13px;
++                            font-weight: 500;
++                            height: 36px;
++                            transition: all 0.2s;
++                        }
++                        .compact-preferences-cats .interest-card:hover {
++                            background: #f8fafc;
++                        }
++                        .compact-preferences-cats .interest-card.selected {
++                            background: #e8f8fd;
++                            border-color: var(--blue);
++                            color: var(--text);
++                        }
+                     </style>
+                     <form id="preferences-form">
+                         <div class="compact-preferences">
+@@ -2093,6 +2103,10 @@ async function renderProfile() {
+         ${bottomNav("profile")}
+     </div>`;
+     bindGlobalActions();
++    
++    if (typeof window.fetchAndRenderSavedCampaigns === 'function') {
++        window.fetchAndRenderSavedCampaigns(1);
++    }
+ 
+     bindPillGroups();
+     fetch('/api/categories').then(r => r.json()).then(cats => {
+@@ -2223,7 +2237,10 @@ async function renderCampaigns() {
+     fetch('/api/categories').then(r => r.json()).then(cats => {
+         const filters = document.getElementById('dynamic-campaign-filters');
+         if(filters) {
+-            cats.forEach(c => {
++            const displayCats = cats.slice(0, 4);
++            const otherCats = cats.slice(4);
++            
++            displayCats.forEach(c => {
+                 const btn = document.createElement('button');
+                 btn.className = 'filter-chip';
+                 btn.dataset.category = c.name;
+@@ -2235,6 +2252,29 @@ async function renderCampaigns() {
+                 });
+                 filters.appendChild(btn);
+             });
++            
++            if (otherCats.length > 0) {
++                const dropdownHtml = `
++                    <div style="position:relative;" class="more-dropdown-container">
++                        <button class="filter-chip more" onclick="this.nextElementSibling.classList.toggle('show'); event.stopPropagation();">Daha Fazlası ${icons.chevron}</button>
++                        <div class="more-dropdown" style="display:none; position:absolute; top:100%; right:0; background:#fff; box-shadow:0 4px 12px rgba(0,0,0,0.1); border-radius:8px; padding:8px; z-index:100; min-width:150px; flex-direction:column; gap:4px;">
++                            ${otherCats.map(c => `<button class="filter-chip outline-button" data-category="${c.name}" onclick="
++                                document.querySelectorAll('.filter-chip').forEach(b => b.classList.remove('active'));
++                                this.classList.add('active');
++                                fetchAndRenderCampaigns('${c.name}');
++                                this.parentElement.classList.remove('show');
++                            " style="border:none; justify-content:flex-start; text-align:left; width:100%; font-size: 13px;">${c.name}</button>`).join('')}
++                        </div>
++                    </div>
++                `;
++                filters.insertAdjacentHTML('beforeend', dropdownHtml);
++            }
++        }
++    });
++
++    document.addEventListener('click', (e) => {
++        if (!e.target.closest('.more-dropdown-container')) {
++            document.querySelectorAll('.more-dropdown').forEach(d => d.classList.remove('show'));
+         }
+     });
+ 
+@@ -2254,6 +2294,8 @@ async function fetchAndRenderCampaigns(category) {
+         const campaigns = await res.json();
+         currentCampaigns = campaigns;
+         
++        await loadSavedCampaigns();
++
+         if (campaigns.length === 0) {
+             container.innerHTML = `
+                 <div class="empty-state">

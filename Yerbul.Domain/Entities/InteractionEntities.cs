@@ -32,3 +32,11 @@ public class Payment {
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
+
+public class UserBusinessVisit {
+    public int Id { get; set; }
+    public int UserId { get; set; }
+    public int BusinessId { get; set; }
+    public DateTime VisitedAt { get; set; } = DateTime.UtcNow;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}

@@ -26,6 +26,36 @@ public class BusinessesController : ControllerBase {
         return Ok(business);
     }
 
+    [HttpGet("{id}/menu")]
+    public async Task<IActionResult> GetBusinessMenu(int id, [FromServices] Yerbul.Domain.Interfaces.IMenuRepository menuRepository) {
+        var business = await _businessRepository.GetByIdAsync(id);
+        if (business == null) return NotFound(new { Message = "İşletme bulunamadı." });
+
+        var categories = await menuRepository.GetCategoriesByBusinessIdAsync(id);
+        var categoriesWithItems = new System.Collections.Generic.List<object>();
+        foreach (var cat in categories) {
+            var items = await menuRepository.GetItemsByCategoryIdAsync(cat.Id, id);
+            categoriesWithItems.Add(new {
+                cat.Id, cat.Name, cat.ImageUrl, cat.SortOrder,
+                Items = System.Linq.Enumerable.Select(items, i => new {
+                    i.Id, i.Name, i.Description, i.Price, i.ImageUrl, i.SortOrder
+                })
+            });
+        }
+
+        var allSources = await menuRepository.GetSourcesByBusinessIdAsync(id);
+        var sources = System.Linq.Enumerable.Select(allSources, s => new {
+            s.Id, s.Type, s.SourceUrl, s.OriginalFileName, s.Status,
+            Files = System.Linq.Enumerable.Select(s.Files, f => f.FilePath).ToList(),
+            FilePath = s.FilePath
+        });
+
+        return Ok(new {
+            Categories = categoriesWithItems,
+            Sources = sources
+        });
+    }
+
     [Microsoft.AspNetCore.Authorization.Authorize]
     [HttpGet("me")]
     public async Task<IActionResult> GetMyBusiness() {

@@ -32,12 +32,17 @@ builder.Services.AddScoped<IReviewRepository, ReviewRepository>();
 builder.Services.AddScoped<ITranslationQueueRepository, TranslationQueueRepository>();
 builder.Services.AddScoped<IContentTranslationRepository, ContentTranslationRepository>();
 builder.Services.AddScoped<IAIScoreRepository, AIScoreRepository>();
+builder.Services.AddScoped<IMenuRepository, MenuRepository>();
+builder.Services.AddScoped<ICampaignRepository, CampaignRepository>();
+builder.Services.AddScoped<IUserBusinessVisitRepository, UserBusinessVisitRepository>();
 // Add other repositories as needed
 
 // 3. Application Services
 builder.Services.AddHttpClient<IAIClient, GeminiAIClient>();
+
 builder.Services.AddScoped<BusinessService>();
 builder.Services.AddScoped<ReviewAIScoringService>();
+builder.Services.AddScoped<MenuService>();
 
 // 4. Hosted Services (Workers)
 if (builder.Configuration.GetValue<bool>("Workers:Translation:Enabled"))
@@ -67,15 +72,39 @@ builder.Services.AddAuthentication(options =>
         IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secretKey!))
     };
     
-    // Cookie support for JWT
+    // Cookie and Authorization Bearer header support for JWT
     options.Events = new JwtBearerEvents
     {
         OnMessageReceived = context =>
         {
-            if (context.Request.Cookies.ContainsKey("X-Access-Token"))
+            // 1. Standard Authorization header (Bearer <token>) for external API clients
+            if (context.Request.Headers.TryGetValue("Authorization", out var authHeader) && 
+                !string.IsNullOrWhiteSpace(authHeader))
             {
-                context.Token = context.Request.Cookies["X-Access-Token"];
+                var headerVal = authHeader.ToString();
+                if (headerVal.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                {
+                    context.Token = headerVal.Substring("Bearer ".Length).Trim();
+                    return Task.CompletedTask;
+                }
             }
+
+            // 2. HttpOnly Cookie support for web frontend
+            if (context.Request.Cookies.TryGetValue("X-Access-Token", out var cookieToken) &&
+                !string.IsNullOrWhiteSpace(cookieToken))
+            {
+                context.Token = cookieToken.Trim();
+            }
+            return Task.CompletedTask;
+        },
+        OnAuthenticationFailed = context =>
+        {
+            Console.WriteLine($"[DEBUG-JWT] OnAuthenticationFailed: Path={context.Request.Path}, Exception={context.Exception.GetType().Name} - {context.Exception.Message}");
+            return Task.CompletedTask;
+        },
+        OnChallenge = context =>
+        {
+            Console.WriteLine($"[DEBUG-JWT] OnChallenge: Path={context.Request.Path}, Error={context.Error}, ErrorDescription={context.ErrorDescription}");
             return Task.CompletedTask;
         }
     };
@@ -85,6 +114,7 @@ var app = builder.Build();
 
 // Configure the HTTP request pipeline.
 app.UseMiddleware<GlobalExceptionMiddleware>();
+app.UseMiddleware<AntiCsrfMiddleware>();
 
 if (!app.Environment.IsDevelopment())
 {

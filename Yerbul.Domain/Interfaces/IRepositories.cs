@@ -29,6 +29,7 @@ public interface ICampaignRepository {
     Task<IEnumerable<Campaign>> GetActiveCampaignsAsync();
     Task<int> AddAsync(Campaign campaign);
     Task UpdateAsync(Campaign campaign);
+    Task DeleteAsync(int id);
 }
 
 public interface ICategoryRepository {
@@ -66,3 +67,9 @@ public interface IAIScoreRepository {
 }
 
 // Daha fazla repository ihtiyaca göre eklenecektir.
+
+public interface IUserBusinessVisitRepository {
+    Task RecordVisitAsync(int userId, int businessId);
+    Task<IEnumerable<UserBusinessVisit>> GetRecentVisitsAsync(int userId, int limit = 10);
+    Task<IEnumerable<dynamic>> GetFrequentVisitsAsync(int userId, int limit = 10);
+}
