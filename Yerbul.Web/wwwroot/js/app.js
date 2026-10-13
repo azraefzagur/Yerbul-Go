@@ -1184,7 +1184,7 @@ async function renderHome(active = "home") {
                     </div>
                     <div class="chat-scroll" data-chat-scroll>
                         <div class="message ai">
-                            <div class="msg-content">Merhaba! İşletmenle ilgili bana danışmak istediğin bir şey var mı?<span class="msg-time">${new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</span></div>
+                            <div class="msg-content"><span data-business-source="Merhaba! İşletmenle ilgili bana danışmak istediğin bir şey var mı?">Merhaba! İşletmenle ilgili bana danışmak istediğin bir şey var mı?</span><span class="msg-time" dir="ltr">${new Date().toLocaleTimeString(userLocale(), { hour: '2-digit', minute: '2-digit' })}</span></div>
                         </div>
                     </div>
                     
@@ -1203,9 +1203,9 @@ async function renderHome(active = "home") {
                             ${businessData && businessData.logoPath ? `<img src="${businessData.logoPath}?t=${Date.now()}" style="width: 100%; height: 100%; object-fit: cover;" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" /><span style="display: none; align-items: center; justify-content: center;">${icons.building}</span>` : icons.building}
                         </div>
                         <div style="min-width: 0;">
-                            <h2 style="margin: 0; font-size: 24px; color: var(--text); overflow-wrap: anywhere;">${businessName}</h2>
+                            <h2 data-user-content style="margin: 0; font-size: 24px; color: var(--text); overflow-wrap: anywhere;">${businessName}</h2>
                             <div style="display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; font-size: 14px; color: var(--subtext);">
-                                <span style="display: flex; align-items: center; gap: 4px;">${icons.grid} ${businessCategory}</span>
+                                <span data-user-content style="display: flex; align-items: center; gap: 4px;">${icons.grid} ${businessCategory}</span>
                                 <span style="display: flex; align-items: center; gap: 4px; color: ${businessData?.isApproved ? 'var(--success-text)' : rejectionReason ? 'var(--danger-text)' : 'var(--warning-text)'};">${icons.check} ${isApprovedText}</span>
                                 ${businessData ? '<span id="dashboard-follower-count" class="follow-count" hidden></span>' : ''}
                             </div>
@@ -1219,7 +1219,7 @@ async function renderHome(active = "home") {
                             <div style="margin-bottom: 12px;">
                                 <div style="display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 13px; font-weight: 500;">
                                     <span>Tamamlanma Oranı</span>
-                                    <span>%${completionPercentage}</span>
+                                    <span>%<span data-business-number="${completionPercentage}"></span></span>
                                 </div>
                                 <div style="height: 6px; background: #EEF2F6; border-radius: 999px; overflow: hidden; border: 1px solid #D5DEE8;">
                                     <div style="height: 100%; width: ${completionPercentage}%; background: var(--primary); border-radius: 999px;"></div>
@@ -1229,7 +1229,7 @@ async function renderHome(active = "home") {
                             <ul style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px;">
                                 ${missingFields.map(field => `
                                     <li style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--subtext);">
-                                        <span style="color: #ef4444; width: 14px; height: 14px;">${icons.target || ''}</span> Eksik: ${field}
+                                        <span style="color: #ef4444; width: 14px; height: 14px;">${icons.target || ''}</span> <span>Eksik:</span> <span>${field}</span>
                                     </li>
                                 `).join('')}
                             </ul>
@@ -1305,7 +1305,8 @@ async function renderHome(active = "home") {
         if (rejectionReason) {
             const reasonLabel = document.getElementById('dashboard-approval-reason');
             if (reasonLabel) {
-                reasonLabel.textContent = `Ret gerekçesi: ${rejectionReason}`;
+                reasonLabel.innerHTML = '<span>Ret gerekçesi:</span> <span data-user-content></span>';
+                reasonLabel.querySelector('[data-user-content]').textContent = rejectionReason;
                 reasonLabel.hidden = false;
             }
         }
@@ -2148,7 +2149,7 @@ function bindGlobalActions() {
 
             const aiMsg = document.createElement("div");
             aiMsg.className = "message ai";
-            aiMsg.innerHTML = `<div class="msg-content">Yeri senin için en uygun yerleri arıyor...<span class="msg-time">${time}</span></div>`;
+            aiMsg.innerHTML = `<div class="msg-content"><span data-business-source="Yeri senin için en uygun yerleri arıyor...">Yeri senin için en uygun yerleri arıyor...</span><span class="msg-time">${time}</span></div>`;
             chatScroll.appendChild(aiMsg);
             chatScroll.scrollTop = chatScroll.scrollHeight;
             
@@ -2404,7 +2405,7 @@ function bindGlobalActions() {
             } catch (err) {
                 console.error(err);
                 const wasNearBottom = (chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight) <= 120;
-                aiMsg.querySelector(".msg-content").innerHTML = `Yeri şu anda sana cevap veremiyor. Daha sonra tekrar dener misin?<span class="msg-time">${time}</span>`;
+                aiMsg.querySelector(".msg-content").innerHTML = `<span data-business-source="Yeri şu anda sana cevap veremiyor. Daha sonra tekrar dener misin?">Yeri şu anda sana cevap veremiyor. Daha sonra tekrar dener misin?</span><span class="msg-time">${time}</span>`;
                 if (wasNearBottom) {
                     requestAnimationFrame(() => {
                         chatScroll.scrollTop = chatScroll.scrollHeight;
@@ -4728,7 +4729,8 @@ function showToast(message) {
         toast.style.cssText = "position:fixed; bottom:80px; left:50%; transform:translateX(-50%); background:#334155; color:#fff; padding:12px 24px; border-radius:30px; font-size:14px; z-index:9999; opacity:0; transition:opacity 0.3s ease; box-shadow:0 4px 12px rgba(0,0,0,0.15); pointer-events:none;";
         document.body.appendChild(toast);
     }
-    toast.innerText = window.yerbulI18n?.isUserPage() ? uiSource(message) : message;
+    toast.innerText = window.yerbulI18n?.isUserPage() ? uiSource(message) :
+        (window.yerbulI18n?.businessText(message) || message);
     toast.style.opacity = "1";
     setTimeout(() => { toast.style.opacity = "0"; }, 3000);
 }
@@ -5022,7 +5024,13 @@ function bpToggleSection(sectionId) {
     
     const titleEl = document.getElementById('bp-section-title');
     if (titleEl && activeBtn) {
-        titleEl.textContent = activeBtn.textContent.trim();
+        const sectionTitle = {
+            'bp-sec-info': 'İşletme Bilgileri', 'bp-sec-address': 'Adres & Konum',
+            'bp-sec-auth': 'Yetkili / Hesap Bilgileri', 'bp-sec-tax': 'Vergi Bilgileri',
+            'bp-sec-logo': 'İşletme Logosu'
+        }[sectionId];
+        titleEl.dataset.businessSource = sectionTitle;
+        titleEl.textContent = window.yerbulI18n?.businessText(sectionTitle) || sectionTitle;
     }
     
     if (sectionId === 'bp-sec-address') {
@@ -5080,7 +5088,7 @@ async function bpLoadInitialData() {
         const catSelect = document.getElementById("bp-category");
         catSelect.innerHTML = `<option value="">Seçiniz</option>`;
         cats.forEach(c => {
-            catSelect.innerHTML += `<option value="${c.id}">${c.name}</option>`;
+            catSelect.innerHTML += `<option data-user-content value="${c.id}">${c.name}</option>`;
         });
         
         const citySelect = document.getElementById("bp-city");
@@ -5088,8 +5096,8 @@ async function bpLoadInitialData() {
         citySelect.innerHTML = `<option value="">Seçiniz</option>`;
         taxCitySelect.innerHTML = `<option value="">Seçiniz</option>`;
         cities.forEach(c => {
-            citySelect.innerHTML += `<option value="${c.id}">${c.name}</option>`;
-            taxCitySelect.innerHTML += `<option value="${c.id}">${c.name}</option>`;
+            citySelect.innerHTML += `<option data-user-content value="${c.id}">${c.name}</option>`;
+            taxCitySelect.innerHTML += `<option data-user-content value="${c.id}">${c.name}</option>`;
         });
 
         // Profile fields
@@ -5171,7 +5179,7 @@ async function bpLoadTaxOffices(cityId, preselectName) {
         const res = await fetch(`/api/locations/cities/${cityId}/tax-offices`);
         const offices = await res.json();
         offices.forEach(o => {
-            toSelect.innerHTML += `<option value="${o.name}">${o.name}</option>`;
+            toSelect.innerHTML += `<option data-user-content value="${o.name}">${o.name}</option>`;
         });
         if(preselectName) toSelect.value = preselectName;
     } catch(e) { console.error("Tax offices load error:", e); }
@@ -5232,6 +5240,7 @@ function bpFilterNeighborhoods(q) {
         filtered.forEach(n => {
             const div = document.createElement("div");
             div.style.cssText = "padding:8px 12px; cursor:pointer; border-bottom:1px solid #f1f5f9; font-size:13px;";
+            div.dataset.userContent = '';
             div.innerText = n.name;
             div.onmouseenter = () => div.style.background = "#f1f5f9";
             div.onmouseleave = () => div.style.background = "#fff";
@@ -5372,7 +5381,7 @@ async function bpSaveAll() {
                 });
                 if (!logoRes.ok) {
                     const errData = await logoRes.json().catch(() => ({}));
-                    errors.push("Logo: " + (errData.message || "Yüklenemedi"));
+                    errors.push((window.yerbulI18n?.businessText("Logo:") || "Logo:") + " " + (errData.message || window.yerbulI18n?.businessText("Yüklenemedi") || "Yüklenemedi"));
                 }
             }
         }
@@ -5381,7 +5390,7 @@ async function bpSaveAll() {
         const tcVal = document.getElementById("bp-tc").value;
         const citySel = document.getElementById("bp-taxcity");
         let taxCityVal = citySel.options[citySel.selectedIndex]?.text;
-        if(taxCityVal === "Seçiniz") taxCityVal = null;
+        if (!citySel.value) taxCityVal = null;
         
         const profilePayload = {
             fullName: document.getElementById("bp-fullname").value || null,
@@ -5403,7 +5412,7 @@ async function bpSaveAll() {
         });
         if (!pRes.ok) {
             const errData = await pRes.json().catch(() => ({}));
-            errors.push("Yetkili bilgileri: " + (errData.message || "Kaydedilemedi"));
+            errors.push((window.yerbulI18n?.businessText("Yetkili bilgileri:") || "Yetkili bilgileri:") + " " + (errData.message || window.yerbulI18n?.businessText("Kaydedilemedi") || "Kaydedilemedi"));
         }
 
         // 3. Save Business Data
@@ -5431,11 +5440,11 @@ async function bpSaveAll() {
         });
         if (!bRes.ok) {
             const errData = await bRes.json().catch(() => ({}));
-            errors.push("İşletme bilgileri: " + (errData.message || "Kaydedilemedi"));
+            errors.push((window.yerbulI18n?.businessText("İşletme bilgileri:") || "İşletme bilgileri:") + " " + (errData.message || window.yerbulI18n?.businessText("Kaydedilemedi") || "Kaydedilemedi"));
         }
 
         if (errors.length > 0) {
-            showToast("Hata: " + errors.join(", "));
+            showToast((window.yerbulI18n?.businessText("Hata:") || "Hata:") + " " + errors.join(", "));
         } else {
             showToast("İşletme bilgileriniz güncellendi.");
         }
@@ -5447,14 +5456,14 @@ async function bpSaveAll() {
         console.error("Save error:", e);
         showToast(e.message || "Kaydetme işlemi başarısız.");
     } finally {
-        btn.innerText = origText;
+        btn.innerText = window.yerbulI18n?.businessText('Değişiklikleri Kaydet') || origText;
         btn.disabled = false;
         btn.style.opacity = "1";
     }
 }
 
 function bpEditEmail() {
-    const newEmail = prompt("Yeni e-posta adresini girin:");
+    const newEmail = prompt(window.yerbulI18n?.businessText("Yeni e-posta adresini girin:") || "Yeni e-posta adresini girin:");
     if(newEmail) {
         fetch("/api/auth/me/email", {
             method: "PUT",
@@ -5474,11 +5483,11 @@ function bpEditEmail() {
 }
 
 function bpEditPassword() {
-    const current = prompt("Mevcut şifrenizi girin:");
+    const current = prompt(window.yerbulI18n?.businessText("Mevcut şifrenizi girin:") || "Mevcut şifrenizi girin:");
     if(!current) return;
-    const newP = prompt("Yeni şifrenizi girin (en az 6 karakter):");
+    const newP = prompt(window.yerbulI18n?.businessText("Yeni şifrenizi girin (en az 6 karakter):") || "Yeni şifrenizi girin (en az 6 karakter):");
     if(!newP) return;
-    const confirmP = prompt("Yeni şifrenizi tekrar girin:");
+    const confirmP = prompt(window.yerbulI18n?.businessText("Yeni şifrenizi tekrar girin:") || "Yeni şifrenizi tekrar girin:");
     if(newP !== confirmP) {
         showToast("Şifreler eşleşmiyor!");
         return;
@@ -5613,6 +5622,7 @@ function debounceMenuSearch(e) {
         } else {
             document.getElementById('menuCategoriesContainer').style.display = 'none';
             document.getElementById('menuItemsContainer').style.display = 'block';
+            document.getElementById('activeCategoryTitle').removeAttribute('data-user-content');
             document.getElementById('activeCategoryTitle').innerText = 'Arama Sonuçları';
             document.getElementById('toggleAllItemsBtn').style.display = 'none';
             searchMenuLocally(q);
@@ -5669,7 +5679,7 @@ function renderMenuCategories() {
             <img src="${c.imageUrl || '/assets/default-category.jpg'}" onerror="this.src='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAlIiBoZWlnaHQ9IjEwMCUiIGZpbGw9IiNlN2U1ZTQiPjxyZWN0IHdpZHRoPSIxMDAlIiBoZWlnaHQ9IjEwMCUiLz48L3N2Zz4='" style="width: 100%; height: 100%; object-fit: cover;">
             <div style="position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,0.8) 0%, rgba(0,0,0,0) 60%);"></div>
             <div style="position: absolute; bottom: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: flex-end;">
-                <div style="color: white; font-weight: 700; font-size: 16px; text-shadow: 0 1px 3px rgba(0,0,0,0.5);">${c.name}</div>
+                <div data-user-content style="color: white; font-weight: 700; font-size: 16px; text-shadow: 0 1px 3px rgba(0,0,0,0.5);">${c.name}</div>
                 <div style="color: rgba(255,255,255,0.9); font-size: 12px;">${c.itemCount} ürün ${icons.chevron || '>'}</div>
             </div>
             <button class="icon-button" onclick="event.stopPropagation(); openCategoryContextMenu(${c.id})" style="position: absolute; top: 8px; right: 8px; background: rgba(255,255,255,0.2); backdrop-filter: blur(4px); color: white; width: 28px; height: 28px;">⋮</button>
@@ -5687,6 +5697,7 @@ async function selectMenuCategory(id) {
     
     const cat = window.menuData.categories.find(c => c.id === id);
     if(cat) {
+        document.getElementById('activeCategoryTitle').dataset.userContent = '';
         document.getElementById('activeCategoryTitle').innerText = cat.name;
         document.getElementById('menuItemsContainer').style.display = 'block';
         document.getElementById('toggleAllItemsBtn').style.display = 'block';
@@ -5765,7 +5776,7 @@ function createMenuItemHtml(item) {
                 <img src="${item.imageUrl || '/assets/default-item.jpg'}" onerror="this.style.display='none'" style="width: 100%; height: 100%; object-fit: cover;">
             </div>
             <div style="flex: 1; min-width: 0;">
-                <div style="font-weight: 600; font-size: 14px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${item.name}</div>
+                <div data-user-content style="font-weight: 600; font-size: 14px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${item.name}</div>
                 <div style="font-weight: 700; font-size: 14px; color: var(--primary); margin-top: 4px;">${item.price} ₺</div>
             </div>
         </div>
@@ -5830,7 +5841,7 @@ window.openMenuModal = function(type) {
                 <p style="margin:0; font-size:12px; color:var(--muted);">Sadece PDF (Maks 10 MB)</p>
                 <input type="file" id="menuPdfFile" accept="application/pdf" style="display:none;" onchange="document.getElementById('pdfFileName').innerText = this.files[0] ? this.files[0].name : ''">
                 <button type="button" class="outline-button" style="margin-top:16px;" onclick="document.getElementById('menuPdfFile').click()">Dosya Seç</button>
-                <div id="pdfFileName" style="margin-top:12px; font-size:13px; font-weight:600; color:var(--primary);"></div>
+                <div id="pdfFileName" data-user-content style="margin-top:12px; font-size:13px; font-weight:600; color:var(--primary);"></div>
             </div>
         `;
     } else if (type === 'link') {
@@ -5946,7 +5957,7 @@ window.saveMenuCategory = async function(id, modalId) {
 }
 
 window.openCategoryContextMenu = function(categoryId) {
-    if(confirm('Kategoriyi silmek istediğine emin misin? (İçindeki ürünlerle birlikte silinmeyebilir)')) {
+    if(confirm(window.yerbulI18n?.businessText('Kategoriyi silmek istediğine emin misin? (İçindeki ürünlerle birlikte silinmeyebilir)') || 'Kategoriyi silmek istediğine emin misin? (İçindeki ürünlerle birlikte silinmeyebilir)')) {
         apiCall(`/api/menu/categories/${categoryId}`, { method: 'DELETE' })
         .then(async res => {
             const data = await res.json();
@@ -5983,7 +5994,7 @@ window.openMenuItemModal = function(itemId = null, prefillCategoryId = null) {
 
     const catId = item ? item.categoryId : (prefillCategoryId || window.activeMenuCategory || window.menuData.categories[0].id);
 
-    const catOptions = window.menuData.categories.map(c => `<option value="${c.id}" ${c.id === catId ? 'selected' : ''}>${c.name}</option>`).join('');
+    const catOptions = window.menuData.categories.map(c => `<option data-user-content value="${c.id}" ${c.id === catId ? 'selected' : ''}>${c.name}</option>`).join('');
 
     const modalId = `itemModal_${Date.now()}`;
     const modalHtml = `
@@ -6010,7 +6021,7 @@ window.openMenuItemModal = function(itemId = null, prefillCategoryId = null) {
                 </div>
                 <div class="form-group" style="margin-bottom:16px;">
                     <label>Açıklama (Opsiyonel)</label>
-                    <textarea id="itemDesc" class="form-input" rows="2">${item ? (item.description || '') : ''}</textarea>
+                    <textarea id="itemDesc" data-user-content class="form-input" rows="2">${item ? (item.description || '') : ''}</textarea>
                 </div>
                 <div class="form-group" style="margin-bottom:16px;">
                     <label style="display:flex; align-items:center; gap:8px;">
@@ -6072,7 +6083,7 @@ window.saveMenuItem = async function(id, modalId) {
 }
 
 window.deleteMenuItem = async function(id, modalId) {
-    if(confirm('Bu ürünü silmek istediğine emin misin?\nBu işlem geri alınamaz.')) {
+    if(confirm(window.yerbulI18n?.businessText('Bu ürünü silmek istediğine emin misin?\nBu işlem geri alınamaz.') || 'Bu ürünü silmek istediğine emin misin?\nBu işlem geri alınamaz.')) {
         try {
             await apiCall(`/api/menu/items/${id}`, { method: 'DELETE' });
             showToast('Ürün silindi.', 'success');
@@ -6129,23 +6140,23 @@ async function renderBusinessCampaigns() {
                         <div style="width: 6px; height: 6px; background: white; border-radius: 50%;"></div>
                         ${c.status === 'Active' ? 'Aktif' : (c.status === 'Upcoming' ? 'Yakında' : 'Tamamlandı')}
                     </div>
-                    ${c.badgeText ? `<div style="position: absolute; top: 12px; right: 12px; background: #f43f5e; color: white; padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: 600;">${c.badgeText}</div>` : ''}
+                    ${c.badgeText ? `<div data-user-content style="position: absolute; top: 12px; right: 12px; background: #f43f5e; color: white; padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: 600;">${c.badgeText}</div>` : ''}
                 </div>
                 <div style="padding: 16px; flex: 1; display: flex; flex-direction: column;">
-                    <h3 style="margin: 0 0 6px 0; font-size: 16px; font-weight: 600; color: var(--text-primary);">${c.title}</h3>
-                    <p style="margin: 0 0 12px 0; font-size: 13px; color: var(--text-secondary); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${c.description || ''}</p>
+                    <h3 data-user-content style="margin: 0 0 6px 0; font-size: 16px; font-weight: 600; color: var(--text-primary);">${c.title}</h3>
+                    <p data-user-content style="margin: 0 0 12px 0; font-size: 13px; color: var(--text-secondary); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">${c.description || ''}</p>
                     <div style="margin-top: auto; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
-                        ${new Date(c.startDate).toLocaleDateString('tr-TR', {day: 'numeric', month: 'short', year: 'numeric'})} - ${new Date(c.endDate).toLocaleDateString('tr-TR', {day: 'numeric', month: 'short', year: 'numeric'})}
+                        <span data-business-date="${escapeUiHtml(c.startDate)}"></span> - <span data-business-date="${escapeUiHtml(c.endDate)}"></span>
                     </div>
                     <div style="display: flex; gap: 16px; border-top: 1px solid var(--border-primary); padding-top: 12px;">
                         <div style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-primary); font-weight: 500;">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-                            <div>${c.viewCount || 0}<div style="font-size: 10px; color: var(--text-muted); font-weight: 400;">Görüntülenme</div></div>
+                            <div><span data-business-number="${Number(c.viewCount) || 0}"></span><div style="font-size: 10px; color: var(--text-muted); font-weight: 400;">Görüntülenme</div></div>
                         </div>
                         <div style="display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-primary); font-weight: 500;">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path><line x1="4" y1="22" x2="4" y2="15"></line></svg>
-                            <div>${c.usageCount || 0}<div style="font-size: 10px; color: var(--text-muted); font-weight: 400;">Kupon Kullanımı</div></div>
+                            <div><span data-business-number="${Number(c.usageCount) || 0}"></span><div style="font-size: 10px; color: var(--text-muted); font-weight: 400;">Kupon Kullanımı</div></div>
                         </div>
                     </div>
                 </div>
@@ -6180,7 +6191,7 @@ async function renderBusinessCampaigns() {
                 <div style="background: rgba(16, 185, 129, 0.12); padding: 20px; border-radius: 12px; border: 1px solid rgba(16, 185, 129, 0.3); display: flex; align-items: center; gap: 16px;">
                     <div style="width: 40px; height: 40px; background: rgba(16, 185, 129, 0.2); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #34d399; box-shadow: 0 2px 4px rgba(0,0,0,0.05);"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon></svg></div>
                     <div>
-                        <div style="font-size: 24px; font-weight: 700; color: #34d399; line-height: 1;">${activeCampaigns.length}</div>
+                        <div data-business-number="${activeCampaigns.length}" style="font-size: 24px; font-weight: 700; color: #34d399; line-height: 1;"></div>
                         <div style="font-size: 14px; font-weight: 600; color: #34d399; margin-top: 4px;">Aktif Kampanyalar</div>
                         <div style="font-size: 11px; color: #34d399; opacity: 0.8;">Şu anda yayında</div>
                     </div>
@@ -6188,7 +6199,7 @@ async function renderBusinessCampaigns() {
                 <div style="background: rgba(59, 130, 246, 0.12); padding: 20px; border-radius: 12px; border: 1px solid rgba(59, 130, 246, 0.3); display: flex; align-items: center; gap: 16px;">
                     <div style="width: 40px; height: 40px; background: rgba(59, 130, 246, 0.2); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #60a5fa; box-shadow: 0 2px 4px rgba(0,0,0,0.05);"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg></div>
                     <div>
-                        <div style="font-size: 24px; font-weight: 700; color: #60a5fa; line-height: 1;">${upcomingCampaigns.length}</div>
+                        <div data-business-number="${upcomingCampaigns.length}" style="font-size: 24px; font-weight: 700; color: #60a5fa; line-height: 1;"></div>
                         <div style="font-size: 14px; font-weight: 600; color: #60a5fa; margin-top: 4px;">Yaklaşan Kampanyalar</div>
                         <div style="font-size: 11px; color: #60a5fa; opacity: 0.8;">Yakında başlayacak</div>
                     </div>
@@ -6196,7 +6207,7 @@ async function renderBusinessCampaigns() {
                 <div style="background: var(--surface-primary); padding: 20px; border-radius: 12px; border: 1px solid var(--border-primary); display: flex; align-items: center; gap: 16px;">
                     <div style="width: 40px; height: 40px; background: var(--surface-secondary); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--text-muted); box-shadow: 0 2px 4px rgba(0,0,0,0.05);"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg></div>
                     <div>
-                        <div style="font-size: 24px; font-weight: 700; color: var(--text-muted); line-height: 1;">${finishedCampaigns.length}</div>
+                        <div data-business-number="${finishedCampaigns.length}" style="font-size: 24px; font-weight: 700; color: var(--text-muted); line-height: 1;"></div>
                         <div style="font-size: 14px; font-weight: 600; color: var(--text-muted); margin-top: 4px;">Biten Kampanyalar</div>
                         <div style="font-size: 11px; color: var(--text-muted); opacity: 0.8;">Tamamlanan kampanyalar</div>
                     </div>
@@ -6204,7 +6215,7 @@ async function renderBusinessCampaigns() {
                 <div style="background: rgba(67, 190, 219, 0.12); padding: 20px; border-radius: 12px; border: 1px solid rgba(67, 190, 219, 0.3); display: flex; align-items: center; gap: 16px;">
                     <div style="width: 40px; height: 40px; background: rgba(67, 190, 219, 0.2); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--accent-primary); box-shadow: 0 2px 4px rgba(0,0,0,0.05);"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg></div>
                     <div>
-                        <div style="font-size: 24px; font-weight: 700; color: var(--accent-primary); line-height: 1;">${totalViews.toLocaleString('tr-TR')}</div>
+                        <div data-business-number="${totalViews}" style="font-size: 24px; font-weight: 700; color: var(--accent-primary); line-height: 1;"></div>
                         <div style="font-size: 14px; font-weight: 600; color: var(--accent-primary); margin-top: 4px;">Toplam Görüntülenme</div>
                         <div style="font-size: 11px; color: var(--accent-primary); opacity: 0.8;">Tüm kampanyalarınız</div>
                     </div>
@@ -6325,9 +6336,9 @@ function openCampaignListModal(statusParam) {
                 <div style="flex: 1;">
                     <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
                         <span style="background: ${c.status === 'Active' ? '#10b981' : (c.status === 'Upcoming' ? '#3b82f6' : (c.status === 'Finished' ? '#64748b' : '#f59e0b'))}; color: white; padding: 2px 8px; border-radius: 12px; font-size: 10px; font-weight: 600;">${c.status === 'Active' ? 'Aktif' : (c.status === 'Upcoming' ? 'Yakında' : (c.status === 'Finished' ? 'Tamamlandı' : 'Pasif'))}</span>
-                        <h4 style="margin: 0; font-size: 15px; color: var(--text-primary, #1e293b);">${c.title}</h4>
+                        <h4 data-user-content style="margin: 0; font-size: 15px; color: var(--text-primary, #1e293b);">${c.title}</h4>
                     </div>
-                    <div style="font-size: 12px; color: var(--text-muted, #64748b);">${new Date(c.startDate).toLocaleDateString('tr-TR')} - ${new Date(c.endDate).toLocaleDateString('tr-TR')}</div>
+                    <div style="font-size: 12px; color: var(--text-muted, #64748b);"><span data-business-date="${escapeUiHtml(c.startDate)}"></span> - <span data-business-date="${escapeUiHtml(c.endDate)}"></span></div>
                 </div>
                 <div style="display: flex; gap: 8px;">
                     <button onclick="openCampaignFormModal(${c.id})" style="background: var(--surface-secondary, #f1f5f9); border: 1px solid var(--border-primary, transparent); color: var(--accent-primary, #3b82f6); width: 32px; height: 32px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background 0.2s;" title="Düzenle"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg></button>
@@ -6339,7 +6350,7 @@ function openCampaignListModal(statusParam) {
 
     const footer = `<div style="margin-top: 24px; text-align: right;"><button class="outline-button" onclick="this.closest('.modal-overlay').querySelector('.modal-close').click()" style="padding: 8px 16px;">Kapat</button></div>`;
     
-    createModalLayout(title, contentHtml + footer, "700px", desc);
+    createModalLayout(title, contentHtml + footer, "700px", desc).modal.classList.add('campaign-list-modal');
 }
 
 function confirmCampaignDelete(id) {
@@ -6373,7 +6384,7 @@ async function executeDeleteCampaign(id, btn) {
             btn.closest('.modal-overlay').querySelector('.modal-close').click();
             // close any open list modals
             activeModals.forEach(m => {
-                if (m.querySelector('h2').textContent.includes("Kampanyalar")) {
+                if (m.classList.contains('campaign-list-modal')) {
                     m.querySelector('.modal-close').click();
                 }
             });
@@ -6416,7 +6427,7 @@ function openCampaignFormModal(id = null) {
                 </div>
                 <div>
                     <label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-secondary, #334155); margin-bottom: 6px;">Açıklama</label>
-                    <textarea name="description" rows="3" class="form-input" style="width: 100%; padding: 10px 12px; border: 1px solid var(--input-border, #cbd5e1); background: var(--input-background, #ffffff); color: var(--text-primary, #0f172a); border-radius: 8px; font-size: 14px;">${campaign.description || ''}</textarea>
+                    <textarea name="description" data-user-content rows="3" class="form-input" style="width: 100%; padding: 10px 12px; border: 1px solid var(--input-border, #cbd5e1); background: var(--input-background, #ffffff); color: var(--text-primary, #0f172a); border-radius: 8px; font-size: 14px;">${campaign.description || ''}</textarea>
                 </div>
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
                     <div>
@@ -6507,7 +6518,7 @@ async function submitCampaignForm(e, id) {
             
             // if we are editing from within a list modal, close it too
             activeModals.forEach(m => {
-                if (m.querySelector('h2').textContent.includes("Kampanyalar")) {
+                if (m.classList.contains('campaign-list-modal')) {
                     m.querySelector('.modal-close').click();
                 }
             });

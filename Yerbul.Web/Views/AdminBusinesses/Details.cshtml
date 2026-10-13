@@ -1,52 +1,56 @@
 @model Yerbul.Web.Models.AdminBusinessDetailViewModel
+@inject Yerbul.Web.Localization.AdminJsonLocalizer L
 @{
-    ViewData["Title"] = "Başvuru Detayı";
+    ViewData["Title"] = L.Text(Context, "admin.details.title");
+    ViewData["AdminTitleKey"] = "admin.details.title";
     ViewData["AdminSection"] = "businesses";
     Layout = "~/Views/Shared/_AdminLayout.cshtml";
     var business = Model.Application;
+    var businessStatusKey = business.Status switch { "pending" => "admin.status.pending", "approved" => "admin.status.approved", _ => "admin.status.rejected" };
 }
 
-<a class="admin-back" href="/admin/businesses?status=@business.Status">← Başvurulara Dön</a>
-<div class="admin-page-heading"><h1>@business.Name</h1><p>İşletme #@business.Id · @business.CreatedAt.ToString("dd.MM.yyyy HH:mm") UTC</p></div>
+<a class="admin-back" href="/admin/businesses?status=@business.Status"><span aria-hidden="true">← </span><span data-i18n="admin.details.back">@L.Text(Context, "admin.details.back")</span></a>
+<div class="admin-page-heading"><h1 data-user-content>@business.Name</h1><p><span data-i18n="admin.details.businessNumber">@L.Text(Context, "admin.details.businessNumber")</span> <bdi dir="ltr">#@business.Id</bdi> · <time data-admin-date="@L.IsoUtc(business.CreatedAt)" datetime="@L.IsoUtc(business.CreatedAt)" dir="ltr">@L.DateTimeUtc(Context, business.CreatedAt)</time> <span dir="ltr">UTC</span></p></div>
 <div class="admin-detail-grid">
     <section class="admin-card">
-        <h2>Başvuru Bilgileri</h2>
+        <h2 data-i18n="admin.details.applicationInfo">@L.Text(Context, "admin.details.applicationInfo")</h2>
         <dl class="admin-details">
-            <dt>Durum</dt><dd><span class="admin-status @business.Status">@(business.Status == "pending" ? "Onay Bekliyor" : business.Status == "approved" ? "Onaylandı" : "Reddedildi")</span></dd>
-            <dt>Aktiflik</dt><dd>@(business.IsActive ? "Aktif" : "Pasif")</dd>
-            <dt>Kategori</dt><dd>@(business.CategoryName ?? "Belirtilmedi")</dd>
-            <dt>İşletme sahibi</dt><dd>@(business.OwnerName ?? "Belirtilmedi")</dd>
-            <dt>E-posta</dt><dd>@(business.OwnerEmail ?? "Belirtilmedi")</dd>
-            <dt>Telefon</dt><dd>@(business.Phone ?? "Belirtilmedi")</dd>
-            <dt>Adres</dt><dd>@(business.Address ?? "Belirtilmedi")</dd>
-            <dt>İl / İlçe</dt><dd>@(business.CityName ?? "—") / @(business.DistrictName ?? "—")</dd>
-            <dt>Vergi dairesi</dt><dd>@(business.TaxOffice ?? "Belirtilmedi")</dd>
-            <dt>Vergi numarası</dt><dd>@(business.TaxNumber ?? "Belirtilmedi")</dd>
-            <dt>Açıklama</dt><dd>@(business.Description ?? "Belirtilmedi")</dd>
+            <dt data-i18n="admin.applications.status">@L.Text(Context, "admin.applications.status")</dt><dd><span class="admin-status @business.Status" data-i18n="@businessStatusKey">@L.Text(Context, businessStatusKey)</span></dd>
+            <dt data-i18n="admin.details.activity">@L.Text(Context, "admin.details.activity")</dt><dd data-i18n="@(business.IsActive ? "admin.status.active" : "admin.status.inactive")">@L.Text(Context, business.IsActive ? "admin.status.active" : "admin.status.inactive")</dd>
+            <dt data-i18n="admin.applications.category">@L.Text(Context, "admin.applications.category")</dt><dd>@if (string.IsNullOrWhiteSpace(business.CategoryName)) { <span data-i18n="admin.common.unspecified">@L.Text(Context, "admin.common.unspecified")</span> } else { <span data-user-content>@business.CategoryName</span> }</dd>
+            <dt data-i18n="admin.details.owner">@L.Text(Context, "admin.details.owner")</dt><dd>@if (string.IsNullOrWhiteSpace(business.OwnerName)) { <span data-i18n="admin.common.unspecified">@L.Text(Context, "admin.common.unspecified")</span> } else { <span data-user-content>@business.OwnerName</span> }</dd>
+            <dt data-i18n="admin.details.email">@L.Text(Context, "admin.details.email")</dt><dd dir="ltr">@if (string.IsNullOrWhiteSpace(business.OwnerEmail)) { <span data-i18n="admin.common.unspecified">@L.Text(Context, "admin.common.unspecified")</span> } else { <span data-user-content>@business.OwnerEmail</span> }</dd>
+            <dt data-i18n="admin.details.phone">@L.Text(Context, "admin.details.phone")</dt><dd dir="ltr">@if (string.IsNullOrWhiteSpace(business.Phone)) { <span data-i18n="admin.common.unspecified">@L.Text(Context, "admin.common.unspecified")</span> } else { <span data-user-content>@business.Phone</span> }</dd>
+            <dt data-i18n="admin.details.address">@L.Text(Context, "admin.details.address")</dt><dd>@if (string.IsNullOrWhiteSpace(business.Address)) { <span data-i18n="admin.common.unspecified">@L.Text(Context, "admin.common.unspecified")</span> } else { <span data-user-content>@business.Address</span> }</dd>
+            <dt data-i18n="admin.details.cityDistrict">@L.Text(Context, "admin.details.cityDistrict")</dt><dd><span data-user-content>@(business.CityName ?? "—")</span> / <span data-user-content>@(business.DistrictName ?? "—")</span></dd>
+            <dt data-i18n="admin.details.taxOffice">@L.Text(Context, "admin.details.taxOffice")</dt><dd>@if (string.IsNullOrWhiteSpace(business.TaxOffice)) { <span data-i18n="admin.common.unspecified">@L.Text(Context, "admin.common.unspecified")</span> } else { <span data-user-content>@business.TaxOffice</span> }</dd>
+            <dt data-i18n="admin.details.taxNumber">@L.Text(Context, "admin.details.taxNumber")</dt><dd dir="ltr">@if (string.IsNullOrWhiteSpace(business.TaxNumber)) { <span data-i18n="admin.common.unspecified">@L.Text(Context, "admin.common.unspecified")</span> } else { <span data-user-content>@business.TaxNumber</span> }</dd>
+            <dt data-i18n="admin.details.description">@L.Text(Context, "admin.details.description")</dt><dd>@if (string.IsNullOrWhiteSpace(business.Description)) { <span data-i18n="admin.common.unspecified">@L.Text(Context, "admin.common.unspecified")</span> } else { <span data-user-content>@business.Description</span> }</dd>
         </dl>
-        @if (business.Status == "rejected") { <div class="admin-alert error">Ret gerekçesi: @business.RejectionReason</div> }
+        @if (business.Status == "rejected") { <div class="admin-alert error"><span data-i18n="admin.details.rejectionReason">@L.Text(Context, "admin.details.rejectionReason")</span>: <span data-user-content>@business.RejectionReason</span></div> }
     </section>
     <div class="admin-detail-side">
         @if (business.Status == "pending") {
-            <section class="admin-card"><h2>Başvuruyu Sonuçlandır</h2>
+            <section class="admin-card"><h2 data-i18n="admin.details.decide">@L.Text(Context, "admin.details.decide")</h2>
                 <form method="post" action="/admin/businesses/@business.Id/approve">
                     @Html.AntiForgeryToken()
-                    <button class="admin-button primary" type="submit">İşletmeyi Onayla</button>
+                    <button class="admin-button primary" type="submit" data-i18n="admin.details.approve">@L.Text(Context, "admin.details.approve")</button>
                 </form>
                 <form method="post" action="/admin/businesses/@business.Id/reject" class="admin-reject-form">
                     @Html.AntiForgeryToken()
-                    <label for="rejection-reason">Ret gerekçesi</label>
-                    <textarea id="rejection-reason" name="reason" required minlength="1" maxlength="1000" rows="4" placeholder="İşletme sahibine gösterilecek gerekçe"></textarea>
-                    <button class="admin-button danger" type="submit">Gerekçeyle Reddet</button>
+                    <label for="rejection-reason" data-i18n="admin.details.rejectionReason">@L.Text(Context, "admin.details.rejectionReason")</label>
+                    <textarea id="rejection-reason" name="reason" required minlength="1" maxlength="1000" rows="4" placeholder="@L.Text(Context, "admin.details.reasonPlaceholder")" data-i18n-placeholder="admin.details.reasonPlaceholder"></textarea>
+                    <button class="admin-button danger" type="submit" data-i18n="admin.details.reject">@L.Text(Context, "admin.details.reject")</button>
                 </form>
             </section>
         }
-        <section class="admin-card"><h2>İşlem Geçmişi</h2>
-            @if (!Model.Decisions.Any()) { <p class="admin-empty">Bu başvuru için yeni sistemde kayıtlı karar bulunmuyor.</p> }
+        <section class="admin-card"><h2 data-i18n="admin.details.history">@L.Text(Context, "admin.details.history")</h2>
+            @if (!Model.Decisions.Any()) { <p class="admin-empty" data-i18n="admin.details.historyEmpty">@L.Text(Context, "admin.details.historyEmpty")</p> }
             @foreach (var decision in Model.Decisions) {
-                <div class="admin-decision"><strong>@(decision.Decision == "approved" ? "Onaylandı" : "Reddedildi")</strong>
-                    <span>Admin #@decision.AdminUserId · @decision.DecisionAtUtc.ToString("dd.MM.yyyy HH:mm") UTC</span>
-                    @if (!string.IsNullOrWhiteSpace(decision.Reason)) { <p>@decision.Reason</p> }
+                var decisionKey = decision.Decision == "approved" ? "admin.status.approved" : "admin.status.rejected";
+                <div class="admin-decision"><strong data-i18n="@decisionKey">@L.Text(Context, decisionKey)</strong>
+                    <span><span data-i18n="admin.details.admin">@L.Text(Context, "admin.details.admin")</span> <bdi dir="ltr">#@decision.AdminUserId</bdi> · <time data-admin-date="@L.IsoUtc(decision.DecisionAtUtc)" datetime="@L.IsoUtc(decision.DecisionAtUtc)" dir="ltr">@L.DateTimeUtc(Context, decision.DecisionAtUtc)</time> <span dir="ltr">UTC</span></span>
+                    @if (!string.IsNullOrWhiteSpace(decision.Reason)) { <p data-user-content>@decision.Reason</p> }
                 </div>
             }
         </section>

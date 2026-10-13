@@ -1,16 +1,18 @@
 @model Yerbul.Domain.Entities.AdminBusinessCounts
+@inject Yerbul.Web.Localization.AdminJsonLocalizer L
 @{
-    ViewData["Title"] = "Genel Bakış";
+    ViewData["Title"] = L.Text(Context, "admin.dashboard.title");
+    ViewData["AdminTitleKey"] = "admin.dashboard.title";
     ViewData["AdminSection"] = "dashboard";
     Layout = "~/Views/Shared/_AdminLayout.cshtml";
 }
 
 <div class="admin-page-heading">
-    <h1>Genel Bakış</h1>
-    <p>İşletme başvurularının güncel durumu</p>
+    <h1 data-i18n="admin.dashboard.title">@L.Text(Context, "admin.dashboard.title")</h1>
+    <p data-i18n="admin.dashboard.description">@L.Text(Context, "admin.dashboard.description")</p>
 </div>
 <div class="admin-summary-grid">
-    <a class="admin-summary-card" href="/admin/businesses?status=pending"><span>Onay Bekleyen</span><strong>@Model.Pending</strong></a>
-    <a class="admin-summary-card" href="/admin/businesses?status=approved"><span>Onaylanan</span><strong>@Model.Approved</strong></a>
-    <a class="admin-summary-card" href="/admin/businesses?status=rejected"><span>Reddedilen</span><strong>@Model.Rejected</strong></a>
+    <a class="admin-summary-card" href="/admin/businesses?status=pending"><span data-i18n="admin.dashboard.pending">@L.Text(Context, "admin.dashboard.pending")</span><strong data-admin-number="@Model.Pending" dir="ltr">@L.Number(Context, Model.Pending)</strong></a>
+    <a class="admin-summary-card" href="/admin/businesses?status=approved"><span data-i18n="admin.dashboard.approved">@L.Text(Context, "admin.dashboard.approved")</span><strong data-admin-number="@Model.Approved" dir="ltr">@L.Number(Context, Model.Approved)</strong></a>
+    <a class="admin-summary-card" href="/admin/businesses?status=rejected"><span data-i18n="admin.dashboard.rejected">@L.Text(Context, "admin.dashboard.rejected")</span><strong data-admin-number="@Model.Rejected" dir="ltr">@L.Number(Context, Model.Rejected)</strong></a>
 </div>

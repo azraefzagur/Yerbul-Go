@@ -1,9 +1,24 @@
+@inject Yerbul.Web.Localization.AdminJsonLocalizer L
+@{
+    var successMessage = TempData["SuccessMessage"]?.ToString();
+    var errorMessage = TempData["ErrorMessage"]?.ToString();
+    var successKey = successMessage switch {
+        "İşletme onaylandı." => "admin.messages.approved",
+        "İşletme gerekçesiyle reddedildi." => "admin.messages.rejected",
+        _ => null
+    };
+    var errorKey = errorMessage switch {
+        "Ret gerekçesi 1–1000 karakter olmalıdır." => "admin.messages.reasonLength",
+        "Başvuru beklemede değil veya bulunamadı; işlem yapılmadı." => "admin.messages.notPending",
+        _ => null
+    };
+}
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="@L.Language(Context)" dir="ltr">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>@ViewData["Title"] - Yerbul Yönetim Paneli</title>
+    <title>@ViewData["Title"] - @L.Text(Context, "admin.layout.panelTitle")</title>
     <script>
         (function () {
             try {
@@ -15,36 +30,58 @@
             } catch (_) { document.documentElement.setAttribute('data-theme', 'light'); }
         })();
     </script>
-    <link rel="stylesheet" href="/css/admin-style.css" />
+    <link rel="stylesheet" href="/css/admin-style.css?v=admin-controls-20261014" />
     <!-- Google Fonts -->
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 </head>
-<body class="admin-body">
+<body class="admin-body" data-admin-title-key="@ViewData["AdminTitleKey"]">
     <div class="admin-wrapper">
-        <aside class="admin-sidebar" aria-label="Yönetim menüsü">
-            <a class="admin-brand" href="/admin">YerBul<span>Go</span><small>Yönetim</small></a>
+        <aside class="admin-sidebar" aria-label="@L.Text(Context, "admin.layout.management")" data-i18n-aria-label="admin.layout.management">
+            <a class="admin-brand" href="/admin">YerBul<span>Go</span><small data-i18n="admin.layout.management">@L.Text(Context, "admin.layout.management")</small></a>
             <nav class="admin-nav">
-                <a class="@(ViewData["AdminSection"]?.ToString() == "dashboard" ? "active" : "")" href="/admin">Genel Bakış</a>
-                <a class="@(ViewData["AdminSection"]?.ToString() == "businesses" ? "active" : "")" href="/admin/businesses">İşletme Başvuruları</a>
+                <a class="@(ViewData["AdminSection"]?.ToString() == "dashboard" ? "active" : "")" href="/admin" data-i18n="admin.layout.overview">@L.Text(Context, "admin.layout.overview")</a>
+                <a class="@(ViewData["AdminSection"]?.ToString() == "businesses" ? "active" : "")" href="/admin/businesses" data-i18n="admin.layout.applications">@L.Text(Context, "admin.layout.applications")</a>
             </nav>
         </aside>
         <div class="admin-main">
             <header class="admin-topbar">
-                <strong>YerBulGo Yönetim Paneli</strong>
+                <strong data-i18n="admin.layout.panelTitle">@L.Text(Context, "admin.layout.panelTitle")</strong>
                 <div class="admin-topbar-actions">
-                    <button type="button" id="admin-theme-toggle" class="admin-ghost-button" aria-label="Temayı değiştir">Tema</button>
-                    <button type="button" id="admin-logout" class="admin-ghost-button">Çıkış Yap</button>
+                    <div class="admin-language-control">
+                        <button type="button" id="admin-language-trigger" class="admin-control-trigger admin-language-trigger" aria-label="@L.Text(Context, "admin.layout.languageLabel")" aria-haspopup="menu" aria-expanded="false" aria-controls="admin-language-menu">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>
+                            <span id="admin-language-code" dir="ltr">@L.Language(Context).ToUpperInvariant()</span>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                        </button>
+                        <div id="admin-language-menu" class="admin-control-menu admin-language-menu" role="menu" aria-label="@L.Text(Context, "admin.layout.languageLabel")" data-i18n-aria-label="admin.layout.languageLabel" hidden>
+                            <button type="button" class="admin-menu-option" data-admin-language="tr" role="menuitemradio" aria-checked="@(L.Language(Context) == "tr")"><span class="admin-language-code" dir="ltr">TR</span><span data-i18n="language.tr">Türkçe</span><span class="admin-option-check" aria-hidden="true">✓</span></button>
+                            <button type="button" class="admin-menu-option" data-admin-language="en" role="menuitemradio" aria-checked="@(L.Language(Context) == "en")"><span class="admin-language-code" dir="ltr">EN</span><span data-i18n="language.en">İngilizce</span><span class="admin-option-check" aria-hidden="true">✓</span></button>
+                            <button type="button" class="admin-menu-option" data-admin-language="ar" role="menuitemradio" aria-checked="@(L.Language(Context) == "ar")"><span class="admin-language-code" dir="ltr">AR</span><span data-i18n="language.ar">Arapça</span><span class="admin-option-check" aria-hidden="true">✓</span></button>
+                        </div>
+                    </div>
+                    <div class="admin-theme-control">
+                        <button type="button" id="admin-theme-trigger" class="admin-control-trigger admin-theme-trigger" aria-label="@L.Text(Context, "admin.layout.themeLabel")" data-i18n-aria-label="topbar.selectTheme" aria-haspopup="menu" aria-expanded="false" aria-controls="admin-theme-menu" title="@L.Text(Context, "admin.layout.theme")">
+                            <span id="admin-theme-icon" aria-hidden="true"></span>
+                        </button>
+                        <div id="admin-theme-menu" class="admin-control-menu admin-theme-menu" role="menu" hidden>
+                            <button type="button" class="admin-menu-option" data-admin-theme="light" role="menuitemradio" aria-checked="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 1v2m0 18v2M4.22 4.22l1.42 1.42m12.72 12.72 1.42 1.42M1 12h2m18 0h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg><span data-i18n="topbar.theme.light">Açık</span><span class="admin-option-check" aria-hidden="true">✓</span></button>
+                            <button type="button" class="admin-menu-option" data-admin-theme="dark" role="menuitemradio" aria-checked="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><span data-i18n="topbar.theme.dark">Koyu</span><span class="admin-option-check" aria-hidden="true">✓</span></button>
+                            <button type="button" class="admin-menu-option" data-admin-theme="system" role="menuitemradio" aria-checked="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg><span data-i18n="topbar.theme.system">Sistem</span><span class="admin-option-check" aria-hidden="true">✓</span></button>
+                        </div>
+                    </div>
+                    <button type="button" id="admin-logout" class="admin-ghost-button" data-i18n="admin.layout.signOut">@L.Text(Context, "admin.layout.signOut")</button>
                 </div>
             </header>
             <main class="admin-content">
-                @if (TempData["SuccessMessage"] != null) { <div class="admin-alert success" role="status">@TempData["SuccessMessage"]</div> }
-                @if (TempData["ErrorMessage"] != null) { <div class="admin-alert error" role="alert">@TempData["ErrorMessage"]</div> }
+                @if (successMessage != null) { <div class="admin-alert success" role="status" data-i18n="@successKey">@(successKey is null ? successMessage : L.Text(Context, successKey))</div> }
+                @if (errorMessage != null) { <div class="admin-alert error" role="alert" data-i18n="@errorKey">@(errorKey is null ? errorMessage : L.Text(Context, errorKey))</div> }
                 @RenderBody()
             </main>
         </div>
     </div>
 
-    <script src="/js/admin-app.js"></script>
+    <script src="/js/i18n.js?v=admin-controls-20261014"></script>
+    <script src="/js/admin-app.js?v=admin-controls-20261014"></script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

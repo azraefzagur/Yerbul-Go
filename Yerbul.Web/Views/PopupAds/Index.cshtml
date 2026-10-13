@@ -1,12 +1,14 @@
+@inject Yerbul.Web.Localization.AdminJsonLocalizer L
 @{
-    ViewData["Title"] = "Popup Reklam Yönetimi";
+    ViewData["Title"] = L.Text(Context, "admin.popupAds.title");
+    ViewData["AdminTitleKey"] = "admin.popupAds.title";
     Layout = "~/Views/Shared/_AdminLayout.cshtml";
 }
 
 <div class="admin-page-header">
-    <h1>Popup Reklam Yönetimi</h1>
-    <p>Popup reklam yönetimi bu sürümde kullanılamıyor.</p>
+    <h1 data-i18n="admin.popupAds.title">@L.Text(Context, "admin.popupAds.title")</h1>
+    <p data-i18n="admin.popupAds.description">@L.Text(Context, "admin.popupAds.description")</p>
 </div>
 <div class="admin-card">
-    <p>Bu ekranda şu anda işlem yapılamaz.</p>
+    <p data-i18n="admin.popupAds.unavailable">@L.Text(Context, "admin.popupAds.unavailable")</p>
 </div>

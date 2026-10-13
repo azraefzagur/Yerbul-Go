@@ -1,12 +1,14 @@
+@inject Yerbul.Web.Localization.AdminJsonLocalizer L
 @{
-    ViewData["Title"] = "Yorum Onayları";
+    ViewData["Title"] = L.Text(Context, "admin.reviews.title");
+    ViewData["AdminTitleKey"] = "admin.reviews.title";
     Layout = "~/Views/Shared/_AdminLayout.cshtml";
 }
 
 <div class="admin-page-header">
-    <h1>Yorum Onayları</h1>
-    <p>Yorum moderasyonu bu sürümde kullanılamıyor.</p>
+    <h1 data-i18n="admin.reviews.title">@L.Text(Context, "admin.reviews.title")</h1>
+    <p data-i18n="admin.reviews.description">@L.Text(Context, "admin.reviews.description")</p>
 </div>
 <div class="admin-card">
-    <p>Bu ekranda şu anda işlem yapılamaz.</p>
+    <p data-i18n="admin.reviews.unavailable">@L.Text(Context, "admin.reviews.unavailable")</p>
 </div>

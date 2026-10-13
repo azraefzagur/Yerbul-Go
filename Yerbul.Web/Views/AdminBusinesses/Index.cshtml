@@ -1,32 +1,35 @@
 @model IEnumerable<Yerbul.Domain.Entities.AdminBusinessApplication>
+@inject Yerbul.Web.Localization.AdminJsonLocalizer L
 @{
-    ViewData["Title"] = "İşletme Başvuruları";
+    ViewData["Title"] = L.Text(Context, "admin.applications.title");
+    ViewData["AdminTitleKey"] = "admin.applications.title";
     ViewData["AdminSection"] = "businesses";
     Layout = "~/Views/Shared/_AdminLayout.cshtml";
     var status = ViewData["Status"]?.ToString() ?? "pending";
     var counts = (Yerbul.Domain.Entities.AdminBusinessCounts)ViewData["Counts"]!;
 }
 
-<div class="admin-page-heading"><h1>İşletme Başvuruları</h1><p>Başvuruları inceleyin ve bekleyenler hakkında karar verin.</p></div>
-<nav class="admin-tabs" aria-label="Başvuru durumları">
-    <a class="@(status == "pending" ? "active" : "")" href="/admin/businesses?status=pending">Bekleyen (@counts.Pending)</a>
-    <a class="@(status == "approved" ? "active" : "")" href="/admin/businesses?status=approved">Onaylanan (@counts.Approved)</a>
-    <a class="@(status == "rejected" ? "active" : "")" href="/admin/businesses?status=rejected">Reddedilen (@counts.Rejected)</a>
+<div class="admin-page-heading"><h1 data-i18n="admin.applications.title">@L.Text(Context, "admin.applications.title")</h1><p data-i18n="admin.applications.description">@L.Text(Context, "admin.applications.description")</p></div>
+<nav class="admin-tabs" aria-label="@L.Text(Context, "admin.applications.statusNav")" data-i18n-aria-label="admin.applications.statusNav">
+    <a class="@(status == "pending" ? "active" : "")" href="/admin/businesses?status=pending"><span data-i18n="admin.applications.pending">@L.Text(Context, "admin.applications.pending")</span> (<span data-admin-number="@counts.Pending" dir="ltr">@L.Number(Context, counts.Pending)</span>)</a>
+    <a class="@(status == "approved" ? "active" : "")" href="/admin/businesses?status=approved"><span data-i18n="admin.applications.approved">@L.Text(Context, "admin.applications.approved")</span> (<span data-admin-number="@counts.Approved" dir="ltr">@L.Number(Context, counts.Approved)</span>)</a>
+    <a class="@(status == "rejected" ? "active" : "")" href="/admin/businesses?status=rejected"><span data-i18n="admin.applications.rejected">@L.Text(Context, "admin.applications.rejected")</span> (<span data-admin-number="@counts.Rejected" dir="ltr">@L.Number(Context, counts.Rejected)</span>)</a>
 </nav>
 <section class="admin-card">
     @if (!Model.Any()) {
-        <p class="admin-empty">Bu durumda işletme başvurusu bulunmuyor.</p>
+        <p class="admin-empty" data-i18n="admin.applications.empty">@L.Text(Context, "admin.applications.empty")</p>
     } else {
         <div class="admin-table-scroll"><table class="admin-table">
-            <thead><tr><th>İşletme</th><th>Kategori</th><th>Başvuru Tarihi</th><th>Durum</th><th></th></tr></thead>
+            <thead><tr><th data-i18n="admin.applications.business">@L.Text(Context, "admin.applications.business")</th><th data-i18n="admin.applications.category">@L.Text(Context, "admin.applications.category")</th><th data-i18n="admin.applications.appliedAt">@L.Text(Context, "admin.applications.appliedAt")</th><th data-i18n="admin.applications.status">@L.Text(Context, "admin.applications.status")</th><th></th></tr></thead>
             <tbody>
             @foreach (var item in Model) {
+                var statusKey = item.Status switch { "pending" => "admin.status.pending", "approved" => "admin.status.approved", _ => "admin.status.rejected" };
                 <tr>
-                    <td><strong>@item.Name</strong><small>#@item.Id</small></td>
-                    <td>@(item.CategoryName ?? "Belirtilmedi")</td>
-                    <td>@item.CreatedAt.ToString("dd.MM.yyyy HH:mm") UTC</td>
-                    <td><span class="admin-status @item.Status">@(item.Status == "pending" ? "Onay Bekliyor" : item.Status == "approved" ? "Onaylandı" : "Reddedildi")</span></td>
-                    <td><a class="admin-link" href="/admin/businesses/@item.Id">İncele</a></td>
+                    <td><strong data-user-content>@item.Name</strong><small dir="ltr">#@item.Id</small></td>
+                    <td>@if (string.IsNullOrWhiteSpace(item.CategoryName)) { <span data-i18n="admin.common.unspecified">@L.Text(Context, "admin.common.unspecified")</span> } else { <span data-user-content>@item.CategoryName</span> }</td>
+                    <td><time data-admin-date="@L.IsoUtc(item.CreatedAt)" datetime="@L.IsoUtc(item.CreatedAt)" dir="ltr">@L.DateTimeUtc(Context, item.CreatedAt)</time> <span dir="ltr">UTC</span></td>
+                    <td><span class="admin-status @item.Status" data-i18n="@statusKey">@L.Text(Context, statusKey)</span></td>
+                    <td><a class="admin-link" href="/admin/businesses/@item.Id" data-i18n="admin.applications.review">@L.Text(Context, "admin.applications.review")</a></td>
                 </tr>
             }
             </tbody>

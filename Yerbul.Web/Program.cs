@@ -9,6 +9,7 @@ using Yerbul.Domain.Interfaces;
 using Yerbul.Infrastructure.Data;
 using Yerbul.Infrastructure.Repositories;
 using Yerbul.Web.Middleware;
+using Yerbul.Web.Localization;
 using Yerbul.Web.Security;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -18,6 +19,7 @@ builder.Logging.AddConsole();
 
 // Add services to the container.
 builder.Services.AddControllersWithViews();
+builder.Services.AddSingleton<AdminJsonLocalizer>();
 builder.Services.AddDataProtection()
     .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(builder.Environment.ContentRootPath, "App_Data", "Keys")));
 
