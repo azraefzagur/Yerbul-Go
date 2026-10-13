@@ -141,7 +141,7 @@ window.renderMapMarkers = function() {
             ${badge}
             <div class="pin-marker" style="${markerStyle}">${label}</div>
             <div class="pin-card" id="popup-${b.id}">
-                <strong>${b.name}</strong>
+                <strong data-user-content>${b.name}</strong>
                 <div style="font-size:12px; color:var(--muted); display:flex; gap:6px; flex-wrap: wrap;">
                     <span>${b.categoryName || b.category || ''}</span>
                     ${distanceStr}
@@ -182,6 +182,33 @@ window.renderMapMarkers = function() {
 
 const app = document.getElementById("app");
 const AUTH_KEY = "yerbul:isAuthenticated";
+
+function uiText(key, fallback, params) {
+    const translated = window.yerbulI18n?.t(key, params);
+    return translated && translated !== key ? translated : fallback;
+}
+
+function uiSource(source) {
+    return window.yerbulI18n?.userText(source) || source;
+}
+
+function userLocale() {
+    const language = window.yerbulI18n?.language || 'tr';
+    return language === 'ar' ? 'ar-EG-u-nu-latn' : language === 'en' ? 'en-US' : 'tr-TR';
+}
+
+function escapeUiHtml(value) {
+    return String(value).replace(/[&<>"']/g, char => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[char]);
+}
+
+function topbarText(key, fallback) {
+    const lang = window.yerbulI18n?.textLanguage(key) || 'tr';
+    const dir = lang === 'ar' ? ' dir="rtl"' : '';
+    const value = escapeUiHtml(uiText(key, fallback));
+    return `<span data-i18n="${key}" lang="${lang}"${dir}>${value}</span>`;
+}
 
 // Clean up any legacy JWT tokens stored in localStorage to enforce pure HttpOnly cookie auth
 try {
@@ -374,10 +401,10 @@ window.applyTheme = function(preference) {
     document.documentElement.style.colorScheme = effective;
 
     const icon = window.getCurrentThemeIcon();
-    const prefName = preference === 'system' ? 'Sistem' : (preference === 'dark' ? 'Koyu' : 'Açık');
     document.querySelectorAll('#themeToggleBtn').forEach(b => {
         b.innerHTML = icon;
-        b.setAttribute('title', `Tema: ${prefName}`);
+        b.dataset.i18nTitle = `topbar.themeTitle.${preference}`;
+        b.setAttribute('title', uiText(b.dataset.i18nTitle, `Tema: ${preference}`));
     });
 
     if (window.mapInstance) {
@@ -433,13 +460,13 @@ window.toggleThemeDropdown = function(event) {
         const pref = window.getThemePreference();
         menu.innerHTML = `
             <button type="button" class="theme-option-btn ${pref === 'light' ? 'active' : ''}" onclick="window.setThemePreference('light')" role="menuitem">
-                ${icons.sun} <span>Açık</span> ${pref === 'light' ? `<span class="theme-check">${icons.check}</span>` : ''}
+                ${icons.sun} ${topbarText('topbar.theme.light', 'Açık')} ${pref === 'light' ? `<span class="theme-check">${icons.check}</span>` : ''}
             </button>
             <button type="button" class="theme-option-btn ${pref === 'dark' ? 'active' : ''}" onclick="window.setThemePreference('dark')" role="menuitem">
-                ${icons.moon} <span>Koyu</span> ${pref === 'dark' ? `<span class="theme-check">${icons.check}</span>` : ''}
+                ${icons.moon} ${topbarText('topbar.theme.dark', 'Koyu')} ${pref === 'dark' ? `<span class="theme-check">${icons.check}</span>` : ''}
             </button>
             <button type="button" class="theme-option-btn ${pref === 'system' ? 'active' : ''}" onclick="window.setThemePreference('system')" role="menuitem">
-                ${icons.monitor} <span>Sistem</span> ${pref === 'system' ? `<span class="theme-check">${icons.check}</span>` : ''}
+                ${icons.monitor} ${topbarText('topbar.theme.system', 'Sistem')} ${pref === 'system' ? `<span class="theme-check">${icons.check}</span>` : ''}
             </button>
         `;
         menu.style.display = 'flex';
@@ -505,34 +532,98 @@ function topbar() {
         }
     }
     const currentPref = window.getThemePreference();
-    const currentPrefTitle = currentPref === 'system' ? 'Sistem' : (currentPref === 'dark' ? 'Koyu' : 'Açık');
+    const lang = window.yerbulI18n?.language || 'tr';
+    const languageName = uiText(`language.${lang}`, 'Türkçe');
+    const languageButtonLabel = uiText('topbar.languageButton', 'Dil seçimi', { language: languageName });
 
     return `<header class="topbar">
         ${brand()}
         <div class="top-actions">
             <div class="lang-select">
-                ${icons.globe} <span class="lang-text">TR</span> ${icons.chevron}
+                <button type="button" class="lang-trigger" id="languageToggleBtn" aria-label="${escapeUiHtml(languageButtonLabel)}" aria-haspopup="menu" aria-expanded="false" aria-controls="languageMenu">
+                    ${icons.globe} <span class="lang-text" dir="ltr">${lang.toUpperCase()}</span> ${icons.chevron}
+                </button>
+                <div class="lang-dropdown" id="languageMenu" role="menu" aria-label="${escapeUiHtml(uiText('topbar.selectLanguage', 'Dil seçimi'))}" data-i18n-aria-label="topbar.selectLanguage" hidden>
+                    <button type="button" class="lang-option" data-language-option="tr" role="menuitemradio" aria-checked="${lang === 'tr'}"><span class="lang-code" dir="ltr">TR</span>${topbarText('language.tr', 'Türkçe')}<span class="lang-check" aria-hidden="true">${icons.check}</span></button>
+                    <button type="button" class="lang-option" data-language-option="en" role="menuitemradio" aria-checked="${lang === 'en'}"><span class="lang-code" dir="ltr">EN</span>${topbarText('language.en', 'İngilizce')}<span class="lang-check" aria-hidden="true">${icons.check}</span></button>
+                    <button type="button" class="lang-option" data-language-option="ar" role="menuitemradio" aria-checked="${lang === 'ar'}"><span class="lang-code" dir="ltr">AR</span>${topbarText('language.ar', 'Arapça')}<span class="lang-check" aria-hidden="true">${icons.check}</span></button>
+                </div>
             </div>
             <div class="theme-dropdown-container">
-                <button class="icon-button" id="themeToggleBtn" aria-label="Tema seçimi" aria-haspopup="menu" aria-expanded="false" onclick="window.toggleThemeDropdown(event)" title="Tema: ${currentPrefTitle}">
+                <button class="icon-button" id="themeToggleBtn" aria-label="${escapeUiHtml(uiText('topbar.selectTheme', 'Tema seçimi'))}" data-i18n-aria-label="topbar.selectTheme" aria-haspopup="menu" aria-expanded="false" onclick="window.toggleThemeDropdown(event)" title="${escapeUiHtml(uiText(`topbar.themeTitle.${currentPref}`, 'Tema'))}" data-i18n-title="topbar.themeTitle.${currentPref}">
                     ${window.getCurrentThemeIcon()}
                 </button>
                 <div id="themeDropdownMenu" class="theme-dropdown-menu" style="display: none;" role="menu">
                     <button type="button" class="theme-option-btn ${currentPref === 'light' ? 'active' : ''}" onclick="window.setThemePreference('light')" role="menuitem">
-                        ${icons.sun} <span>Açık</span> ${currentPref === 'light' ? `<span class="theme-check">${icons.check}</span>` : ''}
+                        ${icons.sun} ${topbarText('topbar.theme.light', 'Açık')} ${currentPref === 'light' ? `<span class="theme-check">${icons.check}</span>` : ''}
                     </button>
                     <button type="button" class="theme-option-btn ${currentPref === 'dark' ? 'active' : ''}" onclick="window.setThemePreference('dark')" role="menuitem">
-                        ${icons.moon} <span>Koyu</span> ${currentPref === 'dark' ? `<span class="theme-check">${icons.check}</span>` : ''}
+                        ${icons.moon} ${topbarText('topbar.theme.dark', 'Koyu')} ${currentPref === 'dark' ? `<span class="theme-check">${icons.check}</span>` : ''}
                     </button>
                     <button type="button" class="theme-option-btn ${currentPref === 'system' ? 'active' : ''}" onclick="window.setThemePreference('system')" role="menuitem">
-                        ${icons.monitor} <span>Sistem</span> ${currentPref === 'system' ? `<span class="theme-check">${icons.check}</span>` : ''}
+                        ${icons.monitor} ${topbarText('topbar.theme.system', 'Sistem')} ${currentPref === 'system' ? `<span class="theme-check">${icons.check}</span>` : ''}
                     </button>
                 </div>
             </div>
-            ${authenticated ? `<button class="profile-btn" id="logoutBtn">${userAvatar} Çıkış Yap</button>` : `<a class="primary-button" href="/auth">Giriş Yap</a>`}
+            ${authenticated ? `<button class="profile-btn" id="logoutBtn">${userAvatar} ${topbarText('topbar.signOut', 'Çıkış Yap')}</button>` : `<a class="primary-button" href="/auth">${topbarText('topbar.signIn', 'Giriş Yap')}</a>`}
         </div>
     </header>`;
 }
+
+function closeLanguageMenu(restoreFocus = false) {
+    const menu = document.getElementById('languageMenu');
+    const trigger = document.getElementById('languageToggleBtn');
+    if (menu) menu.hidden = true;
+    if (trigger) {
+        trigger.setAttribute('aria-expanded', 'false');
+        if (restoreFocus) trigger.focus();
+    }
+}
+
+document.addEventListener('click', async (event) => {
+    const option = event.target.closest('#languageMenu [data-language-option]');
+    if (option) {
+        event.preventDefault();
+        const changed = await window.yerbulI18n?.setLanguage(option.dataset.languageOption);
+        if (changed === false) showToast(uiText('topbar.languageLoadError', 'Dil yüklenemedi. Lütfen tekrar deneyin.'));
+        closeLanguageMenu(true);
+        return;
+    }
+
+    const trigger = event.target.closest('#languageToggleBtn');
+    if (trigger) {
+        event.preventDefault();
+        const menu = document.getElementById('languageMenu');
+        if (!menu) return;
+        const willOpen = menu.hidden;
+        if (willOpen) window.closeThemeDropdown();
+        menu.hidden = !willOpen;
+        trigger.setAttribute('aria-expanded', String(willOpen));
+        return;
+    }
+
+    const menu = document.getElementById('languageMenu');
+    if (menu && !menu.hidden && !menu.contains(event.target)) closeLanguageMenu();
+});
+
+document.addEventListener('keydown', (event) => {
+    const menu = document.getElementById('languageMenu');
+    if (event.key === 'Escape' && menu && !menu.hidden) closeLanguageMenu(true);
+});
+
+document.addEventListener('yerbul:languagechange', () => {
+    const lang = window.yerbulI18n.language;
+    const trigger = document.getElementById('languageToggleBtn');
+    const code = document.querySelector('#languageToggleBtn .lang-text');
+    if (code) code.textContent = lang.toUpperCase();
+    if (trigger) {
+        const name = uiText(`language.${lang}`, 'Türkçe');
+        trigger.setAttribute('aria-label', uiText('topbar.languageButton', 'Dil seçimi', { language: name }));
+    }
+    document.querySelectorAll('#languageMenu [data-language-option]').forEach(option => {
+        option.setAttribute('aria-checked', String(option.dataset.languageOption === lang));
+    });
+});
 
 function bottomNav(active = "home", accountType = "individual") {
     if (accountType === "business") {
@@ -871,12 +962,12 @@ window.renderFrequentVisitsModalContent = function() {
             try {
                 const d = new Date(v.lastVisit);
                 if (!isNaN(d.getTime())) {
-                    lastVisitStr = d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
+                    lastVisitStr = d.toLocaleDateString(userLocale(), { day: 'numeric', month: 'short' });
                 }
             } catch(e) {}
         }
 
-        const safeName = (b.name || 'İşletme').replace(/"/g, '&quot;');
+        const safeName = (b.name || uiSource('İşletme')).replace(/"/g, '&quot;');
 
         return `
             <div class="frequent-modal-card">
@@ -886,11 +977,11 @@ window.renderFrequentVisitsModalContent = function() {
                         <div class="frequent-modal-card-top">
                             <span class="frequent-modal-category">${catName}</span>
                             <span class="frequent-modal-visit-badge">
-                                ${icons.history || ''} ${v.visitCount} ziyaret
+                                ${icons.history || ''} <span data-user-visit-count="${Number(v.visitCount) || 0}">${Number(v.visitCount) || 0} ziyaret</span>
                             </span>
                         </div>
                         <h4 class="frequent-modal-card-name" title="${safeName}">${safeName}</h4>
-                        ${lastVisitStr ? `<div class="frequent-modal-last-visit">Son ziyaret: ${lastVisitStr}</div>` : ''}
+                        ${lastVisitStr ? `<div class="frequent-modal-last-visit"><span>Son ziyaret:</span> <span data-user-visit-date="${escapeUiHtml(v.lastVisit)}" dir="ltr">${lastVisitStr}</span></div>` : ''}
                     </div>
                     <div class="frequent-modal-card-actions">
                         <button type="button" class="frequent-modal-btn-focus" onclick="window.focusBusinessOnMap(${b.id}); window.closeFrequentVisitsModal();">
@@ -1275,8 +1366,8 @@ async function renderHome(active = "home") {
                 <div class="map-controls-right">
                     <button class="map-control" aria-label="Genişlet" title="Genişlet">${icons.expand}</button>
                     <div class="zoom-controls">
-                        <button class="map-control">${icons.plus}</button>
-                        <button class="map-control">${icons.minus}</button>
+                        <button class="map-control" aria-label="Haritayı Yakınlaştır" title="Haritayı Yakınlaştır">${icons.plus}</button>
+                        <button class="map-control" aria-label="Haritayı Uzaklaştır" title="Haritayı Uzaklaştır">${icons.minus}</button>
                     </div>
                 </div>
                 <button class="locate-me-btn">${icons.target} Konumumu Bul</button>
@@ -1407,7 +1498,7 @@ async function fetchNearbyInsights() {
                         const msgHtml = `<div class="message ai" style="margin-top: 12px; animation: fadeIn 0.3s ease;">
                             <div class="msg-content" style="border: 1px solid var(--primary); background: #f0f7ff; max-width: 90%;">
                                 <div style="font-weight: 600; font-size: 13px; color: var(--primary); margin-bottom: 4px;">✨ Yeri'den bir fikir</div>
-                                ${data.text}
+                                <span data-user-content>${data.text}</span>
                                 <div style="margin-top: 8px; display: flex; gap: 6px;">
                                     ${btnHtml}
                                 </div>
@@ -1485,7 +1576,7 @@ function renderAuth(mode = "start") {
 
     if (mode === "personal" || mode === "business") {
         const businessFields = mode === "business" ? `
-            <div class="field"><label>İşletme Türü *</label><div class="radio-row"><label><input type="radio" checked> Şahıs Şirketi</label><label><input type="radio"> Limited veya Anonim Şirketi</label></div></div>
+            <div class="field"><label>İşletme Türü *</label><div class="radio-row"><label><input type="radio" name="businessType" value="Şahıs Şirketi" checked> Şahıs Şirketi</label><label><input type="radio" name="businessType" value="Limited veya Anonim Şirketi"> Limited veya Anonim Şirketi</label></div></div>
             <div class="form-row" style="display:grid; grid-template-columns: 1fr 1fr; gap: 16px;">
                 ${selectField('Vergi Dairesi İli *', 'İl seçin', "tax-city", true)}
                 ${selectField('Vergi Dairesi *', 'Önce il seçin', "tax-office", true)}
@@ -1596,7 +1687,9 @@ function renderAuth(mode = "start") {
 }
 
 function field(label, icon, placeholder, type = "text", required = false) {
-    return `<div class="field"><label>${label}</label><div class="input-wrap">${icon || ""}<input type="${type}" placeholder="${placeholder}"${required ? " required" : ""}></div></div>`;
+    const registrationKey = { "Adınız Soyadınız": "fullname", "İşletme Adı": "business-name", "Mahalle, cadde, sokak, bina no...": "address" }[placeholder];
+    const stableAttr = registrationKey ? ` data-registration-${registrationKey}` : placeholder === 'Örn: spor, kahve, sohbet, sinema' ? ' data-registration-hobby' : '';
+    return `<div class="field"><label>${label}</label><div class="input-wrap">${icon || ""}<input type="${type}" placeholder="${placeholder}"${stableAttr}${required ? " required" : ""}></div></div>`;
 }
 
 function passwordField(label, showRules, required = false) {
@@ -1734,13 +1827,13 @@ function collectRegistrationData() {
     if (!form) return {};
 
     const formAccountType = form.dataset.accountType;
-    const accountType = formAccountType || (document.querySelector(".auth-title")?.innerText.includes("Kurumsal") ? "business" : "individual");
+    const accountType = formAccountType || "individual";
 
     return {
         accountType: accountType,
-        fullName: form.querySelector('input[placeholder="Adınız Soyadınız"]')?.value,
-        businessName: accountType === "business" ? form.querySelector('input[placeholder="İşletme Adı"]')?.value : null,
-        address: accountType === "business" ? form.querySelector('input[placeholder="Mahalle, cadde, sokak, bina no..."]')?.value : null,
+        fullName: form.querySelector('[data-registration-fullname]')?.value,
+        businessName: accountType === "business" ? form.querySelector('[data-registration-business-name]')?.value : null,
+        address: accountType === "business" ? form.querySelector('[data-registration-address]')?.value : null,
         categoryId: accountType === "business" ? (form.querySelector("[data-category-select]")?.value ? parseInt(form.querySelector("[data-category-select]").value) : null) : null,
         email: form.querySelector('input[type="email"]')?.value,
         password: form.querySelector('input[type="password"]')?.value,
@@ -1749,7 +1842,7 @@ function collectRegistrationData() {
         cityId: form.querySelector("[data-city-select] option:checked")?.value,
         district: form.querySelector("[data-district-select] option:checked")?.text,
         districtId: form.querySelector("[data-district-select] option:checked")?.value,
-        businessType: form.querySelector('input[type="radio"]:checked')?.parentElement.innerText.trim(),
+        businessType: form.querySelector('input[type="radio"]:checked')?.value,
         taxOffice: form.querySelector("[data-tax-office-select] option:checked")?.value ? form.querySelector("[data-tax-office-select] option:checked")?.text : null,
         taxCity: form.querySelector("[data-tax-city-select] option:checked")?.value ? form.querySelector("[data-tax-city-select] option:checked")?.text : null,
         taxNumber: form.querySelector('input[placeholder="1234567890"]')?.value,
@@ -1901,7 +1994,7 @@ function bindLoginButtons() {
 
             try {
                 let response;
-                if (originalText === "Giriş Yap") {
+                if (document.querySelector('.form-stack')?.dataset.accountType === 'login') {
                     const form = document.querySelector(".form-stack");
                     const email = form.querySelector('input[type="email"]').value;
                     const password = form.querySelector('input[type="password"]').value;
@@ -1940,7 +2033,7 @@ function bindLoginButtons() {
                 window.history.pushState({}, "", "/");
                 renderHome("home");
             } catch (error) {
-                alert(error.message);
+                alert(uiSource(error.message));
                 button.disabled = false;
                 button.innerText = originalText;
             }
@@ -2049,7 +2142,7 @@ function bindGlobalActions() {
             
             const userMsg = document.createElement("div");
             userMsg.className = "message user";
-            userMsg.innerHTML = `${message}<span class="msg-time">${time} <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="double-check"><path d="m18 6-11 11-5-5"/><path d="m22 6-11 11-5-5" stroke-dasharray="16" stroke-dashoffset="16" opacity="0.6"/></svg></span>`;
+            userMsg.innerHTML = `<span data-user-content>${message}</span><span class="msg-time">${time} <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="double-check"><path d="m18 6-11 11-5-5"/><path d="m22 6-11 11-5-5" stroke-dasharray="16" stroke-dashoffset="16" opacity="0.6"/></svg></span>`;
             chatScroll.appendChild(userMsg);
             chatScroll.scrollTop = chatScroll.scrollHeight;
 
@@ -2074,7 +2167,7 @@ function bindGlobalActions() {
                 });
                 const data = await res.json();
                 
-                let html = `${(data.message || "").replace(/\n/g, "<br>")}`;
+                let html = `<span data-user-content>${(data.message || "").replace(/\n/g, "<br>")}</span>`;
                 
                 if (data.action === "search" && data.results && data.results.length > 0) {
                     if (!window.yeriChatState) window.yeriChatState = {};
@@ -2106,7 +2199,7 @@ function bindGlobalActions() {
                                 <div style="width:80px; height:80px; border-radius:8px; flex-shrink:0; background-image:url('${bImgSafe}'); background-size:cover; background-position:center;"></div>
                                 <div style="flex:1; display:flex; flex-direction:column; justify-content:center;">
                                     <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:4px;">
-                                        <div style="font-weight:700; color:var(--text); font-size:14px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.2;">${b.name}</div>
+                                        <div data-user-content style="font-weight:700; color:var(--text); font-size:14px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.2;">${b.name}</div>
                                         ${b.rating ? `<span style="background:var(--soft); color:var(--primary-dark); padding:2px 6px; border-radius:6px; font-weight:700; font-size:12px;">★ ${b.rating}</span>` : ''}
                                     </div>
                                     <div style="color:var(--muted); font-size:12px; display:flex; gap:6px; margin-bottom:4px;">
@@ -2150,7 +2243,7 @@ function bindGlobalActions() {
                         </div>
                         <div style="padding:10px; display:flex; flex-direction:column; gap:6px;">
                             <div style="display:flex; justify-content:space-between; align-items:center;">
-                                <div style="font-weight:800; color:#92400e; font-size:15px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.2;">${data.winner.name}</div>
+                                <div data-user-content style="font-weight:800; color:#92400e; font-size:15px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.2;">${data.winner.name}</div>
                                 <div style="background:#fef3c7; color:#b45309; padding:2px 6px; border-radius:8px; font-weight:800; font-size:12px; border: 1px solid #fcd34d;">
                                     ${data.winner.decisionScore}% Uyum
                                 </div>
@@ -2163,9 +2256,9 @@ function bindGlobalActions() {
                                 <span>★ ${data.winner.rating || 'N/A'}</span>
                             </div>
                             <div style="display:flex; flex-wrap:wrap; gap:4px;">
-                                ${(data.winner.matchReasons || []).map(r => `<span style="background:white; color:#d97706; border:1px solid #fde68a; padding:2px 6px; border-radius:12px; font-size:11px; font-weight:600;">✓ ${r}</span>`).join('')}
+                                ${(data.winner.matchReasons || []).map(r => `<span data-user-content style="background:white; color:#d97706; border:1px solid #fde68a; padding:2px 6px; border-radius:12px; font-size:11px; font-weight:600;">✓ ${r}</span>`).join('')}
                             </div>
-                            <div style="font-size:12px; color:#92400e; font-style:italic; background:rgba(255,255,255,0.5); padding:6px; border-radius:8px; margin-top:2px; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; line-height:1.3;">
+                            <div data-user-content style="font-size:12px; color:#92400e; font-style:italic; background:rgba(255,255,255,0.5); padding:6px; border-radius:8px; margin-top:2px; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; line-height:1.3;">
                                 "${data.message}"
                             </div>
                         </div>
@@ -2186,11 +2279,11 @@ function bindGlobalActions() {
                             <div class="recommendation-card" data-card-id="${b.id}" style="width:100%; max-width:320px; background:#fff; border-radius:12px; border:1px solid var(--line); display:flex; flex-direction:column; overflow:hidden; box-shadow:0 4px 12px rgba(0,0,0,0.04); font-size:13px;">
                                 <div style="padding:10px; display:flex; flex-direction:column;">
                                     <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:4px;">
-                                        <div style="font-weight:700; color:var(--text); font-size: 13px;">${b.name}</div>
+                                        <div data-user-content style="font-weight:700; color:var(--text); font-size: 13px;">${b.name}</div>
                                         <span style="background:var(--soft); color:var(--primary-dark); padding:2px 6px; border-radius:6px; font-weight:700; font-size:11px;">${b.decisionScore}% Uyum</span>
                                     </div>
                                     <div style="display:flex; flex-wrap:wrap; gap:4px; margin-top: 2px;">
-                                        ${(b.matchReasons || []).map(r => `<span style="background:var(--bg); color:var(--muted); padding:2px 6px; border-radius:12px; font-size:11px;">✓ ${r}</span>`).join('')}
+                                        ${(b.matchReasons || []).map(r => `<span data-user-content style="background:var(--bg); color:var(--muted); padding:2px 6px; border-radius:12px; font-size:11px;">✓ ${r}</span>`).join('')}
                                     </div>
                                 </div>
                                 <div style="padding: 8px 10px; background: #f8fafc; border-top: 1px solid var(--line); display: flex; gap: 6px;">
@@ -2361,7 +2454,7 @@ function bindGlobalActions() {
         locateBtn.parentNode.replaceChild(newLocateBtn, locateBtn);
         newLocateBtn.addEventListener('click', () => {
             if (!navigator.geolocation) {
-                alert("Tarayıcınız konum özelliğini desteklemiyor.");
+                alert(uiSource("Tarayıcınız konum özelliğini desteklemiyor."));
                 return;
             }
             newLocateBtn.innerHTML = `<span class="spinner" style="width:14px; height:14px; border-width:2px; margin-right:4px;"></span> Aranıyor...`;
@@ -2397,7 +2490,7 @@ function bindGlobalActions() {
                 setTimeout(() => { newLocateBtn.innerHTML = `${icons.target} Konumumu Bul`; }, 3000);
             }, (err) => {
                 newLocateBtn.innerHTML = `${icons.target} Konumumu Bul`;
-                alert("Konum alınamadı. Lütfen tarayıcı ayarlarına izin verin.");
+                alert(uiSource("Konum alınamadı. Lütfen tarayıcı ayarlarına izin verin."));
             });
         });
     }
@@ -2672,11 +2765,11 @@ async function renderBusiness() {
                                 ${businessCampaigns.map(c => `
                                     <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px;">
                                         <div>
-                                            <h4 style="margin: 0 0 4px 0; font-size: 16px; color: var(--text);">${c.title}</h4>
-                                            <p style="margin: 0 0 8px 0; font-size: 13px; color: var(--muted);">${c.description}</p>
+                                            <h4 data-user-content style="margin: 0 0 4px 0; font-size: 16px; color: var(--text);">${c.title}</h4>
+                                            <p data-user-content style="margin: 0 0 8px 0; font-size: 13px; color: var(--muted);">${c.description}</p>
                                             <span style="font-size: 12px; font-weight: 500; color: #ea580c; display: inline-flex; align-items: center; gap: 4px;">
                                                 <svg style="width: 14px; height: 14px;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                                                ${getRemainingTimeText(c.endDate)}
+                                                <span data-user-remaining="${escapeUiHtml(c.endDate)}">${getRemainingTimeText(c.endDate)}</span>
                                             </span>
                                         </div>
                                         <button class="primary-button outline" onclick="document.querySelector('.campaigns-link').click(); setTimeout(() => document.querySelector('[data-campaign-id=\\'${c.id}\\']').click(), 500);" style="white-space: nowrap; font-size: 13px; padding: 6px 12px; border-color: #fdba74; color: #ea580c;">Kampanyayı Gör</button>
@@ -2732,7 +2825,7 @@ async function renderBusiness() {
                         <div style="padding: 24px;">
                             <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px;">
                                 <div>
-                                    <h1 style="margin: 0 0 8px 0; font-size: 24px; color: var(--text);">${business.name}</h1>
+                                    <h1 data-user-content style="margin: 0 0 8px 0; font-size: 24px; color: var(--text);">${business.name}</h1>
                                     ${followInfo ? `<div class="follow-count" data-follow-count="${business.id}">${Number(followInfo.followerCount) || 0} takipçi</div>` : ''}
                                     <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--muted);">
                                         <span class="business-detail-near" style="display: flex; align-items: center; gap: 4px; background: #f1f5f9; padding: 4px 8px; border-radius: 6px; font-weight: 500; color: #475569;">${icons.target} Yakınında</span>
@@ -2748,7 +2841,7 @@ async function renderBusiness() {
 
                             ${business.address ? `<div style="display: flex; align-items: flex-start; gap: 8px; color: var(--text-secondary); font-size: 14px; margin-bottom: 12px;">
                                 <div style="color: var(--muted); margin-top: 2px;">${icons.pin}</div>
-                                <span style="line-height: 1.5;">${business.address}</span>
+                                <span data-user-content style="line-height: 1.5;">${business.address}</span>
                             </div>` : ''}
 
                             ${business.openTime && business.closeTime ? `<div style="display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 14px; margin-bottom: 16px;">
@@ -2793,7 +2886,7 @@ async function renderBusiness() {
                     ${business.description ? `
                     <div class="panel" style="background: var(--surface-primary); padding: 24px; border-radius: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.03); margin-top: 24px;">
                         <h2 style="font-size: 18px; margin: 0 0 12px 0; color: var(--primary-dark);">Hakkında</h2>
-                        <p style="color: var(--text); line-height: 1.6; margin: 0; font-size: 15px;">${business.description}</p>
+                        <p data-user-content style="color: var(--text); line-height: 1.6; margin: 0; font-size: 15px;">${business.description}</p>
                     </div>` : ''}
                     
                 </div>
@@ -2932,7 +3025,7 @@ async function renderProfile() {
             <div style="display: flex; align-items: center; gap: 16px; margin-bottom: 32px; padding: 0 8px;">
                 ${avatarHtml}
                 <div>
-                    <h2 style="font-size: 18px; margin: 0 0 4px 0; color: var(--text-primary); font-weight: 700;">${pData.fullName || 'Kullanıcı'}</h2>
+                    <h2 data-user-content style="font-size: 18px; margin: 0 0 4px 0; color: var(--text-primary); font-weight: 700;">${pData.fullName || uiSource('Kullanıcı')}</h2>
                     <p style="font-size: 13px; color: var(--text-muted); margin: 0;">${pData.accountType === 'business' ? 'Kurumsal' : 'Bireysel'} Hesap</p>
                 </div>
             </div>
@@ -3197,7 +3290,7 @@ async function renderProfile() {
                         </div>
                         <div class="form-group">
                             <label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px;">Hesap Türü</label>
-                            <input type="text" value="${user.accountType === 'business' ? 'Kurumsal Hesap' : 'Bireysel Hesap'}" class="profile-input" readonly style="width: 100%; height: 42px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-primary); background: var(--surface-secondary); color: var(--text-muted); cursor: not-allowed;">
+                            <input type="text" data-user-account-type value="${user.accountType === 'business' ? 'Kurumsal Hesap' : uiSource('Bireysel Hesap')}" ${window.yerbulI18n?.language === 'ar' ? 'dir="rtl"' : ''} class="profile-input" readonly style="width: 100%; height: 42px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-primary); background: var(--surface-secondary); color: var(--text-muted); cursor: not-allowed;">
                         </div>
                         ${user.accountType === 'business' ? `
                             <div class="form-group"><label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px;">Şirket Türü</label><input type="text" id="pi-businesstype" value="${user.businessType || ''}" class="profile-input" style="width: 100%; height: 42px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-primary); background: var(--surface-secondary); color: var(--text-primary);"></div>
@@ -3358,11 +3451,11 @@ async function renderProfile() {
                     </style>
                     <form id="preferences-form">
                         <div class="compact-preferences">
-                            ${pillSet("Yaş aralığın", ["18-24", "25-34", "35-44", "45+"], "", ageRange)}
-                            ${pillSet("Cinsiyet", ["Kadın", "Erkek", "Belirtmek istemiyorum"], "", gender)}
+                            ${pillSet("Yaş aralığın", ["18-24", "25-34", "35-44", "45+"], "", ageRange, "ageRange")}
+                            ${pillSet("Cinsiyet", ["Kadın", "Erkek", "Belirtmek istemiyorum"], "", gender, "gender")}
                             
                             <div style="grid-column: 1 / -1;">
-                                ${pillSet("Kampanyalardan ne sıklıkla yararlanıyorsun?", ["Her gün", "Haftada birkaç kez", "Ayda birkaç kez", "Nadiren", "Hiç kullanmıyorum"], "campaign-freq-grid", campaignUsageFrequency)}
+                                ${pillSet("Kampanyalardan ne sıklıkla yararlanıyorsun?", ["Her gün", "Haftada birkaç kez", "Ayda birkaç kez", "Nadiren", "Hiç kullanmıyorum"], "campaign-freq-grid", campaignUsageFrequency, "campaignUsageFrequency")}
                             </div>
                             
                             <div class="field budget-field" style="grid-column: 1 / -1; max-width: 600px;">
@@ -3451,19 +3544,15 @@ async function renderProfile() {
                     }
                     if (budgetError) budgetError.style.display = 'none';
 
-                    const getPillValue = (labelText) => {
-                        const labels = Array.from(document.querySelectorAll('#preferences-form .field label, #preferences-form label'));
-                        const label = labels.find(l => l.innerText.includes(labelText));
-                        return label ? label.parentElement.querySelector('.pill.active')?.innerText : undefined;
-                    };
+                    const getPillValue = (key) => document.querySelector(`#preferences-form [data-pref-key="${key}"] .pill.active`)?.dataset.value;
 
                     const existingPrefs = window.profileCache.preferences || {};
                     const safePrefs = {
                         ...existingPrefs,
-                        ageRange: getPillValue("Yaş aralığın") || existingPrefs.ageRange,
-                        gender: getPillValue("Cinsiyet") || existingPrefs.gender,
-                        campaignUsageFrequency: getPillValue("Kampanyalardan ne sıklıkla yararlanıyorsun?") || existingPrefs.campaignUsageFrequency,
-                        campaignFrequency: getPillValue("Kampanyalardan ne sıklıkla yararlanıyorsun?") || existingPrefs.campaignFrequency,
+                        ageRange: getPillValue("ageRange") || existingPrefs.ageRange,
+                        gender: getPillValue("gender") || existingPrefs.gender,
+                        campaignUsageFrequency: getPillValue("campaignUsageFrequency") || existingPrefs.campaignUsageFrequency,
+                        campaignFrequency: getPillValue("campaignUsageFrequency") || existingPrefs.campaignFrequency,
                         hobby: document.getElementById('pref-hobby')?.value,
                         preferredCategories: Array.from(document.querySelectorAll('#profile-interests .interest-card.selected')).map(c => ({
                             id: parseInt(c.dataset.id),
@@ -3588,7 +3677,7 @@ window.fetchAndRenderSavedCampaigns = async function() {
 
         let html = `
         <div class="saved-campaigns-carousel">
-            <button class="saved-carousel-prev" style="${window.savedCampaignPage > 0 ? '' : 'display:none;'}">
+            <button class="saved-carousel-prev" aria-label="Önceki" style="${window.savedCampaignPage > 0 ? '' : 'display:none;'}">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
             </button>
             <div class="saved-campaigns-grid">
@@ -3597,7 +3686,7 @@ window.fetchAndRenderSavedCampaigns = async function() {
         html += visibleCampaigns.map(c => `<div class="saved-campaign-card">${renderCampaignCard(c)}</div>`).join("");
         html += `
             </div>
-            <button class="saved-carousel-next" style="${window.savedCampaignPage < totalPages - 1 ? '' : 'display:none;'}">
+            <button class="saved-carousel-next" aria-label="Sonraki" style="${window.savedCampaignPage < totalPages - 1 ? '' : 'display:none;'}">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
             </button>
         </div>`;
@@ -3815,12 +3904,41 @@ function getRemainingTimeText(endDate) {
     const diffTime = end.getTime() - now.getTime();
     const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
     
-    if (diffDays < 0) return "Süresi doldu";
-    if (diffDays === 0) return "Bugün bitiyor";
-    if (diffDays === 1) return "Yarın bitiyor";
-    if (diffDays <= 15) return `${diffDays} gün kaldı`;
-    return `${end.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' })}'e kadar`;
+    if (diffDays < 0) return uiSource("Süresi doldu");
+    if (diffDays === 0) return uiSource("Bugün bitiyor");
+    if (diffDays === 1) return uiSource("Yarın bitiyor");
+    if (diffDays <= 15) return uiSource(`${diffDays} gün kaldı`);
+    return uiText('userTime.until', `${end.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' })}'e kadar`, {
+        date: end.toLocaleDateString(userLocale(), { day: 'numeric', month: 'long' })
+    });
 }
+
+document.addEventListener('yerbul:languagechange', () => {
+    if (!window.yerbulI18n?.isUserPage()) return;
+    document.querySelectorAll('[data-user-account-type]').forEach(node => {
+        node.value = uiSource('Bireysel Hesap');
+        if (window.yerbulI18n.language === 'ar') node.dir = 'rtl';
+        else node.removeAttribute('dir');
+    });
+    document.querySelectorAll('[data-user-remaining]').forEach(node => {
+        node.textContent = getRemainingTimeText(node.dataset.userRemaining);
+    });
+    document.querySelectorAll('[data-user-campaign-date]').forEach(node => {
+        node.textContent = new Date(node.dataset.userCampaignDate).toLocaleDateString(userLocale(), {
+            day: 'numeric', month: 'long', year: 'numeric'
+        });
+    });
+    document.querySelectorAll('[data-user-visit-date]').forEach(node => {
+        node.textContent = new Date(node.dataset.userVisitDate).toLocaleDateString(userLocale(), {
+            day: 'numeric', month: 'short'
+        });
+    });
+    document.querySelectorAll('[data-user-visit-count]').forEach(node => {
+        node.textContent = uiText('userDynamic.visits', `${node.dataset.userVisitCount} ziyaret`, {
+            count: node.dataset.userVisitCount
+        });
+    });
+});
 
 function renderCampaignCard(campaign) {
     const today = new Date();
@@ -3847,7 +3965,7 @@ function renderCampaignCard(campaign) {
             <div class="campaign-footer" style="padding: 16px 20px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; background: #fafafa;">
                 <span class="campaign-date" style="font-size: 13px; color: var(--muted); font-weight: 500;">
                     <svg style="width: 14px; height: 14px; vertical-align: text-bottom; margin-right: 4px;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                    ${getRemainingTimeText(campaign.endDate)}
+                    <span data-user-remaining="${escapeUiHtml(campaign.endDate)}">${getRemainingTimeText(campaign.endDate)}</span>
                 </span>
                 <button class="primary-button" data-campaign-id="${campaign.id}" style="padding: 8px 16px; font-size: 14px;" ${isExpired ? 'disabled' : ''}>Detayları Gör</button>
             </div>
@@ -3961,7 +4079,7 @@ window.drawRoutePolyline = function(stops) {
 function savePlan() {
     if (!window.yeriChatState || !window.yeriChatState.currentPlan) return;
     localStorage.setItem("saved_yeri_plan", JSON.stringify(window.yeriChatState.currentPlan));
-    alert("Rotanız kaydedildi! (Demo V1)");
+    alert(uiSource("Rotanız kaydedildi! (Demo V1)"));
 }
 
 function renderPlanCard(stops) {
@@ -3981,7 +4099,7 @@ function renderPlanCard(stops) {
             <div style="display:flex; align-items:stretch;">
                 <div style="width:28px; background:var(--primary); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:bold; font-size:13px;">${idx + 1}</div>
                 <div style="padding:8px; flex:1; display:flex; flex-direction:column; justify-content:center;">
-                    <div style="font-weight:700; color:var(--text); font-size: 13px; display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden;">${b.name}</div>
+                    <div data-user-content style="font-weight:700; color:var(--text); font-size: 13px; display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden;">${b.name}</div>
                     <div style="color:var(--muted); font-size:11px; display:flex; gap:6px; margin-top:2px;">
                         <span>${b.category}</span>
                         <span>•</span>
@@ -4035,7 +4153,7 @@ function renderCompareCard(results, winnerId) {
         <div class="compare-card" style="border-radius:8px; ${borderStyle} display:flex; flex-direction:column; overflow:hidden; font-size:12px; transition: transform 0.2s ease;">
             ${isWinner ? `<div style="background: #f59e0b; color: white; padding: 4px 8px; font-weight: 700; font-size: 11px; display: flex; align-items: center; gap: 4px;">✨ Yeri'nin Seçimi</div>` : ''}
             <div style="padding:8px; display:flex; flex-direction:column; justify-content:center;">
-                <div style="font-weight:700; color:var(--text); font-size: 13px; display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden;">${idx + 1}. ${b.name}</div>
+                <div data-user-content style="font-weight:700; color:var(--text); font-size: 13px; display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden;">${idx + 1}. ${b.name}</div>
                 <div style="color:var(--muted); font-size:11px; display:flex; flex-wrap:wrap; gap:4px; margin-top:4px;">
                     <span>${b.distance ? String(b.distance) : "0.5"} km</span>
                     <span>•</span>
@@ -4073,8 +4191,8 @@ function showCampaignDetail(campaign) {
     campaignEnd.setHours(0, 0, 0, 0);
     const isExpired = campaignEnd < today;
     
-    const startDate = new Date(campaign.startDate).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
-    const endDate = new Date(campaign.endDate).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
+    const startDate = new Date(campaign.startDate).toLocaleDateString(userLocale(), { day: 'numeric', month: 'long', year: 'numeric' });
+    const endDate = new Date(campaign.endDate).toLocaleDateString(userLocale(), { day: 'numeric', month: 'long', year: 'numeric' });
     
     const modal = document.createElement("div");
     modal.className = "campaign-modal-backdrop";
@@ -4095,7 +4213,7 @@ function showCampaignDetail(campaign) {
     ">
         <header style="position: sticky; top: 0; background: #fff; z-index: 10; padding: 20px 24px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: flex-start; flex-shrink: 0;">
             <div>
-                <h2 style="margin: 0 0 4px 0; font-size: 20px; color: var(--text);">${campaign.businessName}</h2>
+                <h2 data-user-content style="margin: 0 0 4px 0; font-size: 20px; color: var(--text);">${campaign.businessName}</h2>
                 <p style="margin: 0; font-size: 13px; color: var(--muted);">${campaign.category}</p>
             </div>
             <button class="modal-close" aria-label="Kapat" style="background: none; border: none; font-size: 28px; cursor: pointer; color: var(--muted); padding: 0; line-height: 1; margin-top: -4px;">&times;</button>
@@ -4109,27 +4227,27 @@ function showCampaignDetail(campaign) {
                 <span class="badge" style="background: #f1f5f9; color: #475569; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 600;">${icons.target} ${campaign.distance}</span>
             </div>
             
-            <h3 style="font-size: 22px; margin: 0 0 8px 0; color: var(--text); font-weight: 700; line-height: 1.3;">${campaign.title}</h3>
-            <p style="color: var(--text-light); line-height: 1.5; margin: 0 0 24px 0; font-size: 15px;">${campaign.description}</p>
+            <h3 data-user-content style="font-size: 22px; margin: 0 0 8px 0; color: var(--text); font-weight: 700; line-height: 1.3;">${campaign.title}</h3>
+            <p data-user-content style="color: var(--text-light); line-height: 1.5; margin: 0 0 24px 0; font-size: 15px;">${campaign.description}</p>
             
             ${campaign.conditions ? `
             <div style="margin-bottom: 20px;">
                 <h4 style="font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin: 0 0 6px 0;">Kampanya Koşulları</h4>
-                <p style="font-size: 14px; color: var(--text); margin: 0; line-height: 1.5; border-left: 3px solid var(--primary); padding-left: 12px;">${campaign.conditions}</p>
+                <p data-user-content style="font-size: 14px; color: var(--text); margin: 0; line-height: 1.5; border-left: 3px solid var(--primary); padding-left: 12px;">${campaign.conditions}</p>
             </div>` : ''}
 
             <div style="margin-bottom: 20px;">
                 <h4 style="font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin: 0 0 6px 0;">Geçerlilik</h4>
                 <p style="font-size: 14px; color: var(--text); margin: 0;">
-                    ${startDate} - ${endDate} 
-                    <span style="color: ${isExpired ? 'var(--red)' : 'var(--orange)'}; font-weight: 600; margin-left: 8px;">(${getRemainingTimeText(campaign.endDate)})</span>
+                    <span data-user-campaign-date="${escapeUiHtml(campaign.startDate)}">${startDate}</span> - <span data-user-campaign-date="${escapeUiHtml(campaign.endDate)}">${endDate}</span>
+                    <span style="color: ${isExpired ? 'var(--red)' : 'var(--orange)'}; font-weight: 600; margin-left: 8px;">(<span data-user-remaining="${escapeUiHtml(campaign.endDate)}">${getRemainingTimeText(campaign.endDate)}</span>)</span>
                 </p>
             </div>
 
             ${campaign.address ? `
             <div style="margin-bottom: 8px;">
                 <h4 style="font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin: 0 0 6px 0;">İşletme Adresi</h4>
-                <p style="font-size: 14px; color: var(--text); margin: 0; line-height: 1.4;">${campaign.address}</p>
+                <p data-user-content style="font-size: 14px; color: var(--text); margin: 0; line-height: 1.4;">${campaign.address}</p>
             </div>` : ''}
         </div>
         
@@ -4183,7 +4301,9 @@ function route() {
     return renderHome("home");
 }
 
-document.addEventListener("DOMContentLoaded", route);
+document.addEventListener("DOMContentLoaded", () => {
+    Promise.resolve(window.yerbulI18n?.ready).then(route, route);
+});
 window.addEventListener('popstate', (event) => {
     const path = window.location.pathname.toLowerCase();
     if (path === '/profile' || path === '/profile.html') {
@@ -4288,7 +4408,7 @@ async function renderCategories() {
                                 { label: '🛍️ Alışveriş yapacağım', cat: 'Alışveriş' },
                                 ].map(n => {
                                 const matchedCat = categories.find(c => c.name === n.cat);
-                                const onclick = matchedCat ? `window.history.pushState({}, '', '/categories?id=${matchedCat.id}'); route();` : `alert('Yakında!')`;
+                                const onclick = matchedCat ? `window.history.pushState({}, '', '/categories?id=${matchedCat.id}'); route();` : `alert(uiSource('Yakında!'))`;
                                 return `
                                 <button onclick="${onclick}" style="background: #fff; border: 1px solid var(--line); padding: 12px 20px; border-radius: 20px; font-size: 14px; font-weight: 500; color: var(--text); cursor: pointer; transition: all 0.2s; box-shadow: 0 2px 8px rgba(0,0,0,0.02);"
                                         onmouseover="this.style.borderColor='var(--primary)'; this.style.color='var(--blue)';"
@@ -4532,7 +4652,7 @@ function renderBusinessResultCard(business, hasCampaign) {
                 <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
                     <div>
                         <span style="font-size: 11px; color: var(--blue); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;">${catName}</span>
-                        <h3 style="margin: 4px 0 8px 0; font-size: 18px; color: var(--text);">${business.name}</h3>
+                        <h3 data-user-content style="margin: 4px 0 8px 0; font-size: 18px; color: var(--text);">${business.name}</h3>
                     </div>
                     ${business.rating ? `<div style="background: var(--soft); color: var(--primary-dark); padding: 4px 8px; border-radius: 8px; font-weight: 700; font-size: 13px;">★ ${business.rating}</div>` : ''}
                 </div>
@@ -4548,8 +4668,8 @@ function renderBusinessResultCard(business, hasCampaign) {
                         ${icons.ticket} Kampanyalı
                     </span>` : ''}
                 </div>
-                <p style="margin: 0; font-size: 13px; color: var(--muted); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">
-                    ${business.description || business.address || 'Detaylı bilgi için tıklayın.'}
+                <p data-user-content style="margin: 0; font-size: 13px; color: var(--muted); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">
+                    ${business.description || business.address || uiSource('Detaylı bilgi için tıklayın.')}
                 </p>
             </div>
         </div>
@@ -4583,7 +4703,7 @@ function collectIntroData() {
             budgetPreference: getPillValue("budgetPreference"),
             monthlyBudgetAmount: document.getElementById('introMonthlyBudgetAmount')?.value ? parseFloat(document.getElementById('introMonthlyBudgetAmount').value) : null,
             monthlyBudgetCurrency: document.getElementById('introMonthlyBudgetCurrency')?.value || 'EUR',
-            hobby: document.querySelector('.field input[placeholder*="spor"]')?.value || document.querySelector('.field input[type="text"]')?.value
+            hobby: document.querySelector('[data-registration-hobby]')?.value || document.querySelector('.field input[type="text"]')?.value
         }
     };
 }
@@ -4608,7 +4728,7 @@ function showToast(message) {
         toast.style.cssText = "position:fixed; bottom:80px; left:50%; transform:translateX(-50%); background:#334155; color:#fff; padding:12px 24px; border-radius:30px; font-size:14px; z-index:9999; opacity:0; transition:opacity 0.3s ease; box-shadow:0 4px 12px rgba(0,0,0,0.15); pointer-events:none;";
         document.body.appendChild(toast);
     }
-    toast.innerText = message;
+    toast.innerText = window.yerbulI18n?.isUserPage() ? uiSource(message) : message;
     toast.style.opacity = "1";
     setTimeout(() => { toast.style.opacity = "0"; }, 3000);
 }
