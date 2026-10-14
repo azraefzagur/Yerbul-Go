@@ -192,6 +192,18 @@ function uiSource(source) {
     return window.yerbulI18n?.userText(source) || source;
 }
 
+function updateYeriQuickPrompts() {
+    document.querySelectorAll('.quick-prompt-btn[data-prompt-source]').forEach(btn => {
+        const translated = uiSource(btn.dataset.promptSource);
+        btn.textContent = translated;
+        btn.dataset.promptText = translated.replace(/^\S+\s*/, '').trim();
+        btn.lang = window.yerbulI18n?.language || 'tr';
+        btn.dir = btn.lang === 'ar' ? 'rtl' : 'ltr';
+    });
+}
+
+document.addEventListener('yerbul:languagechange', updateYeriQuickPrompts);
+
 function userLocale() {
     const language = window.yerbulI18n?.language || 'tr';
     return language === 'ar' ? 'ar-EG-u-nu-latn' : language === 'en' ? 'en-US' : 'tr-TR';
@@ -1343,10 +1355,10 @@ async function renderHome(active = "home") {
                 
                 <div class="chat-input-area">
                     <div class="quick-prompts-row">
-                        <button type="button" class="quick-prompt-btn">☕ Çalışabileceğim bir kafe</button>
-                        <button type="button" class="quick-prompt-btn">🛒 Yakın market</button>
-                        <button type="button" class="quick-prompt-btn">🍽️ İyi bir restoran</button>
-                        <button type="button" class="quick-prompt-btn">🎟️ Kampanyalı yerler</button>
+                        <button type="button" class="quick-prompt-btn" data-prompt-source="☕ Çalışabileceğim bir kafe"></button>
+                        <button type="button" class="quick-prompt-btn" data-prompt-source="🛒 Yakın market"></button>
+                        <button type="button" class="quick-prompt-btn" data-prompt-source="🍽️ İyi bir restoran"></button>
+                        <button type="button" class="quick-prompt-btn" data-prompt-source="🎟️ Kampanyalı yerler"></button>
                     </div>
                     <form class="chat-form" data-yeri-search>
                         <input type="text" placeholder="Yeri'ye bir şey sor..." aria-label="Yeri'ye sor">
@@ -1383,6 +1395,7 @@ async function renderHome(active = "home") {
     </div>`;
     
     // Quick Prompt listeners
+    updateYeriQuickPrompts();
     const quickPrompts = document.querySelectorAll('.quick-prompt-btn');
     const searchForm = document.querySelector('.chat-form');
     const searchInput = searchForm?.querySelector('input');
@@ -1390,7 +1403,7 @@ async function renderHome(active = "home") {
     quickPrompts.forEach(btn => {
         btn.addEventListener('click', () => {
             if (searchInput) {
-                searchInput.value = btn.innerText.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]\s*/, '').trim();
+                searchInput.value = btn.dataset.promptText || '';
                 searchForm.dispatchEvent(new Event('submit'));
             }
         });
@@ -2143,7 +2156,7 @@ function bindGlobalActions() {
             
             const userMsg = document.createElement("div");
             userMsg.className = "message user";
-            userMsg.innerHTML = `<span data-user-content>${message}</span><span class="msg-time">${time} <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="double-check"><path d="m18 6-11 11-5-5"/><path d="m22 6-11 11-5-5" stroke-dasharray="16" stroke-dashoffset="16" opacity="0.6"/></svg></span>`;
+            userMsg.innerHTML = `<span data-user-content>${escapeUiHtml(message)}</span><span class="msg-time">${time} <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="double-check"><path d="m18 6-11 11-5-5"/><path d="m22 6-11 11-5-5" stroke-dasharray="16" stroke-dashoffset="16" opacity="0.6"/></svg></span>`;
             chatScroll.appendChild(userMsg);
             chatScroll.scrollTop = chatScroll.scrollHeight;
 
@@ -2163,12 +2176,13 @@ function bindGlobalActions() {
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ 
                         message,
+                        language: window.yerbulI18n?.language || 'tr',
                         previousResultIds: window.yeriChatState?.lastResultIds 
                     })
                 });
                 const data = await res.json();
                 
-                let html = `<span data-user-content>${(data.message || "").replace(/\n/g, "<br>")}</span>`;
+                let html = `<span data-user-content>${escapeUiHtml(data.message || "").replace(/\n/g, "<br>")}</span>`;
                 
                 if (data.action === "search" && data.results && data.results.length > 0) {
                     if (!window.yeriChatState) window.yeriChatState = {};
@@ -2385,7 +2399,7 @@ function bindGlobalActions() {
                     } else {
                         html = "Önce sana bir rota oluşturalım.";
                     }
-                } else if (!data.results || data.results.length === 0) {
+                } else if (data.action === "search" && data.searchReady === true && Array.isArray(data.results) && data.results.length === 0) {
                     // Empty state actions
                     html += `<div style="display:flex; flex-direction:column; gap:8px; margin-top:12px;">
                         <button class="outline-button" onclick="document.querySelector('.chat-form input').value='Daha uzağa bak'; document.querySelector('.chat-form').dispatchEvent(new Event('submit'))" style="font-size:13px; text-align:left; padding:8px 12px;">🔍 Daha uzağa bak</button>

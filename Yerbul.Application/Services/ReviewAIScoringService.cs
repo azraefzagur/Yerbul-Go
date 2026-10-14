@@ -133,7 +133,7 @@ public class ReviewAIScoringService {
 
 // Dış API ile iletişim kuracak arayüz örneği
 public interface IAIClient {
-    Task<string> AnalyzeTextAsync(string prompt);
-    Task<string> ChatAsync(string userMessage);
-    Task<string> ExtractIntentAsync(string message);
+    Task<string> AnalyzeTextAsync(string prompt, CancellationToken cancellationToken = default);
+    Task<string> ChatAsync(string userMessage, CancellationToken cancellationToken = default, string? language = null);
+    Task<string> ExtractIntentAsync(string message, CancellationToken cancellationToken = default);
 }

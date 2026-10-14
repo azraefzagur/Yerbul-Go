@@ -19,18 +19,18 @@ public class GeminiAIClient : IAIClient
         _apiKey = configuration["GeminiSettings:ApiKey"] ?? string.Empty;
     }
 
-    public async Task<string> AnalyzeTextAsync(string prompt)
+    public async Task<string> AnalyzeTextAsync(string prompt, CancellationToken cancellationToken = default)
     {
-        return await CallGeminiApiAsync(prompt);
+        return await CallGeminiApiAsync(prompt, cancellationToken);
     }
 
-    public async Task<string> ChatAsync(string userMessage)
+    public async Task<string> ChatAsync(string userMessage, CancellationToken cancellationToken = default, string? language = null)
     {
         var systemPrompt = "Sen 'Yeri' adında sevimli, enerjik ve çok yardımcı bir mavi kuş asistanısın. Görevin kullanıcılara etraflarındaki kafeleri, restoranları ve marketleri bulmalarında yardımcı olmak. Çok kısa, neşeli ve samimi cevaplar ver. Kullanıcı sana bir şey soruyor:\n\nKullanıcı: " + userMessage;
-        return await CallGeminiApiAsync(systemPrompt);
+        return await CallGeminiApiAsync(systemPrompt, cancellationToken);
     }
 
-    public async Task<string> ExtractIntentAsync(string message)
+    public async Task<string> ExtractIntentAsync(string message, CancellationToken cancellationToken = default)
     {
         if (message.ToLower().Contains("karsilastir") || message.ToLower().Contains("karşılaştır")) {
             return @"{ ""action"": ""followup"", ""followupParams"": { ""action"": ""compare"", ""comparePreference"": ""best"" } }";
@@ -69,10 +69,10 @@ RULES:
 - If user asks to change the second stop ('İkinci durağı değiştir'), use followup with action 'replace_stop' and targetIndex 2.
 - If user asks 'Çok para harcamak istemiyorum', set pricePreference to 'affordable' and preferCampaign to true.
 User message: " + message;
-        return await CallGeminiApiAsync(systemPrompt);
+        return await CallGeminiApiAsync(systemPrompt, cancellationToken);
     }
 
-    private async Task<string> CallGeminiApiAsync(string prompt)
+    private async Task<string> CallGeminiApiAsync(string prompt, CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(_apiKey))
         {
@@ -98,10 +98,10 @@ User message: " + message;
 
         try
         {
-            var response = await _httpClient.PostAsJsonAsync(url, requestBody);
+            var response = await _httpClient.PostAsJsonAsync(url, requestBody, cancellationToken);
             response.EnsureSuccessStatusCode();
 
-            var jsonResponse = await response.Content.ReadAsStringAsync();
+            var jsonResponse = await response.Content.ReadAsStringAsync(cancellationToken);
             var node = JsonNode.Parse(jsonResponse);
             
             var text = node?["candidates"]?[0]?["content"]?["parts"]?[0]?["text"]?.ToString();

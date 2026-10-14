@@ -1,7 +1,7 @@
 namespace Yerbul.Application.Services;
 
 public class LocalAIClient : IAIClient {
-    public Task<string> AnalyzeTextAsync(string prompt) {
+    public Task<string> AnalyzeTextAsync(string prompt, CancellationToken cancellationToken = default) {
         const string response = """
             {
               "OverallSentiment": "neutral",
@@ -18,11 +18,11 @@ public class LocalAIClient : IAIClient {
         return Task.FromResult(response);
     }
 
-    public Task<string> ChatAsync(string userMessage) {
+    public Task<string> ChatAsync(string userMessage, CancellationToken cancellationToken = default, string? language = null) {
         return Task.FromResult("Bu geçici bir (Local) cevaptır. Lütfen gerçek bir AI servisi yapılandırın.");
     }
 
-    public Task<string> ExtractIntentAsync(string message) {
+    public Task<string> ExtractIntentAsync(string message, CancellationToken cancellationToken = default) {
         return Task.FromResult(@"{ ""action"": ""chat"", ""chatResponse"": ""Local AI aktif."" }");
     }
 }

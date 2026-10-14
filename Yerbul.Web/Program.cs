@@ -49,10 +49,27 @@ builder.Services.AddScoped<IUserBusinessVisitRepository, UserBusinessVisitReposi
 // Add other repositories as needed
 
 // 3. Application Services
-builder.Services.AddHttpClient<IAIClient, GeminiAIClient>();
+builder.Services.AddHttpClient<GeminiAIClient>();
+if (builder.Configuration["AI:Provider"]?.Equals("Ollama", StringComparison.OrdinalIgnoreCase) == true)
+{
+    builder.Services.AddHttpClient<IAIClient, OllamaAIClient>(client =>
+    {
+        var endpoint = builder.Configuration["Ollama:Endpoint"] ?? "http://localhost:11434";
+        client.BaseAddress = new Uri(endpoint.TrimEnd('/') + "/");
+        client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue("Ollama:TimeoutSeconds", 60));
+    });
+}
+else
+{
+    builder.Services.AddHttpClient<IAIClient, GeminiAIClient>();
+}
 
 builder.Services.AddScoped<BusinessService>();
-builder.Services.AddScoped<ReviewAIScoringService>();
+builder.Services.AddScoped(sp => new ReviewAIScoringService(
+    sp.GetRequiredService<IReviewRepository>(),
+    sp.GetRequiredService<IAIScoreRepository>(),
+    sp.GetRequiredService<GeminiAIClient>(),
+    sp.GetRequiredService<ILogger<ReviewAIScoringService>>()));
 builder.Services.AddScoped<MenuService>();
 
 // 4. Hosted Services (Workers)

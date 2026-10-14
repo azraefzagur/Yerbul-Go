@@ -36,6 +36,34 @@ public class ChatController : ControllerBase
         if (string.IsNullOrWhiteSpace(request.Message))
             return BadRequest(new { error = "Message cannot be empty." });
 
+        // Stage 2.1: classify only; verified recommendations will be connected later.
+        if (_aiClient is OllamaAIClient ollama)
+        {
+            var language = request.Language is "tr" or "en" or "ar" ? request.Language : null;
+            try
+            {
+                // Client-supplied previousResultIds are not a verified server-side search context.
+                var yeriIntent = await ollama.ExtractYeriIntentAsync(request.Message, HttpContext.RequestAborted);
+                if (yeriIntent.Kind == "search")
+                    return Ok(new { action = "search", message = Stage21Message("search", language), results = Array.Empty<object>(), searchReady = false });
+                if (yeriIntent.Kind == "followup")
+                    return Ok(new { action = "followup", type = "needs_search", message = Stage21Message("followup", language) });
+
+                var reply = await ollama.ChatAsync(request.Message, HttpContext.RequestAborted, language);
+                return Ok(new { action = "chat", message = reply });
+            }
+            catch (OllamaAIException ex)
+            {
+                if (ex.Failure == OllamaFailure.InvalidResponse)
+                    return Ok(new { action = "chat", message = Stage21Message("clarify", language) });
+                return Ok(new { action = "chat", message = OllamaErrorMessage(ex.Failure, language) });
+            }
+            catch (OperationCanceledException) when (!HttpContext.RequestAborted.IsCancellationRequested)
+            {
+                return Ok(new { action = "chat", message = OllamaErrorMessage(OllamaFailure.Unavailable, language) });
+            }
+        }
+
         var userIdString = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
                         ?? User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value
                         ?? User.FindFirst("sub")?.Value;
@@ -804,11 +832,41 @@ public class ChatController : ControllerBase
         var c = 2d * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1d - a));
         return Math.Round(R * c, 2);
     }
+
+    private static string OllamaErrorMessage(OllamaFailure failure, string? language) => (failure, language) switch
+    {
+        (OllamaFailure.ModelMissing, "en") => "Yeri's local model is unavailable. Please check that qwen3:4b is installed.",
+        (OllamaFailure.ModelMissing, "ar") => "نموذج Yeri المحلي غير متاح. يرجى التحقق من تثبيت qwen3:4b.",
+        (OllamaFailure.ModelMissing, _) => "Yeri'nin yerel modeli bulunamadı. qwen3:4b kurulumunu kontrol et.",
+        (OllamaFailure.ModelLoadFailed, "en") => "Yeri's local model could not start. Please check Ollama and try again.",
+        (OllamaFailure.ModelLoadFailed, "ar") => "تعذر تشغيل نموذج Yeri المحلي. يرجى التحقق من Ollama والمحاولة مجددًا.",
+        (OllamaFailure.ModelLoadFailed, _) => "Yeri'nin yerel modeli başlatılamadı. Ollama'yı kontrol edip tekrar dene.",
+        (OllamaFailure.InvalidResponse, "en") => "Yeri received an invalid response. Please try again.",
+        (OllamaFailure.InvalidResponse, "ar") => "تلقى Yeri استجابة غير صالحة. يرجى المحاولة مجددًا.",
+        (OllamaFailure.InvalidResponse, _) => "Yeri geçersiz bir yanıt aldı. Lütfen tekrar dene.",
+        (_, "en") => "Yeri cannot reach the local Ollama service or it took too long. Please check Ollama and try again.",
+        (_, "ar") => "تعذر على Yeri الاتصال بخدمة Ollama المحلية أو استغرقت الاستجابة وقتًا طويلاً. يرجى التحقق منها والمحاولة مجددًا.",
+        _ => "Yeri yerel Ollama servisine ulaşamadı veya yanıt çok uzun sürdü. Ollama'yı kontrol edip tekrar dene."
+    };
+
+    private static string Stage21Message(string kind, string? language) => (kind, language) switch
+    {
+        ("search", "en") => "I understand what you're looking for. Verified business search is coming soon.",
+        ("search", "ar") => "فهمت ما تبحث عنه. البحث في الأنشطة التجارية الموثقة سيتوفر قريبًا.",
+        ("search", _) => "Ne aradığını anladım. Doğrulanmış işletme araması yakında hazır olacak.",
+        ("followup", "en") => "Let's search first; I don't have verified earlier results to refine yet.",
+        ("followup", "ar") => "لنبدأ بالبحث أولًا؛ لا توجد لدي نتائج سابقة موثقة لتحسينها بعد.",
+        ("followup", _) => "Önce bir arama yapalım; henüz düzenleyebileceğim doğrulanmış önceki sonuç yok.",
+        ("clarify", "en") => "I didn't quite understand. Could you say that another way?",
+        ("clarify", "ar") => "لم أفهم طلبك تمامًا. هل يمكنك صياغته بطريقة أخرى؟",
+        _ => "Tam anlayamadım. Başka bir şekilde söyler misin?"
+    };
 }
 
 public class ChatRequest
 {
     public string Message { get; set; } = string.Empty;
+    public string? Language { get; set; }
     public List<int>? PreviousResultIds { get; set; }
     public decimal? UserLat { get; set; }
     public decimal? UserLng { get; set; }
