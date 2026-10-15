@@ -3,6 +3,9 @@
     "save": "حفظ",
     "cancel": "إلغاء"
   },
+  "yeriRadius": {
+    "expand": "ابحث حتى {km} كم"
+  },
   "language": {
     "tr": "التركية",
     "en": "الإنجليزية",
@@ -73,6 +76,23 @@
     "Yeri'ye sor": "اسأل يري",
     "Gönder": "إرسال",
     "Yeri senin için en uygun yerleri arıyor...": "يري يبحث عن أنسب الأماكن لك...",
+    "Yeri düşünüyor...": "يري يفكّر...",
+    "Ürün:": "المنتج:",
+    "Kampanya:": "العرض:",
+    "Para birimi belirtilmedi": "العملة غير محددة",
+    "Konumumu Yeri ile paylaş": "مشاركة موقعي مع يري",
+    "Konumumu Bul": "تحديد موقعي",
+    "Konum aranıyor...": "جارٍ تحديد الموقع...",
+    "Konum Bulundu": "تم تحديد الموقع",
+    "Yakındaki yerleri aramak için haritadan konumunu bulup Yeri ile paylaşmayı seç. İstersen konumsuz genel arama da yapabilirsin.": "للبحث عن أماكن قريبة، حدّد موقعك على الخريطة واختر مشاركته مع يري. يمكنك أيضًا البحث دون موقع.",
+    "Bu bölgede doğrulanmış koordinatları olan eşleşen bir işletme bulamadım.": "لم أجد نشاطًا تجاريًا مطابقًا بإحداثيات موثوقة في هذه المنطقة.",
+    "Konum kullanmadan arıyorum.": "أبحث دون استخدام الموقع.",
+    "Bu mesafe sınırını kullanamadım. Lütfen 0 ile 100 km arasında bir mesafe yaz.": "تعذّر استخدام حد المسافة. يُرجى إدخال مسافة أكبر من صفر ولا تتجاوز 100 كم.",
+    "Konum alınamadı veya yeterince güncel değil. Lütfen tekrar dene.": "الموقع غير متاح أو قديم. يُرجى المحاولة مرة أخرى.",
+    "Konum alınamadı veya izin verilmedi. Konumsuz genel arama yapabilirsin.": "الموقع غير متاح أو تم رفض الإذن. يمكنك البحث دون موقع.",
+    "Konum olmadan genel arama yap": "البحث دون موقع",
+    "km kuş uçuşu": "كم بخط مستقيم",
+    "Yeri uygun yerleri araştırıyor...": "يري يبحث عن أماكن مناسبة...",
     "Yapay zeka asistanın ile şehri keşfet": "استكشف المدينة مع مساعدك الذكي",
     "✨ Yeri'den bir fikir": "✨ فكرة من يري",
     "✨ Yeri bugün senin için seçti": "✨ اختار يري هذا لك اليوم",

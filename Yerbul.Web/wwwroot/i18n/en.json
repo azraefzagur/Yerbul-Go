@@ -3,6 +3,9 @@
     "save": "Save",
     "cancel": "Cancel"
   },
+  "yeriRadius": {
+    "expand": "Search up to {km} km"
+  },
   "language": {
     "tr": "Turkish",
     "en": "English",
@@ -73,6 +76,23 @@
     "Yeri'ye sor": "Ask Yeri",
     "Gönder": "Send",
     "Yeri senin için en uygun yerleri arıyor...": "Yeri is finding the best places for you...",
+    "Yeri düşünüyor...": "Yeri is thinking...",
+    "Ürün:": "Product:",
+    "Kampanya:": "Offer:",
+    "Para birimi belirtilmedi": "Currency not specified",
+    "Konumumu Yeri ile paylaş": "Share my location with Yeri",
+    "Konumumu Bul": "Find my location",
+    "Konum aranıyor...": "Finding location...",
+    "Konum Bulundu": "Location found",
+    "Yakındaki yerleri aramak için haritadan konumunu bulup Yeri ile paylaşmayı seç. İstersen konumsuz genel arama da yapabilirsin.": "To search nearby, locate yourself on the map and choose to share that location with Yeri. You can also search without location.",
+    "Bu bölgede doğrulanmış koordinatları olan eşleşen bir işletme bulamadım.": "I couldn't find a matching business with verified coordinates in that area.",
+    "Konum kullanmadan arıyorum.": "Searching without location.",
+    "Bu mesafe sınırını kullanamadım. Lütfen 0 ile 100 km arasında bir mesafe yaz.": "I couldn't use that distance limit. Please enter a distance between 0 and 100 km.",
+    "Konum alınamadı veya yeterince güncel değil. Lütfen tekrar dene.": "Your location is unavailable or out of date. Please try again.",
+    "Konum alınamadı veya izin verilmedi. Konumsuz genel arama yapabilirsin.": "Location is unavailable or permission was denied. You can search without location.",
+    "Konum olmadan genel arama yap": "Search without location",
+    "km kuş uçuşu": "km straight-line distance",
+    "Yeri uygun yerleri araştırıyor...": "Yeri is looking into suitable places...",
     "Yapay zeka asistanın ile şehri keşfet": "Explore the city with your AI assistant",
     "✨ Yeri'den bir fikir": "✨ An idea from Yeri",
     "✨ Yeri bugün senin için seçti": "✨ Yeri picked this for you today",

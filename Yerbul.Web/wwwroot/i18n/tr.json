@@ -3,6 +3,9 @@
     "save": "Kaydet",
     "cancel": "İptal"
   },
+  "yeriRadius": {
+    "expand": "{km} km'ye kadar ara"
+  },
   "language": {
     "tr": "Türkçe",
     "en": "İngilizce",
@@ -73,6 +76,23 @@
     "Yeri'ye sor": "Yeri'ye sor",
     "Gönder": "Gönder",
     "Yeri senin için en uygun yerleri arıyor...": "Yeri senin için en uygun yerleri arıyor...",
+    "Yeri düşünüyor...": "Yeri düşünüyor...",
+    "Ürün:": "Ürün:",
+    "Kampanya:": "Kampanya:",
+    "Para birimi belirtilmedi": "Para birimi belirtilmedi",
+    "Konumumu Yeri ile paylaş": "Konumumu Yeri ile paylaş",
+    "Konumumu Bul": "Konumumu Bul",
+    "Konum aranıyor...": "Konum aranıyor...",
+    "Konum Bulundu": "Konum Bulundu",
+    "Yakındaki yerleri aramak için haritadan konumunu bulup Yeri ile paylaşmayı seç. İstersen konumsuz genel arama da yapabilirsin.": "Yakındaki yerleri aramak için haritadan konumunu bulup Yeri ile paylaşmayı seç. İstersen konumsuz genel arama da yapabilirsin.",
+    "Bu bölgede doğrulanmış koordinatları olan eşleşen bir işletme bulamadım.": "Bu bölgede doğrulanmış koordinatları olan eşleşen bir işletme bulamadım.",
+    "Konum kullanmadan arıyorum.": "Konum kullanmadan arıyorum.",
+    "Bu mesafe sınırını kullanamadım. Lütfen 0 ile 100 km arasında bir mesafe yaz.": "Bu mesafe sınırını kullanamadım. Lütfen 0 ile 100 km arasında bir mesafe yaz.",
+    "Konum alınamadı veya yeterince güncel değil. Lütfen tekrar dene.": "Konum alınamadı veya yeterince güncel değil. Lütfen tekrar dene.",
+    "Konum alınamadı veya izin verilmedi. Konumsuz genel arama yapabilirsin.": "Konum alınamadı veya izin verilmedi. Konumsuz genel arama yapabilirsin.",
+    "Konum olmadan genel arama yap": "Konum olmadan genel arama yap",
+    "km kuş uçuşu": "km kuş uçuşu",
+    "Yeri uygun yerleri araştırıyor...": "Yeri uygun yerleri araştırıyor...",
     "Yapay zeka asistanın ile şehri keşfet": "Yapay zeka asistanın ile şehri keşfet",
     "✨ Yeri'den bir fikir": "✨ Yeri'den bir fikir",
     "✨ Yeri bugün senin için seçti": "✨ Yeri bugün senin için seçti",

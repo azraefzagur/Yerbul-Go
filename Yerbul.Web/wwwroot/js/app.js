@@ -39,6 +39,38 @@ const icons = {
 
 
 window.yeriChatState = { lastResultIds: [], lastIntent: null };
+window.yeriLocationState = { position: null, shareWithYeri: false };
+
+function clearYeriDistanceDisplay() {
+    document.querySelectorAll('[data-yeri-distance]').forEach(label => label.remove());
+    document.querySelectorAll('[data-yeri-insight]').forEach(insight => insight.remove());
+    window.yeri_insight_shown = false;
+    if (window.yeriChatState) {
+        window.yeriChatState.radiusContextToken = null;
+        window.yeriChatState.nextRadiusKm = null;
+        window.yeriChatState.pendingRadiusExpansion = null;
+    }
+    (window.yerbulMapState?.currentBusinesses || []).forEach(business => {
+        business.distanceKm = null;
+    });
+}
+
+function currentYeriLocation() {
+    const location = window.yeriLocationState.position;
+    if (!window.yeriLocationState.shareWithYeri || !location) return null;
+    const fresh = Number.isFinite(location.obtainedAt) &&
+        location.obtainedAt <= Date.now() + 60000 && Date.now() - location.obtainedAt <= 300000;
+    const valid = Number.isFinite(location.lat) && Number.isFinite(location.lng) &&
+        location.lat >= -90 && location.lat <= 90 && location.lng >= -180 && location.lng <= 180 &&
+        Number.isFinite(location.accuracy) && location.accuracy >= 0 && location.accuracy <= 1000;
+    if (fresh && valid) return location;
+    window.yeriLocationState.position = null;
+    window.yeriLocationState.shareWithYeri = false;
+    const share = document.querySelector('[data-yeri-share-location]');
+    if (share) { share.checked = false; share.disabled = true; }
+    clearYeriDistanceDisplay();
+    return null;
+}
 
 window.yerbulMapState = {
     currentBusinesses: [],
@@ -92,8 +124,10 @@ window.renderMapMarkers = function() {
 
     // Render new markers
     window.yerbulMapState.currentBusinesses.forEach((b, idx) => {
-        if (!b.latitude || !b.longitude) {
-            console.warn(`[YerbulMap] Business ${b.name} (${b.id}) has no coordinates, omitting from map.`);
+        const latitude = Number(b.latitude);
+        const longitude = Number(b.longitude);
+        if (b.latitude == null || b.longitude == null || !Number.isFinite(latitude) ||
+            !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
             return;
         }
         
@@ -141,18 +175,23 @@ window.renderMapMarkers = function() {
             ${badge}
             <div class="pin-marker" style="${markerStyle}">${label}</div>
             <div class="pin-card" id="popup-${b.id}">
-                <strong data-user-content>${b.name}</strong>
+                <strong data-user-content>${escapeUiHtml(b.name || '')}</strong>
                 <div style="font-size:12px; color:var(--muted); display:flex; gap:6px; flex-wrap: wrap;">
-                    <span>${b.categoryName || b.category || ''}</span>
+                    <span data-user-content>${escapeUiHtml(b.categoryName || b.category || '')}</span>
                     ${distanceStr}
                     ${ratingStr}
                 </div>
                 <div style="display:flex; gap:6px; margin-top:8px;">
                     <button class="outline-button" onclick="event.stopPropagation(); window.openBusinessDetail(${b.id});" style="flex:1; height:32px; font-size:12px; padding:6px 10px;">Detay</button>
-                    <button class="outline-button" onclick="event.stopPropagation(); window.toggleFavoriteAction(this, ${b.id}, '${(b.name||'').replace(/'/g,"\'").replace(/"/g,"&quot;")}', ${b.categoryId||null}, ${b.rating||0}, '${b.coverImagePath||''}', null, null)" style="flex:1; height:32px; font-size:12px; padding:6px 10px;">Kaydet</button>
+                    <button class="outline-button" data-map-favorite-id="${b.id}" style="flex:1; height:32px; font-size:12px; padding:6px 10px;">Kaydet</button>
                 </div>
             </div>
         `;
+        div.querySelector("[data-map-favorite-id]")?.addEventListener("click", event => {
+            event.stopPropagation();
+            window.toggleFavoriteAction(event.currentTarget, b.id, b.name, b.categoryId,
+                b.rating ?? null, b.coverImagePath || "", null, null);
+        });
         
         const marker = new maplibregl.Marker({ element: div, anchor: 'bottom' })
             .setLngLat([b.longitude, b.latitude])
@@ -203,6 +242,25 @@ function updateYeriQuickPrompts() {
 }
 
 document.addEventListener('yerbul:languagechange', updateYeriQuickPrompts);
+document.addEventListener('yerbul:languagechange', () => {
+    const label = document.querySelector('[data-yeri-share-label]');
+    if (label) label.textContent = uiSource("Konumumu Yeri ile paylaş");
+    const locateButton = document.querySelector('.locate-me-btn');
+    if (locateButton && !locateButton.querySelector('.spinner'))
+        locateButton.innerHTML = `${icons.target} ${escapeUiHtml(uiSource("Konumumu Bul"))}`;
+    document.querySelectorAll('[data-yeri-distance-value]').forEach(distanceLabel => {
+        const distance = Number(distanceLabel.dataset.yeriDistanceValue);
+        if (Number.isFinite(distance))
+            distanceLabel.textContent = `${distance.toLocaleString(userLocale(), { maximumFractionDigits: 2 })} ${uiSource("km kuş uçuşu")}`;
+    });
+    document.querySelectorAll('[data-yeri-general-search]').forEach(button => {
+        button.textContent = uiSource("Konum olmadan genel arama yap");
+    });
+    document.querySelectorAll('[data-yeri-expand-radius]').forEach(button => {
+        button.textContent = uiText('yeriRadius.expand', `${button.dataset.yeriExpandRadius} km'ye kadar ara`,
+            { km: button.dataset.yeriExpandRadius });
+    });
+});
 
 function userLocale() {
     const language = window.yerbulI18n?.language || 'tr';
@@ -1364,6 +1422,10 @@ async function renderHome(active = "home") {
                         <input type="text" placeholder="Yeri'ye bir şey sor..." aria-label="Yeri'ye sor">
                         <button type="submit" class="send-btn" aria-label="Gönder">${icons.send}</button>
                     </form>
+                    <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer; margin-top:6px;" dir="auto">
+                        <input type="checkbox" data-yeri-share-location disabled>
+                        <span data-yeri-share-label>${escapeUiHtml(uiSource("Konumumu Yeri ile paylaş"))}</span>
+                    </label>
                 </div>
             </section>
             <section class="map-section">
@@ -1383,7 +1445,7 @@ async function renderHome(active = "home") {
                         <button class="map-control" aria-label="Haritayı Uzaklaştır" title="Haritayı Uzaklaştır">${icons.minus}</button>
                     </div>
                 </div>
-                <button class="locate-me-btn">${icons.target} Konumumu Bul</button>
+                <button class="locate-me-btn">${icons.target} ${escapeUiHtml(uiSource("Konumumu Bul"))}</button>
                 <div class="map-mascot">
                     <model-viewer src="/yeri.glb" style="width: 100%; height: 100%; background-color: transparent;"></model-viewer>
                 </div>
@@ -1462,39 +1524,20 @@ async function renderHome(active = "home") {
 }
 
 async function fetchNearbyInsights() {
-    console.log("[NearbyInsights] started");
-    if (window.yeri_insight_shown) {
-        console.log("[NearbyInsights] already shown in this page load, skipping");
-        return; 
-    }
+    if (window.yeri_insight_shown) return;
+    const sharedLocation = currentYeriLocation();
+    if (!sharedLocation) return;
     window.yeri_insight_shown = true;
 
     setTimeout(async () => {
-        let lat = 41.0422; // default map center (Beşiktaş)
-        let lng = 29.0028;
-        console.log("[NearbyInsights] location source: default center");
+        const liveLocation = currentYeriLocation();
+        if (!liveLocation || liveLocation.obtainedAt !== sharedLocation.obtainedAt) return;
+        const { lat, lng } = liveLocation;
         try {
-            if (navigator.permissions && navigator.permissions.query) {
-                const result = await navigator.permissions.query({name:'geolocation'});
-                if (result.state === 'granted') {
-                    const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej));
-                    lat = pos.coords.latitude;
-                    lng = pos.coords.longitude;
-                    console.log("[NearbyInsights] location source: geolocation");
-                }
-            }
-        } catch(e) {
-            console.log("[NearbyInsights] location source: geolocation error", e);
-        }
-
-        try {
-            console.log(`[NearbyInsights] fetching for lat=${lat}, lng=${lng}`);
             const res = await fetch(`/api/chat/insight?lat=${lat}&lng=${lng}`);
-            console.log(`[NearbyInsights] response status: ${res.status}`);
             
             if (res.status === 200) {
                 const data = await res.json();
-                console.log("[NearbyInsights] selected insight:", data);
                 if (data && data.text) {
                     const chatScroll = document.querySelector(".chat-scroll");
                     if (chatScroll) {
@@ -1509,7 +1552,7 @@ async function fetchNearbyInsights() {
                             btnHtml = `<button class="outline-button" onclick="document.querySelector('.chat-form input').value='${data.categoryName}'; document.querySelector('.chat-form').dispatchEvent(new Event('submit'));" style="font-size:12px; padding:6px 10px;">✨ Keşfet</button>`;
                         }
 
-                        const msgHtml = `<div class="message ai" style="margin-top: 12px; animation: fadeIn 0.3s ease;">
+                        const msgHtml = `<div class="message ai" data-yeri-insight style="margin-top: 12px; animation: fadeIn 0.3s ease;">
                             <div class="msg-content" style="border: 1px solid var(--primary); background: #f0f7ff; max-width: 90%;">
                                 <div style="font-weight: 600; font-size: 13px; color: var(--primary); margin-bottom: 4px;">✨ Yeri'den bir fikir</div>
                                 <span data-user-content>${data.text}</span>
@@ -1535,7 +1578,7 @@ async function fetchNearbyInsights() {
                 console.log("[NearbyInsights] candidates found: none");
             }
         } catch(e) {
-            console.error("[NearbyInsights] error", e);
+            // Location and nearby lookup details stay out of browser logs.
         }
     }, 1000);
 }
@@ -2162,25 +2205,43 @@ function bindGlobalActions() {
 
             const aiMsg = document.createElement("div");
             aiMsg.className = "message ai";
-            aiMsg.innerHTML = `<div class="msg-content"><span data-business-source="Yeri senin için en uygun yerleri arıyor...">Yeri senin için en uygun yerleri arıyor...</span><span class="msg-time">${time}</span></div>`;
+            aiMsg.innerHTML = `<div class="msg-content"><span data-user-content>${escapeUiHtml(uiSource("Yeri düşünüyor..."))}</span><span class="msg-time">${time}</span></div>`;
             chatScroll.appendChild(aiMsg);
             chatScroll.scrollTop = chatScroll.scrollHeight;
             
             // disable form submission while processing
             const sendBtn = searchForm.querySelector("button[type='submit']");
             if (sendBtn) sendBtn.disabled = true;
+            const requestController = new AbortController();
+            const cancelOnPageHide = () => requestController.abort();
+            window.addEventListener("pagehide", cancelOnPageHide, { once: true });
 
             try {
+                const sharedLocation = currentYeriLocation();
+                const searchWithoutLocation = window.yeriChatState?.searchWithoutLocationNext === true;
+                if (window.yeriChatState) window.yeriChatState.searchWithoutLocationNext = false;
+                const pendingExpansion = window.yeriChatState?.pendingRadiusExpansion || null;
+                if (window.yeriChatState) window.yeriChatState.pendingRadiusExpansion = null;
                 const res = await fetch("/api/chat", {
                     method: "POST",
+                    signal: requestController.signal,
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ 
                         message,
                         language: window.yerbulI18n?.language || 'tr',
-                        previousResultIds: window.yeriChatState?.lastResultIds 
+                        previousResultIds: window.yeriChatState?.lastResultIds,
+                        userLat: searchWithoutLocation ? null : (sharedLocation?.lat ?? null),
+                        userLng: searchWithoutLocation ? null : (sharedLocation?.lng ?? null),
+                        searchWithoutLocation,
+                        searchContextToken: pendingExpansion?.token || window.yeriChatState?.radiusContextToken || null,
+                        expandToKm: pendingExpansion?.radiusKm ?? null
                     })
                 });
                 const data = await res.json();
+                if (!window.yeriChatState) window.yeriChatState = {};
+                window.yeriChatState.radiusContextToken = data.searchContextToken || null;
+                window.yeriChatState.nextRadiusKm = Number.isFinite(Number(data.nextRadiusKm)) && data.nextRadiusKm != null
+                    ? Number(data.nextRadiusKm) : null;
                 
                 let html = `<span data-user-content>${escapeUiHtml(data.message || "").replace(/\n/g, "<br>")}</span>`;
                 
@@ -2192,49 +2253,47 @@ function bindGlobalActions() {
                     
                     html += `<div style="display:flex; flex-direction:column; gap:16px; margin-top:16px;">`;
                     data.results.forEach((b, idx) => {
-                        const distance = b.distance ? String(b.distance) : "0.5";
+                        const distance = b.distanceKm == null ? null : Number(b.distanceKm);
+                        const hasMapPoint = b.latitude != null && b.longitude != null &&
+                            Number.isFinite(Number(b.latitude)) && Number.isFinite(Number(b.longitude)) &&
+                            Math.abs(Number(b.latitude)) <= 90 && Math.abs(Number(b.longitude)) <= 180;
                         const isFav = isFavorite(b.id);
                         const favColor = isFav ? "var(--primary-dark)" : "var(--muted)";
                         const favIcon = isFav ? icons.heartFilled : icons.heart;
-                        
-                        const bNameSafe = (b.name||'').replace(/'/g, "\\'");
-                        
-                        let bImgSafe = b.coverImagePath;
-                        if (!bImgSafe) {
-                            if (b.category === 'Market') bImgSafe = 'https://images.unsplash.com/photo-1604719312566-8912e9227c6a?auto=format&fit=crop&w=800&q=80';
-                            else if (b.category === 'Restoran') bImgSafe = 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=800&q=80';
-                            else if (b.category === 'Kafe') bImgSafe = 'https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=800&q=80';
-                            else if (b.category === 'Eczane') bImgSafe = 'https://images.unsplash.com/photo-1587854692152-cbe660dbde88?auto=format&fit=crop&w=800&q=80';
-                            else bImgSafe = 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=800&q=80';
-                        }
+                        const bImgSafe = typeof b.coverImagePath === "string" && /^(?:\/(?!\/)|https?:\/\/)[A-Za-z0-9/_?.=&%:#-]+$/i.test(b.coverImagePath)
+                            ? b.coverImagePath : "";
+                        const productPrice = b.matchedProductPrice == null ? null : Number(b.matchedProductPrice);
+                        const campaignPrice = b.campaignFixedPrice == null ? null : Number(b.campaignFixedPrice);
+                        const formatRecordedPrice = value => Number.isFinite(value) && value >= 0
+                            ? ` · ${value.toLocaleString(userLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (${escapeUiHtml(uiSource("Para birimi belirtilmedi"))})`
+                            : "";
                         
                         html += `
                         <div class="recommendation-card" data-card-id="${b.id}" style="width:100%; max-width:320px; padding:10px; background:#fff; border-radius:12px; border:1px solid var(--line); display:flex; flex-direction:column; overflow:hidden; box-shadow:0 4px 12px rgba(0,0,0,0.04); font-size:13px; transition: transform 0.2s ease, box-shadow 0.2s ease;">
                             <div style="display:flex; gap:10px;">
-                                <div style="width:80px; height:80px; border-radius:8px; flex-shrink:0; background-image:url('${bImgSafe}'); background-size:cover; background-position:center;"></div>
+                                <div style="width:80px; height:80px; border-radius:8px; flex-shrink:0; background-color:var(--soft); ${bImgSafe ? `background-image:url('${escapeUiHtml(bImgSafe)}');` : ''} background-size:cover; background-position:center;"></div>
                                 <div style="flex:1; display:flex; flex-direction:column; justify-content:center;">
                                     <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:4px;">
-                                        <div data-user-content style="font-weight:700; color:var(--text); font-size:14px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.2;">${b.name}</div>
-                                        ${b.rating ? `<span style="background:var(--soft); color:var(--primary-dark); padding:2px 6px; border-radius:6px; font-weight:700; font-size:12px;">★ ${b.rating}</span>` : ''}
+                                        <div data-user-content style="font-weight:700; color:var(--text); font-size:14px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.2;">${escapeUiHtml(b.name || '')}</div>
+                                        ${b.rating != null ? `<span style="background:var(--soft); color:var(--primary-dark); padding:2px 6px; border-radius:6px; font-weight:700; font-size:12px;">★ ${escapeUiHtml(b.rating)}</span>` : ''}
                                     </div>
                                     <div style="color:var(--muted); font-size:12px; display:flex; gap:6px; margin-bottom:4px;">
-                                        <span>${b.category}</span>
-                                        <span>•</span>
-                                        <span>${distance} km</span>
-                                        ${b.openTime && b.closeTime ? `<span>•</span><span style="color:var(--green)">Açık</span>` : ''}
+                                        ${b.category ? `<span data-user-content>${escapeUiHtml(b.category)}</span>` : ''}
+                                        ${Number.isFinite(distance) ? `<span data-yeri-distance>•</span><span data-yeri-distance data-yeri-distance-value="${distance}">${escapeUiHtml(distance.toLocaleString(userLocale(), { maximumFractionDigits: 2 }))} ${escapeUiHtml(uiSource("km kuş uçuşu"))}</span>` : ''}
                                     </div>
-                                    ${b.hasCampaign ? `<div style="display:inline-flex; align-items:center; gap:4px; font-size:11px; background:#fef3c7; color:#b45309; padding:2px 6px; border-radius:4px; font-weight:600; width:fit-content; margin-bottom:4px;">${icons.spark} Kampanya</div>` : ''}
-                                    ${b.recommendationReason ? `<div style="font-size:12px; color:var(--blue); font-style:italic; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.3;">"${b.recommendationReason}"</div>` : ''}
+                                    ${b.matchedProductName ? `<div style="font-size:12px; color:var(--muted);"><span>${escapeUiHtml(uiSource("Ürün:"))}</span> <span data-user-content>${escapeUiHtml(b.matchedProductName)}</span>${formatRecordedPrice(productPrice)}</div>` : ''}
+                                    ${b.hasCampaign && b.campaignTitle ? `<div style="font-size:12px; color:var(--muted);">${icons.spark} <span>${escapeUiHtml(uiSource("Kampanya:"))}</span> <span data-user-content>${escapeUiHtml(b.campaignTitle)}</span>${formatRecordedPrice(campaignPrice)}</div>` : ''}
+                                    ${b.recommendationReason ? `<div style="font-size:12px; color:var(--blue); font-style:italic; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.3;">"${escapeUiHtml(b.recommendationReason)}"</div>` : ''}
                                 </div>
                             </div>
                             <div style="margin-top:10px; display:flex; flex-wrap:wrap; gap:6px;">
-                                <button class="primary-button" onclick="focusBusinessOnMap(${b.id})" style="flex:1; height:32px; padding:0 8px; font-size:12px; display:flex; justify-content:center; align-items:center; gap:4px;">
+                                ${hasMapPoint ? `<button class="primary-button" onclick="focusBusinessOnMap(${b.id})" style="flex:1; height:32px; padding:0 8px; font-size:12px; display:flex; justify-content:center; align-items:center; gap:4px;">
                                     ${icons.target} Haritada Göster
-                                </button>
+                                </button>` : ''}
                                 <button class="outline-button" onclick="window.openBusinessDetail(${b.id});" style="flex:1; height:32px; padding:0 8px; font-size:12px;">
                                     Detay
                                 </button>
-                                <button class="outline-button ${isFav ? 'saved' : ''}" onclick="window.toggleFavoriteAction(this, ${b.id}, '${bNameSafe}', ${b.categoryId || 0}, ${b.rating || 8}, '${bImgSafe}', '${b.openTime || ''}', '')" style="height:32px; padding:0 10px; color:${favColor};">
+                                <button class="outline-button ${isFav ? 'saved' : ''}" data-yeri-favorite-id="${b.id}" style="height:32px; padding:0 10px; color:${favColor};">
                                     ${favIcon}
                                 </button>
                             </div>
@@ -2399,9 +2458,24 @@ function bindGlobalActions() {
                     } else {
                         html = "Önce sana bir rota oluşturalım.";
                     }
+                } else if (data.action === "search" && data.locationRequired === true && data.generalSearchAvailable === true) {
+                    window.yeriChatState.lastResultIds = [];
+                    window.yerbulMapState.currentBusinesses = [];
+                    window.yerbulMapState.isPlan = false;
+                    window.renderMapMarkers();
+                    html += `<div style="margin-top:12px;"><button type="button" class="outline-button" data-yeri-general-search dir="auto">${escapeUiHtml(uiSource("Konum olmadan genel arama yap"))}</button></div>`;
                 } else if (data.action === "search" && data.searchReady === true && Array.isArray(data.results) && data.results.length === 0) {
+                    if (!window.yeriChatState) window.yeriChatState = {};
+                    window.yeriChatState.lastResultIds = [];
+                    window.yerbulMapState.currentBusinesses = [];
+                    window.yerbulMapState.isPlan = false;
+                    window.renderMapMarkers();
+                    if (window.yeriChatState.radiusContextToken && window.yeriChatState.nextRadiusKm) {
+                        const nextRadiusKm = window.yeriChatState.nextRadiusKm;
+                        html += `<div style="margin-top:12px;"><button type="button" class="outline-button" data-yeri-expand-radius="${nextRadiusKm}" dir="auto">${escapeUiHtml(uiText('yeriRadius.expand', `${nextRadiusKm} km'ye kadar ara`, { km: nextRadiusKm }))}</button></div>`;
+                    }
                     // Empty state actions
-                    html += `<div style="display:flex; flex-direction:column; gap:8px; margin-top:12px;">
+                    if (data.showSearchFilters !== false) html += `<div style="display:flex; flex-direction:column; gap:8px; margin-top:12px;">
                         <button class="outline-button" onclick="document.querySelector('.chat-form input').value='Daha uzağa bak'; document.querySelector('.chat-form').dispatchEvent(new Event('submit'))" style="font-size:13px; text-align:left; padding:8px 12px;">🔍 Daha uzağa bak</button>
                         <button class="outline-button" onclick="document.querySelector('.chat-form input').value='Kampanya şartını kaldır'; document.querySelector('.chat-form').dispatchEvent(new Event('submit'))" style="font-size:13px; text-align:left; padding:8px 12px;">❌ Kampanya şartını kaldır</button>
                     </div>`;
@@ -2409,6 +2483,32 @@ function bindGlobalActions() {
 
                 const wasNearBottom = (chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight) <= 120;
                 aiMsg.querySelector(".msg-content").innerHTML = `${html}<span class="msg-time">${time}</span>`;
+                aiMsg.querySelector('[data-yeri-general-search]')?.addEventListener('click', () => {
+                    if (!window.yeriChatState) window.yeriChatState = {};
+                    window.yeriChatState.searchWithoutLocationNext = true;
+                    input.value = message;
+                    searchForm.dispatchEvent(new Event('submit', { cancelable: true }));
+                });
+                aiMsg.querySelector('[data-yeri-expand-radius]')?.addEventListener('click', event => {
+                    const radiusKm = Number(event.currentTarget.dataset.yeriExpandRadius);
+                    if (!Number.isFinite(radiusKm) || !data.searchContextToken ||
+                        window.yeriChatState?.radiusContextToken !== data.searchContextToken) return;
+                    if (!currentYeriLocation()) {
+                        alert(uiSource("Konum alınamadı veya yeterince güncel değil. Lütfen tekrar dene."));
+                        return;
+                    }
+                    window.yeriChatState.pendingRadiusExpansion = { token: data.searchContextToken, radiusKm };
+                    input.value = uiText('yeriRadius.expand', `${radiusKm} km'ye kadar ara`, { km: radiusKm });
+                    searchForm.dispatchEvent(new Event('submit', { cancelable: true }));
+                });
+                if (data.action === "search" && Array.isArray(data.results)) {
+                    aiMsg.querySelectorAll("[data-yeri-favorite-id]").forEach(button => {
+                        const business = data.results.find(item => String(item.id) === button.dataset.yeriFavoriteId);
+                        if (business) button.addEventListener("click", () => window.toggleFavoriteAction(
+                            button, business.id, business.name, business.categoryId, business.rating ?? null,
+                            business.coverImagePath || "", business.openTime || null, business.address || null));
+                    });
+                }
                 
                 // Replaced inline hover logic because it's handled by bindHoverEffects internally.
                 if (wasNearBottom) {
@@ -2417,16 +2517,22 @@ function bindGlobalActions() {
                     });
                 }
             } catch (err) {
-                console.error(err);
+                if (err.name === "AbortError") {
+                    aiMsg.remove();
+                    return;
+                }
+                console.error("Yeri request failed");
                 const wasNearBottom = (chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight) <= 120;
-                aiMsg.querySelector(".msg-content").innerHTML = `<span data-business-source="Yeri şu anda sana cevap veremiyor. Daha sonra tekrar dener misin?">Yeri şu anda sana cevap veremiyor. Daha sonra tekrar dener misin?</span><span class="msg-time">${time}</span>`;
+                aiMsg.querySelector(".msg-content").innerHTML = `<span data-user-content>${escapeUiHtml(uiSource("Yeri şu anda sana cevap veremiyor. Daha sonra tekrar dener misin?"))}</span><span class="msg-time">${time}</span>`;
                 if (wasNearBottom) {
                     requestAnimationFrame(() => {
                         chatScroll.scrollTop = chatScroll.scrollHeight;
                     });
                 }
+            } finally {
+                window.removeEventListener("pagehide", cancelOnPageHide);
+                if (sendBtn) sendBtn.disabled = false;
             }
-            if (sendBtn) sendBtn.disabled = false;
         });
     }
 
@@ -2465,6 +2571,16 @@ function bindGlobalActions() {
     // --- Map Controls: Locate Me ---
     const locateBtn = document.querySelector('.locate-me-btn');
     if (locateBtn) {
+        const shareLocation = document.querySelector('[data-yeri-share-location]');
+        if (shareLocation) {
+            shareLocation.disabled = !window.yeriLocationState.position;
+            shareLocation.checked = window.yeriLocationState.shareWithYeri;
+            shareLocation.addEventListener('change', () => {
+                window.yeriLocationState.shareWithYeri = shareLocation.checked;
+                if (!shareLocation.checked) clearYeriDistanceDisplay();
+                else fetchNearbyInsights();
+            });
+        }
         const newLocateBtn = locateBtn.cloneNode(true);
         locateBtn.parentNode.replaceChild(newLocateBtn, locateBtn);
         newLocateBtn.addEventListener('click', () => {
@@ -2472,11 +2588,29 @@ function bindGlobalActions() {
                 alert(uiSource("Tarayıcınız konum özelliğini desteklemiyor."));
                 return;
             }
-            newLocateBtn.innerHTML = `<span class="spinner" style="width:14px; height:14px; border-width:2px; margin-right:4px;"></span> Aranıyor...`;
+            newLocateBtn.innerHTML = `<span class="spinner" style="width:14px; height:14px; border-width:2px; margin-right:4px;"></span> ${escapeUiHtml(uiSource("Konum aranıyor..."))}`;
             
             navigator.geolocation.getCurrentPosition((pos) => {
                 const lat = pos.coords.latitude;
                 const lng = pos.coords.longitude;
+                const accuracy = pos.coords.accuracy;
+                const obtainedAt = pos.timestamp;
+                if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 ||
+                    lng < -180 || lng > 180 || !Number.isFinite(accuracy) || accuracy < 0 ||
+                    accuracy > 1000 || !Number.isFinite(obtainedAt) ||
+                    obtainedAt > Date.now() + 60000 || Date.now() - obtainedAt > 300000) {
+                    window.yeriLocationState.position = null;
+                    window.yeriLocationState.shareWithYeri = false;
+                    if (shareLocation) { shareLocation.checked = false; shareLocation.disabled = true; }
+                    clearYeriDistanceDisplay();
+                    newLocateBtn.innerHTML = `${icons.target} ${escapeUiHtml(uiSource("Konumumu Bul"))}`;
+                    alert(uiSource("Konum alınamadı veya yeterince güncel değil. Lütfen tekrar dene."));
+                    return;
+                }
+                window.yeriLocationState.position = { lat, lng, accuracy, obtainedAt };
+                clearYeriDistanceDisplay();
+                if (shareLocation) shareLocation.disabled = false;
+                if (window.yeriLocationState.shareWithYeri) fetchNearbyInsights();
                 
                 if (window.mapInstance) {
                     window.mapInstance.flyTo({ center: [lng, lat], zoom: 16 });
@@ -2501,12 +2635,16 @@ function bindGlobalActions() {
                     }
                 }
                 
-                newLocateBtn.innerHTML = `${icons.target} Konum Bulundu`;
-                setTimeout(() => { newLocateBtn.innerHTML = `${icons.target} Konumumu Bul`; }, 3000);
+                newLocateBtn.innerHTML = `${icons.target} ${escapeUiHtml(uiSource("Konum Bulundu"))}`;
+                setTimeout(() => { newLocateBtn.innerHTML = `${icons.target} ${escapeUiHtml(uiSource("Konumumu Bul"))}`; }, 3000);
             }, (err) => {
-                newLocateBtn.innerHTML = `${icons.target} Konumumu Bul`;
-                alert(uiSource("Konum alınamadı. Lütfen tarayıcı ayarlarına izin verin."));
-            });
+                window.yeriLocationState.position = null;
+                window.yeriLocationState.shareWithYeri = false;
+                if (shareLocation) { shareLocation.checked = false; shareLocation.disabled = true; }
+                clearYeriDistanceDisplay();
+                newLocateBtn.innerHTML = `${icons.target} ${escapeUiHtml(uiSource("Konumumu Bul"))}`;
+                alert(uiSource("Konum alınamadı veya izin verilmedi. Konumsuz genel arama yapabilirsin."));
+            }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
         });
     }
 

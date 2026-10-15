@@ -11,6 +11,7 @@ using Yerbul.Infrastructure.Repositories;
 using Yerbul.Web.Middleware;
 using Yerbul.Web.Localization;
 using Yerbul.Web.Security;
+using Yerbul.Web.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -19,6 +20,8 @@ builder.Logging.AddConsole();
 
 // Add services to the container.
 builder.Services.AddControllersWithViews();
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<YeriRadiusSearchContextStore>();
 builder.Services.AddSingleton<AdminJsonLocalizer>();
 builder.Services.AddDataProtection()
     .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(builder.Environment.ContentRootPath, "App_Data", "Keys")));
@@ -31,6 +34,7 @@ builder.Services.AddSingleton<IDbConnectionFactory>(sp =>
 builder.Services.AddScoped<IUserRepository, UserRepository>();
 builder.Services.AddScoped<IProfileRepository, ProfileRepository>();
 builder.Services.AddScoped<IBusinessRepository, BusinessRepository>();
+builder.Services.AddScoped<IYeriRecommendationRepository, YeriRecommendationRepository>();
 builder.Services.AddScoped<IBusinessFollowRepository, BusinessFollowRepository>();
 builder.Services.AddScoped<IAdminBusinessRepository, AdminBusinessRepository>();
 builder.Services.AddScoped<IAuthorizationHandler, ActiveAdminHandler>();

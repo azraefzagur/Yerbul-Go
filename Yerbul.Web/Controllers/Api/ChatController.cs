@@ -3,9 +3,11 @@ using Yerbul.Application.Services;
 using Yerbul.Domain.Interfaces;
 using Yerbul.Domain.Entities;
 using Yerbul.Infrastructure.Data;
+using Yerbul.Infrastructure.Repositories;
 using Dapper;
 using System.Text.Json;
 using System.Linq;
+using Yerbul.Web.Services;
 
 namespace Yerbul.Web.Controllers.Api;
 
@@ -17,17 +19,23 @@ public class ChatController : ControllerBase
     private readonly IBusinessRepository _businessRepository;
     private readonly IAIScoreRepository _aiScoreRepository;
     private readonly IDbConnectionFactory _dbFactory;
+    private readonly IYeriRecommendationRepository _recommendations;
+    private readonly YeriRadiusSearchContextStore _radiusContexts;
 
     public ChatController(
         IAIClient aiClient, 
         IBusinessRepository businessRepository, 
         IAIScoreRepository aiScoreRepository,
-        IDbConnectionFactory dbFactory)
+        IDbConnectionFactory dbFactory,
+        IYeriRecommendationRepository recommendations,
+        YeriRadiusSearchContextStore radiusContexts)
     {
         _aiClient = aiClient;
         _businessRepository = businessRepository;
         _aiScoreRepository = aiScoreRepository;
         _dbFactory = dbFactory;
+        _recommendations = recommendations;
+        _radiusContexts = radiusContexts;
     }
 
     [HttpPost]
@@ -36,30 +44,145 @@ public class ChatController : ControllerBase
         if (string.IsNullOrWhiteSpace(request.Message))
             return BadRequest(new { error = "Message cannot be empty." });
 
-        // Stage 2.1: classify only; verified recommendations will be connected later.
+        // Ollama extracts intent; the backend alone retrieves verified recommendation data.
         if (_aiClient is OllamaAIClient ollama)
         {
             var language = request.Language is "tr" or "en" or "ar" ? request.Language : null;
+            var searchUserId = AuthenticatedUserId();
             try
             {
+                if (request.ExpandToKm.HasValue)
+                    return await ExpandRadiusAsync(request, searchUserId, language, request.ExpandToKm.Value);
+                var expectedRadius = _radiusContexts.GetNextRadius(searchUserId, request.SearchContextToken,
+                    request.UserLat, request.UserLng);
+                if (expectedRadius.HasValue && IsRadiusExpansionPhrase(request.Message, expectedRadius.Value))
+                    return await ExpandRadiusAsync(request, searchUserId, language, expectedRadius.Value);
+                if (IsClearIntroduction(request.Message))
+                {
+                    _radiusContexts.Clear(searchUserId);
+                    return Ok(new { action = "chat", message = await ollama.ChatAsync(request.Message, HttpContext.RequestAborted, language) });
+                }
+                if (IsClearUnboundFollowup(request.Message))
+                {
+                    _radiusContexts.Clear(searchUserId);
+                    return Ok(new { action = "followup", type = "needs_search", message = Stage21Message("followup", language) });
+                }
                 // Client-supplied previousResultIds are not a verified server-side search context.
                 var yeriIntent = await ollama.ExtractYeriIntentAsync(request.Message, HttpContext.RequestAborted);
-                if (yeriIntent.Kind == "search")
-                    return Ok(new { action = "search", message = Stage21Message("search", language), results = Array.Empty<object>(), searchReady = false });
-                if (yeriIntent.Kind == "followup")
-                    return Ok(new { action = "followup", type = "needs_search", message = Stage21Message("followup", language) });
+                var clearSearch = IsClearStandaloneSearch(request.Message) || IsClearGeneralSearch(request.Message);
+                if (yeriIntent.Kind == "search" || clearSearch)
+                {
+                    _radiusContexts.Clear(searchUserId);
+                    var categoryTerm = yeriIntent.CategoryTerm ?? (clearSearch ? ClearSearchCategoryTerm(request.Message) : null);
+                    if (categoryTerm is null && yeriIntent.ProductTerm is null && !yeriIntent.CampaignOnly)
+                        return Ok(new { action = "search", message = Stage22Message("needTerm", language), results = Array.Empty<object>(), searchReady = false });
 
+                    var radiusMatch = System.Text.RegularExpressions.Regex.Match(request.Message,
+                        @"(?<!\w)(\d+(?:[.,]\d+)?)\s*km\b",
+                        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+                    decimal? explicitRadius = null;
+                    if (radiusMatch.Success)
+                    {
+                        if (!decimal.TryParse(radiusMatch.Groups[1].Value.Replace(',', '.'),
+                                System.Globalization.NumberStyles.AllowDecimalPoint,
+                                System.Globalization.CultureInfo.InvariantCulture, out var parsedRadius) ||
+                            parsedRadius <= 0 || parsedRadius > 100)
+                            return Ok(new { action = "search", message = Stage23aMessage("distanceInvalid", language), results = Array.Empty<object>(), searchReady = false });
+                        explicitRadius = parsedRadius;
+                    }
+                    var proximityWords = IsExplicitProximityRequest(request.Message);
+                    var explicitProximity = proximityWords || radiusMatch.Success;
+                    var plainGeneralSearch = clearSearch && !explicitProximity;
+                    var maxDistanceKm = explicitRadius ?? (plainGeneralSearch ? null : proximityWords ? 5m : yeriIntent.MaxDistanceKm);
+                    var locationRequested = explicitProximity ||
+                        (!plainGeneralSearch && (yeriIntent.LocationRequested || yeriIntent.NearestFirst || maxDistanceKm.HasValue));
+                    if (locationRequested && !maxDistanceKm.HasValue) maxDistanceKm = 5m;
+                    var canExpand = locationRequested && explicitRadius is null && maxDistanceKm == 5m &&
+                        !request.SearchWithoutLocation;
+                    var hasUserLocation = ValidCoordinates(request.UserLat, request.UserLng);
+                    if (locationRequested && !hasUserLocation && !request.SearchWithoutLocation)
+                        return Ok(new
+                        {
+                            action = "search", message = Stage23aMessage("locationRequired", language),
+                            results = Array.Empty<object>(), searchReady = false,
+                            locationRequired = true, generalSearchAvailable = true,
+                            showSearchFilters = false
+                        });
+
+                    try
+                    {
+                        var userLat = hasUserLocation && !request.SearchWithoutLocation ? request.UserLat : null;
+                        var userLng = hasUserLocation && !request.SearchWithoutLocation ? request.UserLng : null;
+                        var results = await _recommendations.SearchAsync(
+                            categoryTerm, yeriIntent.ProductTerm, yeriIntent.CampaignOnly,
+                            userLat, userLng,
+                            request.SearchWithoutLocation ? null : maxDistanceKm,
+                            HttpContext.RequestAborted);
+                        var limited = yeriIntent.BudgetAmount.HasValue || yeriIntent.OpenNow;
+                        string? searchContextToken = null;
+                        decimal? nextRadiusKm = null;
+                        if (results.Count == 0 && canExpand && hasUserLocation && searchUserId > 0)
+                        {
+                            searchContextToken = _radiusContexts.Save(searchUserId,
+                                categoryTerm, yeriIntent.ProductTerm, yeriIntent.CampaignOnly,
+                                yeriIntent.BudgetAmount, yeriIntent.BudgetCurrency, yeriIntent.OpenNow,
+                                userLat!.Value, userLng!.Value, maxDistanceKm!.Value);
+                            nextRadiusKm = 10m;
+                        }
+                        var message = request.SearchWithoutLocation
+                            ? Stage23aMessage("generalResults", language) + " " + Stage22Message(results.Count == 0 ? "empty" : "found", language, limited)
+                            : locationRequested && results.Count == 0 && hasUserLocation
+                                ? StageRadiusMessage(maxDistanceKm!.Value, nextRadiusKm, language) +
+                                  (limited ? " " + StageRadiusUnverifiedMessage(language) : string.Empty)
+                                : Stage22Message(results.Count == 0 ? "empty" : "found", language, limited);
+                        return Ok(new
+                        {
+                            action = "search",
+                            message,
+                            results,
+                            searchReady = true,
+                            showSearchFilters = false,
+                            searchContextToken,
+                            nextRadiusKm
+                        });
+                    }
+                    catch (Exception) when (!HttpContext.RequestAborted.IsCancellationRequested)
+                    {
+                        return Ok(new { action = "search", message = Stage22Message("error", language), results = Array.Empty<object>(), searchReady = false, errorCode = "RECOMMENDATION_DATA_UNAVAILABLE" });
+                    }
+                }
+                if (yeriIntent.Kind == "followup")
+                {
+                    if (yeriIntent.FollowupAction == "farther" || IsFartherFollowup(request.Message))
+                    {
+                        var nextRadius = _radiusContexts.GetNextRadius(searchUserId, request.SearchContextToken,
+                            request.UserLat, request.UserLng);
+                        if (nextRadius.HasValue)
+                            return await ExpandRadiusAsync(request, searchUserId, language, nextRadius.Value);
+                    }
+                    _radiusContexts.Clear(searchUserId);
+                    return Ok(new { action = "followup", type = "needs_search", message = Stage21Message("followup", language) });
+                }
+
+                _radiusContexts.Clear(searchUserId);
                 var reply = await ollama.ChatAsync(request.Message, HttpContext.RequestAborted, language);
                 return Ok(new { action = "chat", message = reply });
             }
             catch (OllamaAIException ex)
             {
-                if (ex.Failure == OllamaFailure.InvalidResponse)
-                    return Ok(new { action = "chat", message = Stage21Message("clarify", language) });
-                return Ok(new { action = "chat", message = OllamaErrorMessage(ex.Failure, language) });
+                _radiusContexts.Clear(searchUserId);
+                if (ex.Failure is OllamaFailure.IntentMalformedJson or OllamaFailure.IntentInvalidFields)
+                {
+                    // Only recover unmistakable standalone searches. No business result is inferred.
+                    if (IsClearStandaloneSearch(request.Message))
+                        return Ok(new { action = "search", message = Stage22Message("intentError", language), results = Array.Empty<object>(), searchReady = false, errorCode = ex.Failure.ToString() });
+                    return Ok(new { action = "chat", message = Stage21Message("clarify", language), errorCode = ex.Failure.ToString() });
+                }
+                return Ok(new { action = "chat", message = OllamaErrorMessage(ex.Failure, language), errorCode = ex.Failure.ToString() });
             }
             catch (OperationCanceledException) when (!HttpContext.RequestAborted.IsCancellationRequested)
             {
+                _radiusContexts.Clear(searchUserId);
                 return Ok(new { action = "chat", message = OllamaErrorMessage(OllamaFailure.Unavailable, language) });
             }
         }
@@ -740,6 +863,120 @@ public class ChatController : ControllerBase
         }
     }
 
+    private int AuthenticatedUserId()
+    {
+        if (User.Identity?.IsAuthenticated != true) return 0;
+        var value = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+                    ?? User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value
+                    ?? User.FindFirst("sub")?.Value;
+        return int.TryParse(value, out var userId) && userId > 0 ? userId : 0;
+    }
+
+    private async Task<IActionResult> ExpandRadiusAsync(ChatRequest request, int userId, string? language, decimal nextRadiusKm)
+    {
+        if (!ValidCoordinates(request.UserLat, request.UserLng) ||
+            !_radiusContexts.TryConsume(userId, request.SearchContextToken, nextRadiusKm,
+                request.UserLat, request.UserLng, out var context) || context is null)
+            return Ok(new { action = "followup", message = StageRadiusContextMessage(language), results = Array.Empty<object>() });
+
+        try
+        {
+            var results = await _recommendations.SearchAsync(
+                context.CategoryTerm, context.ProductTerm, context.CampaignOnly,
+                context.UserLat, context.UserLng, nextRadiusKm, HttpContext.RequestAborted);
+            string? searchContextToken = null;
+            decimal? followingRadiusKm = null;
+            if (results.Count == 0 && nextRadiusKm < 25m)
+            {
+                searchContextToken = _radiusContexts.Save(userId,
+                    context.CategoryTerm, context.ProductTerm, context.CampaignOnly,
+                    context.BudgetAmount, context.BudgetCurrency, context.OpenNow,
+                    context.UserLat, context.UserLng, nextRadiusKm);
+                followingRadiusKm = nextRadiusKm + 5m;
+            }
+            var limited = context.BudgetAmount.HasValue || context.OpenNow;
+            var message = results.Count == 0
+                ? StageRadiusMessage(nextRadiusKm, followingRadiusKm, language) +
+                  (limited ? " " + StageRadiusUnverifiedMessage(language) : string.Empty)
+                : StageRadiusFoundMessage(nextRadiusKm, language) +
+                  (limited ? " " + StageRadiusUnverifiedMessage(language) : string.Empty);
+            return Ok(new
+            {
+                action = "search", message, results, searchReady = true,
+                showSearchFilters = false, searchContextToken,
+                nextRadiusKm = followingRadiusKm
+            });
+        }
+        catch (Exception) when (!HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            return Ok(new { action = "search", message = Stage22Message("error", language),
+                results = Array.Empty<object>(), searchReady = false, errorCode = "RECOMMENDATION_DATA_UNAVAILABLE" });
+        }
+    }
+
+    private static bool IsClearGeneralSearch(string message) =>
+        System.Text.RegularExpressions.Regex.IsMatch(message.Trim().ToLower(new System.Globalization.CultureInfo("tr-TR")),
+            @"^(?:kafe|kafeler|kafeleri|market|marketler|marketleri|restoran|restoranlar|restoranları)\s+(?:bul|ara|öner|göster)(?:\s+lütfen)?[.!?]?$",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private static string? ClearSearchCategoryTerm(string message)
+    {
+        var text = message.ToLower(new System.Globalization.CultureInfo("tr-TR"));
+        if (text.Contains("kafe")) return "kafe";
+        if (text.Contains("market")) return "market";
+        if (text.Contains("restoran")) return "restoran";
+        return null;
+    }
+
+    private static bool IsFartherFollowup(string message) =>
+        System.Text.RegularExpressions.Regex.IsMatch(message.Trim().ToLower(new System.Globalization.CultureInfo("tr-TR")),
+            @"^(?:daha uzağa bak|biraz daha uzağa bak|search farther|look farther|ابحث أبعد|ابحث في نطاق أوسع)[.!?؟]?$",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private static bool IsRadiusExpansionPhrase(string message, decimal radiusKm)
+    {
+        if (IsFartherFollowup(message)) return true;
+        var text = message.Trim().TrimEnd('.', '!', '?', '؟').Trim();
+        var radius = radiusKm.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+        return string.Equals(text, $"{radius} km'ye kadar ara", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(text, $"Search up to {radius} km", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(text, $"ابحث حتى {radius} كم", StringComparison.Ordinal);
+    }
+
+    private static bool IsClearStandaloneSearch(string message) =>
+        System.Text.RegularExpressions.Regex.IsMatch(message.Trim().ToLower(new System.Globalization.CultureInfo("tr-TR")),
+            @"^(?:(?:yakınımda|yakınımdaki|yakınlarda|indirimli|bir)\s+){0,3}(?:kafe|restoran|market)\s+(?:bul|ara|öner)(?:\s+lütfen)?[.!?]?$",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private static bool ValidCoordinates(decimal? lat, decimal? lng) =>
+        lat is >= -90 and <= 90 && lng is >= -180 and <= 180;
+
+    private static bool IsExplicitProximityRequest(string message)
+    {
+        var text = message.Trim().ToLowerInvariant();
+        return text.Contains("yakınımda") || text.Contains("yakınımdaki") ||
+            text.Contains("yakınlarda") || text.Contains("yakındaki") ||
+            text.Contains("en yakın") || text.Contains("yakın market") ||
+            text.Contains("yakın kafe") || text.Contains("yakın restoran") ||
+            text.Contains("near me") || text.Contains("nearby") ||
+            text.Contains(" near ") ||
+            text.Contains("nearest") || text.Contains("closest") ||
+            text.Contains("بالقرب") || text.Contains("الأقرب") || text.Contains("قريب");
+    }
+
+    private static bool IsClearUnboundFollowup(string message) =>
+        System.Text.RegularExpressions.Regex.IsMatch(message.Trim().ToLower(new System.Globalization.CultureInfo("tr-TR")),
+            @"^(?:daha yakın olanlar|başka yer göster|kampanyalıları göster|show closer ones|show other places|show ones with offers|اعرض أماكن أقرب|اعرض أماكن أخرى|اعرض الأماكن ذات العروض)[.!?؟]?$",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private static bool IsClearIntroduction(string message)
+    {
+        var text = message.Trim().ToLowerInvariant();
+        return System.Text.RegularExpressions.Regex.IsMatch(text,
+            @"^(?:kendini tanıt(?:ır mısın)?|introduce yourself|عرّف عن نفسك|عرف عن نفسك)[.!?؟]?$",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    }
+
     [HttpGet("insight")]
     public async Task<IActionResult> GetInsight([FromQuery] string? lat, [FromQuery] string? lng)
     {
@@ -841,9 +1078,9 @@ public class ChatController : ControllerBase
         (OllamaFailure.ModelLoadFailed, "en") => "Yeri's local model could not start. Please check Ollama and try again.",
         (OllamaFailure.ModelLoadFailed, "ar") => "تعذر تشغيل نموذج Yeri المحلي. يرجى التحقق من Ollama والمحاولة مجددًا.",
         (OllamaFailure.ModelLoadFailed, _) => "Yeri'nin yerel modeli başlatılamadı. Ollama'yı kontrol edip tekrar dene.",
-        (OllamaFailure.InvalidResponse, "en") => "Yeri received an invalid response. Please try again.",
-        (OllamaFailure.InvalidResponse, "ar") => "تلقى Yeri استجابة غير صالحة. يرجى المحاولة مجددًا.",
-        (OllamaFailure.InvalidResponse, _) => "Yeri geçersiz bir yanıt aldı. Lütfen tekrar dene.",
+        (OllamaFailure.InvalidResponse or OllamaFailure.EmptyContent or OllamaFailure.RequestRejected, "en") => "Yeri could not process the response. Please try again.",
+        (OllamaFailure.InvalidResponse or OllamaFailure.EmptyContent or OllamaFailure.RequestRejected, "ar") => "تعذّر على يري معالجة الرد. يرجى المحاولة مجددًا.",
+        (OllamaFailure.InvalidResponse or OllamaFailure.EmptyContent or OllamaFailure.RequestRejected, _) => "Yeri yanıtı işleyemedi. Lütfen tekrar dene.",
         (_, "en") => "Yeri cannot reach the local Ollama service or it took too long. Please check Ollama and try again.",
         (_, "ar") => "تعذر على Yeri الاتصال بخدمة Ollama المحلية أو استغرقت الاستجابة وقتًا طويلاً. يرجى التحقق منها والمحاولة مجددًا.",
         _ => "Yeri yerel Ollama servisine ulaşamadı veya yanıt çok uzun sürdü. Ollama'yı kontrol edip tekrar dene."
@@ -854,12 +1091,98 @@ public class ChatController : ControllerBase
         ("search", "en") => "I understand what you're looking for. Verified business search is coming soon.",
         ("search", "ar") => "فهمت ما تبحث عنه. البحث في الأنشطة التجارية الموثقة سيتوفر قريبًا.",
         ("search", _) => "Ne aradığını anladım. Doğrulanmış işletme araması yakında hazır olacak.",
-        ("followup", "en") => "Let's search first; I don't have verified earlier results to refine yet.",
-        ("followup", "ar") => "لنبدأ بالبحث أولًا؛ لا توجد لدي نتائج سابقة موثقة لتحسينها بعد.",
-        ("followup", _) => "Önce bir arama yapalım; henüz düzenleyebileceğim doğrulanmış önceki sonuç yok.",
+        ("followup", "en") => "I don't have verified results from an earlier search to refine yet.",
+        ("followup", "ar") => "ليس لديّ نتائج بحث سابقة موثّقة يمكنني تعديلها بعد.",
+        ("followup", _) => "Henüz düzenleyebileceğim doğrulanmış önceki arama sonucu yok.",
         ("clarify", "en") => "I didn't quite understand. Could you say that another way?",
         ("clarify", "ar") => "لم أفهم طلبك تمامًا. هل يمكنك صياغته بطريقة أخرى؟",
         _ => "Tam anlayamadım. Başka bir şekilde söyler misin?"
+    };
+
+    private static string Stage22Message(string kind, string? language, bool limited = false)
+    {
+        var message = (kind, language) switch
+        {
+            ("found", "en") => "Here are matching businesses I found.",
+            ("found", "ar") => "هذه أنشطة تجارية مطابقة وجدتها.",
+            ("found", _) => "Eşleşen işletmeler buldum.",
+            ("empty", "en") => "I couldn't find a verified business matching that search.",
+            ("empty", "ar") => "لم أجد نشاطًا تجاريًا موثّقًا يطابق بحثك.",
+            ("empty", _) => "Bu aramaya uyan doğrulanmış işletme bulamadım.",
+            ("needTerm", "en") => "What kind of business or product are you looking for?",
+            ("needTerm", "ar") => "ما نوع النشاط التجاري أو المنتج الذي تبحث عنه؟",
+            ("needTerm", _) => "Hangi işletme türünü veya ürünü arıyorsun?",
+            ("intentError", "en") => "I couldn't process that search. Could you try saying it another way?",
+            ("intentError", "ar") => "تعذّر عليّ فهم هذا البحث. هل يمكنك صياغته بطريقة أخرى؟",
+            ("intentError", _) => "Bu aramayı işleyemedim. Başka bir şekilde söyler misin?",
+            ("error", "en") => "I can't access business data right now. Please try again later.",
+            ("error", "ar") => "لا أستطيع الوصول إلى بيانات الأنشطة التجارية الآن. يرجى المحاولة لاحقًا.",
+            _ => "İşletme verilerine şu anda ulaşamıyorum. Daha sonra tekrar dener misin?"
+        };
+        if (!limited || kind is not ("found" or "empty")) return message;
+        return message + (language switch
+        {
+            "en" => " Budget and open-now conditions are not verified yet.",
+            "ar" => " لم أتحقق بعد من شروط الميزانية أو حالة الفتح الآن.",
+            _ => " Bütçe ve şu an açık olma koşulları henüz doğrulanmadı."
+        });
+    }
+
+    private static string Stage23aMessage(string kind, string? language) => (kind, language) switch
+    {
+        ("locationRequired", "en") => "To search nearby, locate yourself on the map and choose to share that location with Yeri. You can also search without location.",
+        ("locationRequired", "ar") => "للبحث عن أماكن قريبة، حدّد موقعك على الخريطة واختر مشاركته مع يري. يمكنك أيضًا البحث دون موقع.",
+        ("locationRequired", _) => "Yakındaki yerleri aramak için haritadan konumunu bulup Yeri ile paylaşmayı seç. İstersen konumsuz genel arama da yapabilirsin.",
+        ("locationEmpty", "en") => "I couldn't find a matching business with verified coordinates in that area.",
+        ("locationEmpty", "ar") => "لم أجد نشاطًا تجاريًا مطابقًا بإحداثيات موثوقة في هذه المنطقة.",
+        ("locationEmpty", _) => "Bu bölgede doğrulanmış koordinatları olan eşleşen bir işletme bulamadım.",
+        ("distanceInvalid", "en") => "I couldn't use that distance limit. Please enter a distance between 0 and 100 km.",
+        ("distanceInvalid", "ar") => "تعذّر استخدام حد المسافة. يُرجى إدخال مسافة أكبر من صفر ولا تتجاوز 100 كم.",
+        ("distanceInvalid", _) => "Bu mesafe sınırını kullanamadım. Lütfen 0 ile 100 km arasında bir mesafe yaz.",
+        ("generalResults", "en") => "Searching without location.",
+        ("generalResults", "ar") => "أبحث دون استخدام الموقع.",
+        _ => "Konum kullanmadan arıyorum."
+    };
+
+    private static string StageRadiusMessage(decimal radiusKm, decimal? nextRadiusKm, string? language)
+    {
+        if (nextRadiusKm.HasValue)
+            return language switch
+            {
+                "en" => $"I couldn't find a matching business within {radiusKm} km. Should I search up to {nextRadiusKm} km?",
+                "ar" => $"لم أجد نشاطًا تجاريًا مطابقًا ضمن {radiusKm} كم. هل أبحث حتى {nextRadiusKm} كم؟",
+                _ => $"{radiusKm} km içinde aramana uygun bir işletme bulamadım. {nextRadiusKm} km'ye kadar aramamı ister misin?"
+            };
+        return language switch
+        {
+            "en" => $"I couldn't find a matching business within {radiusKm} km." +
+                    (radiusKm >= 25m ? " This search has reached its maximum radius." : ""),
+            "ar" => $"لم أجد نشاطًا تجاريًا مطابقًا ضمن {radiusKm} كم." +
+                    (radiusKm >= 25m ? " وصل هذا البحث إلى أقصى مسافة له." : ""),
+            _ => $"{radiusKm} km içinde aramana uygun bir işletme bulamadım." +
+                 (radiusKm >= 25m ? " Bu arama en geniş mesafe sınırına ulaştı." : "")
+        };
+    }
+
+    private static string StageRadiusFoundMessage(decimal radiusKm, string? language) => language switch
+    {
+        "en" => $"I found matching businesses within {radiusKm} km.",
+        "ar" => $"وجدت أنشطة تجارية مطابقة ضمن {radiusKm} كم.",
+        _ => $"{radiusKm} km içinde eşleşen işletmeler buldum."
+    };
+
+    private static string StageRadiusContextMessage(string? language) => language switch
+    {
+        "en" => "That nearby search is no longer available. Please start a new search with your current location.",
+        "ar" => "لم يعد هذا البحث القريب متاحًا. يُرجى بدء بحث جديد باستخدام موقعك الحالي.",
+        _ => "Bu yakınlık araması artık geçerli değil. Güncel konumunla yeni bir arama başlat."
+    };
+
+    private static string StageRadiusUnverifiedMessage(string? language) => language switch
+    {
+        "en" => "Budget and open-now conditions are not verified yet.",
+        "ar" => "لم أتحقق بعد من شروط الميزانية أو حالة الفتح الآن.",
+        _ => "Bütçe ve şu an açık olma koşulları henüz doğrulanmadı."
     };
 }
 
@@ -870,6 +1193,9 @@ public class ChatRequest
     public List<int>? PreviousResultIds { get; set; }
     public decimal? UserLat { get; set; }
     public decimal? UserLng { get; set; }
+    public bool SearchWithoutLocation { get; set; }
+    public string? SearchContextToken { get; set; }
+    public decimal? ExpandToKm { get; set; }
 }
 
 public class ChatIntent {
