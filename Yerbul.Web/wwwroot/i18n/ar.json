@@ -92,6 +92,8 @@
     "Konum alınamadı veya izin verilmedi. Konumsuz genel arama yapabilirsin.": "الموقع غير متاح أو تم رفض الإذن. يمكنك البحث دون موقع.",
     "Konum olmadan genel arama yap": "البحث دون موقع",
     "km kuş uçuşu": "كم بخط مستقيم",
+    "Konum değişti. Güncel mesafe için yeniden ara.": "تغيّر موقعك. ابحث مجددًا لمعرفة المسافات الحالية.",
+    "Bu aramayı işleyemedim. Lütfen yeniden dene.": "تعذّر إكمال هذا البحث. يُرجى المحاولة مجددًا.",
     "Yeri uygun yerleri araştırıyor...": "يري يبحث عن أماكن مناسبة...",
     "Yapay zeka asistanın ile şehri keşfet": "استكشف المدينة مع مساعدك الذكي",
     "✨ Yeri'den bir fikir": "✨ فكرة من يري",

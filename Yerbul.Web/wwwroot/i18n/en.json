@@ -92,6 +92,8 @@
     "Konum alınamadı veya izin verilmedi. Konumsuz genel arama yapabilirsin.": "Location is unavailable or permission was denied. You can search without location.",
     "Konum olmadan genel arama yap": "Search without location",
     "km kuş uçuşu": "km straight-line distance",
+    "Konum değişti. Güncel mesafe için yeniden ara.": "Your location changed. Search again for current distances.",
+    "Bu aramayı işleyemedim. Lütfen yeniden dene.": "I couldn't process that search. Please try again.",
     "Yeri uygun yerleri araştırıyor...": "Yeri is looking into suitable places...",
     "Yapay zeka asistanın ile şehri keşfet": "Explore the city with your AI assistant",
     "✨ Yeri'den bir fikir": "✨ An idea from Yeri",

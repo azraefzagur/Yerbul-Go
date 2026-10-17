@@ -41,7 +41,27 @@ const icons = {
 window.yeriChatState = { lastResultIds: [], lastIntent: null };
 window.yeriLocationState = { position: null, shareWithYeri: false };
 
+function yeriDistanceLabel(value) {
+    const distance = value == null ? NaN : Number(value);
+    return Number.isFinite(distance) && distance >= 0
+        ? `<span data-yeri-distance data-yeri-distance-value="${distance}">${escapeUiHtml(distance.toLocaleString(userLocale(), { maximumFractionDigits: 2 }))} ${escapeUiHtml(uiSource("km kuş uçuşu"))}</span>`
+        : '';
+}
+
+function isExplicitYeriRouteRequest(message) {
+    const text = message.trim().toLocaleLowerCase('tr-TR');
+    return /(?:^|\s)(?:rota(?:yı|sı|ya|nı)?|plan(?:ı)?|route|itinerary)(?=\s|$|[.!?])|(?:önce|first).*?(?:sonra|then)|(?:مسار|خطة|أولا).*(?:ثم|بعدها)?/u.test(text);
+}
+
 function clearYeriDistanceDisplay() {
+    document.querySelectorAll('.message.ai').forEach(message => {
+        if (message.querySelector('[data-yeri-distance]') && !message.querySelector('[data-yeri-stale-location]')) {
+            const note = document.createElement('div');
+            note.dataset.yeriStaleLocation = '';
+            note.textContent = uiSource("Konum değişti. Güncel mesafe için yeniden ara.");
+            message.querySelector('.msg-content')?.appendChild(note);
+        }
+    });
     document.querySelectorAll('[data-yeri-distance]').forEach(label => label.remove());
     document.querySelectorAll('[data-yeri-insight]').forEach(insight => insight.remove());
     window.yeri_insight_shown = false;
@@ -52,7 +72,9 @@ function clearYeriDistanceDisplay() {
     }
     (window.yerbulMapState?.currentBusinesses || []).forEach(business => {
         business.distanceKm = null;
+        business.distance = null;
     });
+    window.yeriLocationState.version = (window.yeriLocationState.version || 0) + 1;
 }
 
 function currentYeriLocation() {
@@ -243,6 +265,9 @@ function updateYeriQuickPrompts() {
 
 document.addEventListener('yerbul:languagechange', updateYeriQuickPrompts);
 document.addEventListener('yerbul:languagechange', () => {
+    document.querySelectorAll('[data-yeri-stale-location]').forEach(note => {
+        note.textContent = uiSource("Konum değişti. Güncel mesafe için yeniden ara.");
+    });
     const label = document.querySelector('[data-yeri-share-label]');
     if (label) label.textContent = uiSource("Konumumu Yeri ile paylaş");
     const locateButton = document.querySelector('.locate-me-btn');
@@ -2218,6 +2243,7 @@ function bindGlobalActions() {
 
             try {
                 const sharedLocation = currentYeriLocation();
+                const locationVersion = window.yeriLocationState.version || 0;
                 const searchWithoutLocation = window.yeriChatState?.searchWithoutLocationNext === true;
                 if (window.yeriChatState) window.yeriChatState.searchWithoutLocationNext = false;
                 const pendingExpansion = window.yeriChatState?.pendingRadiusExpansion || null;
@@ -2238,6 +2264,31 @@ function bindGlobalActions() {
                     })
                 });
                 const data = await res.json();
+                if (locationVersion !== (window.yeriLocationState.version || 0)) {
+                    aiMsg.querySelector('.msg-content').innerHTML = `<span data-user-content>${escapeUiHtml(uiSource("Konum değişti. Güncel mesafe için yeniden ara."))}</span><span class="msg-time">${time}</span>`;
+                    return;
+                }
+                if (!res.ok || !data || typeof data !== 'object') throw new Error('Invalid Yeri response');
+                if (data.action === 'plan' && !isExplicitYeriRouteRequest(message)) {
+                    data.action = 'chat';
+                    data.message = uiSource("Bu aramayı işleyemedim. Lütfen yeniden dene.");
+                    data.results = [];
+                }
+                if (!['chat', 'search', 'followup', 'plan', 'decision', 'replace_stop', 'discovery', 'compare', 'map_focus', 'open_detail', 'favorite', 'show_route'].includes(data.action)) {
+                    data.action = 'chat';
+                    data.message = uiSource("Bu aramayı işleyemedim. Lütfen yeniden dene.");
+                }
+                if ((data.action === 'search' || data.action === 'plan') && !Array.isArray(data.results)) {
+                    data.action = 'chat';
+                    data.message = uiSource("Bu aramayı işleyemedim. Lütfen yeniden dene.");
+                }
+                if (data.action === 'search') {
+                    window.yeriChatState.currentPlan = null;
+                    window.yeriChatState.lastResultIds = [];
+                    window.yerbulMapState.currentBusinesses = [];
+                    window.yerbulMapState.isPlan = false;
+                    window.renderMapMarkers();
+                }
                 if (!window.yeriChatState) window.yeriChatState = {};
                 window.yeriChatState.radiusContextToken = data.searchContextToken || null;
                 window.yeriChatState.nextRadiusKm = Number.isFinite(Number(data.nextRadiusKm)) && data.nextRadiusKm != null
@@ -2245,7 +2296,7 @@ function bindGlobalActions() {
                 
                 let html = `<span data-user-content>${escapeUiHtml(data.message || "").replace(/\n/g, "<br>")}</span>`;
                 
-                if (data.action === "search" && data.results && data.results.length > 0) {
+                if (data.action === "search" && Array.isArray(data.results) && data.results.length > 0) {
                     if (!window.yeriChatState) window.yeriChatState = {};
                     window.yeriChatState.lastResultIds = data.results.map(r => r.id);
                     window.yerbulMapState.currentBusinesses = data.results;
@@ -2325,8 +2376,8 @@ function bindGlobalActions() {
                             <div style="color:#b45309; font-size:12px; display:flex; gap:6px; margin-bottom:2px;">
                                 <span>${data.winner.category}</span>
                                 <span>•</span>
-                                <span>${data.winner.distance ? String(data.winner.distance) : "0.5"} km</span>
-                                <span>•</span>
+                                ${yeriDistanceLabel(data.winner.distance)}
+                                ${data.winner.distance != null ? '<span>•</span>' : ''}
                                 <span>★ ${data.winner.rating || 'N/A'}</span>
                             </div>
                             <div style="display:flex; flex-wrap:wrap; gap:4px;">
@@ -2411,7 +2462,7 @@ function bindGlobalActions() {
                                     <span style="font-weight:700; color:var(--text); font-size: 13px;">${item.category}</span>
                                 </div>
                                 <div style="font-size:13px; color:var(--text); font-weight:600; padding-left:22px;">${item.name}</div>
-                                <div style="font-size:11px; color:var(--muted); padding-left:22px;">${item.distance ? item.distance.toFixed(1) : "0.5"} km</div>
+                                <div style="font-size:11px; color:var(--muted); padding-left:22px;">${yeriDistanceLabel(item.distance)}</div>
                             </div>
                             <div style="padding: 6px 8px; background: #f8fafc; border-top: 1px solid var(--line); display: flex; gap: 6px;">
                                 <button class="outline-button" onclick="focusBusinessOnMap(${item.id})" style="flex: 1; height:28px; padding: 0 4px; font-size: 11px;">
@@ -4240,7 +4291,7 @@ function renderPlanCard(stops) {
     html += `<div style="font-weight: 700; color: var(--primary-dark); display: flex; align-items: center; gap: 8px; font-size: 14px; margin-bottom: 4px;">🗺️ Yeri Rotam</div>`;
     
     stops.forEach((b, idx) => {
-        const distance = b.distance ? String(b.distance) : "0.5";
+        const distance = yeriDistanceLabel(b.distance);
         const isFav = isFavorite(b.id);
         const favColor = isFav ? "var(--primary-dark)" : "var(--muted)";
         const favIcon = isFav ? icons.heartFilled : icons.heart;
@@ -4255,8 +4306,8 @@ function renderPlanCard(stops) {
                     <div data-user-content style="font-weight:700; color:var(--text); font-size: 13px; display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden;">${b.name}</div>
                     <div style="color:var(--muted); font-size:11px; display:flex; gap:6px; margin-top:2px;">
                         <span>${b.category}</span>
-                        <span>•</span>
-                        <span>${distance} km</span>
+                        ${distance ? '<span>•</span>' : ''}
+                        ${distance}
                     </div>
                 </div>
             </div>
@@ -4308,8 +4359,8 @@ function renderCompareCard(results, winnerId) {
             <div style="padding:8px; display:flex; flex-direction:column; justify-content:center;">
                 <div data-user-content style="font-weight:700; color:var(--text); font-size: 13px; display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden;">${idx + 1}. ${b.name}</div>
                 <div style="color:var(--muted); font-size:11px; display:flex; flex-wrap:wrap; gap:4px; margin-top:4px;">
-                    <span>${b.distance ? String(b.distance) : "0.5"} km</span>
-                    <span>•</span>
+                    ${yeriDistanceLabel(b.distance)}
+                    ${b.distance != null ? '<span>•</span>' : ''}
                     <span style="color:var(--primary-dark); font-weight:600;">%${b.decisionScore || 85} Uyum</span>
                     ${b.hasCampaign ? `<span>•</span><span style="color:#b45309; font-weight:600;">Kampanya</span>` : ''}
                 </div>
@@ -4811,9 +4862,6 @@ function renderBusinessResultCard(business, hasCampaign) {
                 </div>
                 
                 <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px;">
-                    <span style="background: #f1f5f9; color: #475569; padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: 500; display: inline-flex; align-items: center; gap: 4px;">
-                        ${icons.target} 0.5 km
-                    </span>
                     ${business.openTime ? `
                     <span style="background: #ecfdf5; color: #059669; padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: 500;">Şu an açık</span>` : ''}
                     ${hasCampaign ? `

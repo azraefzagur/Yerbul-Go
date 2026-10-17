@@ -45,7 +45,7 @@ public class ChatController : ControllerBase
             return BadRequest(new { error = "Message cannot be empty." });
 
         // Ollama extracts intent; the backend alone retrieves verified recommendation data.
-        if (_aiClient is OllamaAIClient ollama)
+        if (_aiClient is OllamaAIClient ollama && !IsExplicitRouteRequest(request.Message))
         {
             var language = request.Language is "tr" or "en" or "ar" ? request.Language : null;
             var searchUserId = AuthenticatedUserId();
@@ -245,10 +245,10 @@ public class ChatController : ControllerBase
         else if (msg.Contains("kampanyalı olanları göster") || msg.Contains("kampanya")) {
             intent = new ChatIntent { Action = "search", SearchParams = new SearchParams { Query = request.Message, PreferCampaign = true, MaxDistanceKm = 5.0m } };
         }
-        else if ((msg.Contains("kafe") || msg.Contains("kahve") ? 1 : 0) + 
+        else if (IsExplicitRouteRequest(request.Message) &&
+                 ((msg.Contains("kafe") || msg.Contains("kahve") ? 1 : 0) +
                  (msg.Contains("restoran") || msg.Contains("yemek") ? 1 : 0) + 
-                 (msg.Contains("market") || msg.Contains("alışveriş") ? 1 : 0) + 
-                 (msg.Contains("kafe") ? 1 : 0) >= 2) {
+                 (msg.Contains("market") || msg.Contains("alışveriş") ? 1 : 0)) >= 2) {
             
             var activities = new List<(string Cat, int Index)>();
             int idxKafe = Math.Min(msg.IndexOf("kafe") == -1 ? int.MaxValue : msg.IndexOf("kafe"), msg.IndexOf("kahve") == -1 ? int.MaxValue : msg.IndexOf("kahve"));
@@ -265,7 +265,8 @@ public class ChatController : ControllerBase
             var orderedActivities = activities.OrderBy(a => a.Index).Select(a => a.Cat).ToList();
             intent = new ChatIntent { Action = "plan", PlanParams = new PlanParams { Preferences = orderedActivities } };
         }
-        else if (msg.Contains("plan yap") || msg.Contains("rota oluştur") || msg.Contains("plan oluştur")) {
+        else if (IsExplicitRouteRequest(request.Message) &&
+                 (msg.Contains("plan yap") || msg.Contains("rota oluştur") || msg.Contains("plan oluştur") || msg.Contains("rota yap"))) {
             intent = new ChatIntent { Action = "plan", PlanParams = new PlanParams { Preferences = new List<string> { "kahve", "gezmek", "yemek" } } };
         }
         else if (msg.Contains("kafe") || msg.Contains("market") || msg.Contains("restoran") || msg.Contains("kahve") || msg.Contains("yemek") || msg.Contains("gez")) {
@@ -302,6 +303,17 @@ public class ChatController : ControllerBase
         
         if (intent == null) {
             return Ok(new { action = "chat", message = "Şu anda işlemini gerçekleştiremiyorum, lütfen daha sonra tekrar dene." });
+        }
+
+        // Provider output may ask for a plan even when the user requested a single business.
+        if (intent.Action == "plan" && !IsExplicitRouteRequest(request.Message))
+        {
+            var category = msg.Contains("kafe") || msg.Contains("kahve") ? "Kafe" :
+                msg.Contains("market") ? "Market" :
+                msg.Contains("restoran") || msg.Contains("yemek") ? "Restoran" : null;
+            if (category == null)
+                return Ok(new { action = "chat", message = "Rota istemediysen aradığın işletme türünü söyleyebilirsin." });
+            intent = new ChatIntent { Action = "search", SearchParams = new SearchParams { Category = category, Query = request.Message } };
         }
 
         try {
@@ -613,7 +625,7 @@ public class ChatController : ControllerBase
                 }
                 
                 if (planStops.Any()) {
-                    string respMsg = "Sana küçük bir plan hazırladım. Durakları yakınlık ve YeriAI puanlarına göre seçtim.";
+                    string respMsg = "Sana küçük bir plan hazırladım.";
                     if (planStops.Count < prefs.Count) {
                         respMsg = "Bu planın tamamını mevcut verilerimle oluşturamadım ama sana uygun duraklar hazırladım.";
                     }
@@ -932,6 +944,14 @@ public class ChatController : ControllerBase
         System.Text.RegularExpressions.Regex.IsMatch(message.Trim().ToLower(new System.Globalization.CultureInfo("tr-TR")),
             @"^(?:daha uzağa bak|biraz daha uzağa bak|search farther|look farther|ابحث أبعد|ابحث في نطاق أوسع)[.!?؟]?$",
             System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    private static bool IsExplicitRouteRequest(string message)
+    {
+        var text = message.Trim().ToLower(new System.Globalization.CultureInfo("tr-TR"));
+        return System.Text.RegularExpressions.Regex.IsMatch(text,
+            @"\b(?:rota(?:yı|sı|ya|nı)?|plan(?:ı)?|route|itinerary)\b|(?:önce|first)\b.*\b(?:sonra|then)\b|(?:مسار|خطة|أولا).*(?:ثم|بعدها)?",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    }
 
     private static bool IsRadiusExpansionPhrase(string message, decimal radiusKm)
     {
