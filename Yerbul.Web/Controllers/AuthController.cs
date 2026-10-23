@@ -9,7 +9,10 @@ using Dapper;
 using Yerbul.Domain.Entities;
 using Yerbul.Domain.Interfaces;
 using BCrypt.Net;
+using System.Data;
+using Microsoft.Data.SqlClient;
 using Yerbul.Web.Controllers.Api;
+using Yerbul.Web.Services;
 
 namespace Yerbul.Web.Controllers;
 
@@ -23,14 +26,16 @@ public class AuthController : ControllerBase {
     private readonly IConfiguration _configuration;
     private readonly IDbConnectionFactory _dbConnectionFactory;
     private readonly IWebHostEnvironment _env;
+    private readonly BusinessAddressGeocoder _addressGeocoder;
 
-    public AuthController(IUserRepository userRepository, IProfileRepository profileRepository, IBusinessRepository businessRepository, IConfiguration configuration, IDbConnectionFactory dbConnectionFactory, IWebHostEnvironment env) {
+    public AuthController(IUserRepository userRepository, IProfileRepository profileRepository, IBusinessRepository businessRepository, IConfiguration configuration, IDbConnectionFactory dbConnectionFactory, IWebHostEnvironment env, BusinessAddressGeocoder addressGeocoder) {
         _userRepository = userRepository;
         _profileRepository = profileRepository;
         _businessRepository = businessRepository;
         _configuration = configuration;
         _dbConnectionFactory = dbConnectionFactory;
         _env = env;
+        _addressGeocoder = addressGeocoder;
     }
 
     private CookieOptions GetAuthCookieOptions() {
@@ -62,7 +67,53 @@ public class AuthController : ControllerBase {
         // 1. Check if user exists
         var existingUser = await _userRepository.GetByEmailAsync(request.Email);
         if (existingUser != null) {
-            return BadRequest(new { Message = "Bu e-posta adresi zaten kullanımda." });
+            var missingProfile = await _profileRepository.GetByUserIdAsync(existingUser.Id) is null;
+            var missingBusiness = request.AccountType == "business" &&
+                await _businessRepository.GetByOwnerIdAsync(existingUser.Id) is null;
+            if (existingUser.Role != (request.AccountType == "business" ? "business_owner" : "user") ||
+                !BCrypt.Net.BCrypt.Verify(request.Password, existingUser.PasswordHash) ||
+                (!missingProfile && !missingBusiness))
+                return BadRequest(new { Message = "Bu e-posta adresi zaten kullanımda." });
+        }
+
+        BusinessGeocodeResult? registrationLocation = null;
+        BusinessGeocodeFailure? locationFailure = null;
+        if (request.AccountType == "business") {
+            if (request.CategoryId == null)
+                return BadRequest(new { Message = "İşletme kategorisi seçilmesi zorunludur." });
+            using var checkConnection = _dbConnectionFactory.CreateConnection();
+            var categoryValid = await checkConnection.QuerySingleAsync<bool>(
+                "SELECT CAST(COUNT(1) AS BIT) FROM Categories WHERE Id = @Id AND IsActive = 1",
+                new { Id = request.CategoryId.Value });
+            if (!categoryValid) return BadRequest(new { Message = "Geçersiz veya pasif bir kategori seçtiniz." });
+            if (request.ManualPinSelected && (!request.Latitude.HasValue || !request.Longitude.HasValue ||
+                request.Latitude is < 35 or > 43 || request.Longitude is < 25 or > 45))
+                return BadRequest(new { Message = "Seçilen harita pini geçersiz. Konumu yeniden seçin." });
+            if (request.ManualPinSelected && !string.IsNullOrWhiteSpace(request.Address))
+                registrationLocation = new(request.Latitude!.Value, request.Longitude!.Value);
+            else if (!string.IsNullOrWhiteSpace(request.Address)) {
+                var cityId = int.TryParse(request.CityId, out var parsedCityId) ? parsedCityId : (int?)null;
+                var districtId = int.TryParse(request.DistrictId, out var parsedDistrictId) ? parsedDistrictId : (int?)null;
+                var cityName = cityId.HasValue ? await checkConnection.QuerySingleOrDefaultAsync<string>(
+                    "SELECT Name FROM Cities WHERE Id = @Id", new { Id = cityId }) : null;
+                var districtName = districtId.HasValue ? await checkConnection.QuerySingleOrDefaultAsync<string>(
+                    "SELECT Name FROM Districts WHERE Id = @Id AND CityId = @CityId",
+                    new { Id = districtId, CityId = cityId }) : null;
+                if (cityId.HasValue && cityName is null || districtId.HasValue && districtName is null)
+                    return BadRequest(new { Message = "İl veya ilçe seçimi geçersiz." });
+                var resolved = await _addressGeocoder.ResolveForPinAsync(
+                    new BusinessAddress(request.Address, cityName, districtName), HttpContext.RequestAborted);
+                var saveable = resolved.Precision is BusinessGeocodePrecision.Building or BusinessGeocodePrecision.Street;
+                if (saveable && request.Latitude.HasValue && request.Longitude.HasValue &&
+                    (Math.Abs(request.Latitude.Value - resolved.Location!.Latitude) > 0.00001m ||
+                     Math.Abs(request.Longitude.Value - resolved.Location.Longitude) > 0.00001m))
+                    return Conflict(new { Message = "Adres arama sonucu değişti. Son konumu yeniden kontrol edin." });
+                registrationLocation = saveable
+                    ? new(request.Latitude ?? resolved.Location!.Latitude, request.Longitude ?? resolved.Location!.Longitude)
+                    : null;
+                if (!saveable) locationFailure = resolved.Failure == BusinessGeocodeFailure.None
+                    ? BusinessGeocodeFailure.Ambiguous : resolved.Failure;
+            }
         }
 
         // 2. Hash password and create User
@@ -77,8 +128,33 @@ public class AuthController : ControllerBase {
             EmailConfirmed = false
         };
 
-        var userId = await _userRepository.AddAsync(user);
-        user.Id = userId; // CRITICAL FIX: Update the model so GenerateJwtToken gets the correct ID
+        using var registrationConnection = _dbConnectionFactory.CreateConnection();
+        registrationConnection.Open();
+        using var registrationTransaction = registrationConnection.BeginTransaction(IsolationLevel.Serializable);
+        try {
+        var persistedUser = await registrationConnection.QuerySingleOrDefaultAsync<User>(
+            "SELECT * FROM Users WITH (UPDLOCK, HOLDLOCK) WHERE Email = @Email",
+            new { request.Email }, registrationTransaction);
+        if (persistedUser != null) {
+            if (persistedUser.Role != user.Role ||
+                !BCrypt.Net.BCrypt.Verify(request.Password, persistedUser.PasswordHash))
+                return BadRequest(new { Message = "Bu e-posta adresi zaten kullanımda." });
+            user = persistedUser;
+        } else {
+            user.Id = await registrationConnection.QuerySingleAsync<int>(@"
+INSERT INTO Users (Email, PasswordHash, Role, PreferredLang, EmailConfirmed, IsActive, CreatedAt, UpdatedAt)
+OUTPUT INSERTED.Id
+VALUES (@Email, @PasswordHash, @Role, @PreferredLang, @EmailConfirmed, @IsActive, @CreatedAt, @UpdatedAt)", user, registrationTransaction);
+        }
+        var userId = user.Id;
+        var hasProfile = await registrationConnection.ExecuteScalarAsync<bool>(
+            "SELECT CAST(CASE WHEN EXISTS (SELECT 1 FROM Profiles WHERE UserId = @UserId) THEN 1 ELSE 0 END AS BIT)",
+            new { UserId = userId }, registrationTransaction);
+        var hasBusiness = request.AccountType == "business" && await registrationConnection.ExecuteScalarAsync<bool>(
+            "SELECT CAST(CASE WHEN EXISTS (SELECT 1 FROM Businesses WHERE OwnerUserId = @UserId) THEN 1 ELSE 0 END AS BIT)",
+            new { UserId = userId }, registrationTransaction);
+        if (persistedUser != null && hasProfile && (request.AccountType != "business" || hasBusiness))
+            return BadRequest(new { Message = "Bu e-posta adresi zaten kullanımda." });
 
         // 3. Create Profile
         var profile = new Profile {
@@ -98,19 +174,15 @@ public class AuthController : ControllerBase {
             UpdatedAt = DateTime.UtcNow
         };
 
-        await _profileRepository.AddAsync(profile);
+        if (!hasProfile) await registrationConnection.ExecuteAsync(@"
+INSERT INTO Profiles (UserId, MembershipNumber, AccountType, FullName, Phone, City, District,
+    TaxNumber, TaxOffice, TaxCity, TcKimlikNo, BusinessType, Preferences, AvatarKey, CreatedAt, UpdatedAt)
+VALUES (@UserId, NEXT VALUE FOR seq_MembershipNumber, @AccountType, @FullName, @Phone, @City, @District,
+    @TaxNumber, @TaxOffice, @TaxCity, @TcKimlikNo, @BusinessType, @Preferences, @AvatarKey, @CreatedAt, @UpdatedAt)", profile, registrationTransaction);
 
         // 4. Create Business if account type is business
-        if (request.AccountType == "business") {
-            if (request.CategoryId == null) {
-                return BadRequest(new { Message = "İşletme kategorisi seçilmesi zorunludur." });
-            }
-            using var conn = _dbConnectionFactory.CreateConnection();
-            var isCategoryValid = await conn.QuerySingleOrDefaultAsync<bool>("SELECT CAST(COUNT(1) AS BIT) FROM Categories WHERE Id = @Id AND IsActive = 1", new { Id = request.CategoryId.Value });
-            if (!isCategoryValid) {
-                return BadRequest(new { Message = "Geçersiz veya pasif bir kategori seçtiniz." });
-            }
-
+        var createdBusiness = false;
+        if (request.AccountType == "business" && !hasBusiness) {
             var business = new Business {
                 OwnerUserId = userId,
                 Name = !string.IsNullOrWhiteSpace(request.BusinessName) ? request.BusinessName : "Yeni İşletme",
@@ -119,18 +191,33 @@ public class AuthController : ControllerBase {
                 CategoryId = request.CategoryId,
                 CityId = int.TryParse(request.CityId, out var cid) ? cid : null,
                 DistrictId = int.TryParse(request.DistrictId, out var did) ? did : null,
+                Latitude = registrationLocation?.Latitude,
+                Longitude = registrationLocation?.Longitude,
                 OriginalLang = "tr",
                 WorkingDays = "Pzt,Sal,Çar,Per,Cum,Cmt",
             };
-            await _businessRepository.AddAsync(business);
+            await registrationConnection.ExecuteAsync(@"
+INSERT INTO Businesses (OwnerUserId, CategoryId, Name, Description, OriginalLang, Phone, Address,
+    CityId, DistrictId, NeighborhoodId, Latitude, Longitude, IsApproved, IsActive, CreatedAt, UpdatedAt)
+VALUES (@OwnerUserId, @CategoryId, @Name, @Description, @OriginalLang, @Phone, @Address,
+    @CityId, @DistrictId, @NeighborhoodId, @Latitude, @Longitude, @IsApproved, @IsActive, @CreatedAt, @UpdatedAt)",
+                business, registrationTransaction);
+            createdBusiness = true;
         }
+        registrationTransaction.Commit();
 
         // 5. Generate JWT
         var token = GenerateJwtToken(user);
         
         Response.Cookies.Append("X-Access-Token", token, GetAuthCookieOptions());
 
-        return Ok(new { Message = "Kayıt başarılı.", Token = token });
+        return Ok(new { Message = "Kayıt başarılı.", Token = token,
+            LocationWarning = createdBusiness && locationFailure.HasValue
+                ? "Hesap ve adres kaydedildi; konum bulunamadı. " + BusinessAddressGeocoder.FailureMessage(locationFailure.Value)
+                : null });
+        } catch (SqlException ex) when (ex.Number is 2601 or 2627) {
+            return Conflict(new { Message = "Bu e-posta, telefon veya kimlik bilgisiyle kayıt zaten var. Giriş yapın ya da bilgilerinizi kontrol edin." });
+        }
     }
 
     [HttpPost("login")]
@@ -425,6 +512,9 @@ public class RegisterRequest {
     public string? FullName { get; set; }
     public string? BusinessName { get; set; }
     public string? Address { get; set; }
+    public decimal? Latitude { get; set; }
+    public decimal? Longitude { get; set; }
+    public bool ManualPinSelected { get; set; }
     public int? CategoryId { get; set; }
     public string? Phone { get; set; }
     public string? City { get; set; }

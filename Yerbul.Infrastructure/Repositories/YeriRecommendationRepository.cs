@@ -12,6 +12,11 @@ public interface IYeriRecommendationRepository
         CancellationToken cancellationToken);
 }
 
+// Kept out of API JSON; available on each candidate while inspecting backend ranking.
+public sealed record YeriRecommendationScore(
+    double Campaign, double? Distance, double? Preference, double Total,
+    double CampaignWeight, double DistanceWeight, double PreferenceWeight);
+
 public sealed class YeriRecommendation
 {
     public int Id { get; set; }
@@ -23,10 +28,20 @@ public sealed class YeriRecommendation
     public decimal? Longitude { get; set; }
     public string? MatchedProductName { get; set; }
     public decimal? MatchedProductPrice { get; set; }
+    [JsonIgnore]
+    public decimal? LowestMenuPrice { get; set; }
+    [JsonIgnore]
+    public TimeSpan? OpenTime { get; set; }
+    [JsonIgnore]
+    public TimeSpan? CloseTime { get; set; }
+    [JsonIgnore]
+    public string? WorkingDays { get; set; }
     public int? CampaignId { get; set; }
     public string? CampaignTitle { get; set; }
     public int? CampaignFixedPrice { get; set; }
     public bool HasCampaign => CampaignId.HasValue;
+    [JsonIgnore]
+    public YeriRecommendationScore? ScoreBreakdown { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? DistanceKm { get; set; }
 }
@@ -34,8 +49,6 @@ public sealed class YeriRecommendation
 public sealed class YeriRecommendationRepository : IYeriRecommendationRepository
 {
     private readonly IDbConnectionFactory _factory;
-    private const int ResultLimit = 8;
-    private const int CandidateLimit = 256;
 
     public YeriRecommendationRepository(IDbConnectionFactory factory) => _factory = factory;
 
@@ -48,8 +61,6 @@ public sealed class YeriRecommendationRepository : IYeriRecommendationRepository
         productTerm = productTerm?.Trim();
         if (string.IsNullOrEmpty(categoryTerm)) categoryTerm = null;
         if (string.IsNullOrEmpty(productTerm)) productTerm = null;
-        if (categoryTerm is null && productTerm is null && !campaignOnly)
-            return Array.Empty<YeriRecommendation>();
         if (!ValidCoordinates(userLat, userLng))
         {
             userLat = null;
@@ -65,10 +76,11 @@ public sealed class YeriRecommendationRepository : IYeriRecommendationRepository
         var clock = new TimeSpan(localNow.Hour, localNow.Minute, 0);
 
         const string sql = @"
-SELECT TOP (@CandidateLimit)
+SELECT
     b.Id, b.Name, b.CategoryId, cat.Name AS Category,
-    b.CoverImagePath, b.Latitude, b.Longitude,
+    b.CoverImagePath, b.Latitude, b.Longitude, b.OpenTime, b.CloseTime, b.WorkingDays,
     item.Name AS MatchedProductName, item.Price AS MatchedProductPrice,
+    lowest.Price AS LowestMenuPrice,
     campaign.Id AS CampaignId, campaign.Title AS CampaignTitle,
     campaign.FixedPrice AS CampaignFixedPrice
 FROM Businesses b
@@ -81,6 +93,12 @@ OUTER APPLY (
       AND CHARINDEX(@ProductTerm COLLATE Turkish_100_CI_AI, mi.Name COLLATE Turkish_100_CI_AI) > 0
     ORDER BY mi.Name, mi.Id
 ) item
+OUTER APPLY (
+    SELECT MIN(mi.Price) AS Price
+    FROM MenuItems mi
+    INNER JOIN MenuCategories mc ON mc.Id = mi.CategoryId AND mc.BusinessId = b.Id AND mc.IsActive = 1
+    WHERE mi.BusinessId = b.Id AND mi.IsActive = 1
+) lowest
 OUTER APPLY (
     SELECT TOP (1) c.Id, c.Title, c.FixedPrice
     FROM Campaigns c
@@ -107,9 +125,11 @@ OUTER APPLY (
 ) position
 WHERE b.IsActive = 1 AND b.IsApproved = 1
   AND (@CategoryTerm IS NULL OR
-       CHARINDEX(@CategoryTerm COLLATE Turkish_100_CI_AI, b.Name COLLATE Turkish_100_CI_AI) > 0 OR
-       CHARINDEX(@CategoryTerm COLLATE Turkish_100_CI_AI, cat.Name COLLATE Turkish_100_CI_AI) > 0 OR
-       (@CategoryAlias IS NOT NULL AND CHARINDEX(@CategoryAlias COLLATE Turkish_100_CI_AI, cat.Name COLLATE Turkish_100_CI_AI) > 0))
+       (@CategoryAlias IS NOT NULL AND
+        CHARINDEX(@CategoryAlias COLLATE Turkish_100_CI_AI, cat.Name COLLATE Turkish_100_CI_AI) > 0) OR
+       (@CategoryAlias IS NULL AND
+        (CHARINDEX(@CategoryTerm COLLATE Turkish_100_CI_AI, b.Name COLLATE Turkish_100_CI_AI) > 0 OR
+         CHARINDEX(@CategoryTerm COLLATE Turkish_100_CI_AI, cat.Name COLLATE Turkish_100_CI_AI) > 0)))
   AND (@ProductTerm IS NULL OR item.Name IS NOT NULL)
   AND (@CampaignOnly = 0 OR campaign.Id IS NOT NULL)
 ORDER BY
@@ -122,7 +142,6 @@ ORDER BY
         var rows = await connection.QueryAsync<YeriRecommendation>(new CommandDefinition(sql,
             new
             {
-                CandidateLimit,
                 CategoryTerm = categoryTerm,
                 CategoryAlias = CategoryAlias(categoryTerm),
                 ProductTerm = productTerm,
@@ -145,7 +164,7 @@ ORDER BY
         if (userLat.HasValue)
             candidates = candidates.OrderBy(candidate => candidate.DistanceKm ?? double.MaxValue)
                 .ThenBy(candidate => candidate.Id).ToList();
-        return candidates.Take(ResultLimit).ToList();
+        return candidates;
     }
 
     private static double? HaversineKm(decimal? lat1, decimal? lng1, decimal? lat2, decimal? lng2)
@@ -166,6 +185,9 @@ ORDER BY
 
     private static string? CategoryAlias(string? term) => term?.ToLowerInvariant() switch
     {
+        "kafe" => "kafe",
+        "market" => "market",
+        "restoran" => "restoran",
         "kafeler" or "kafeleri" => "kafe",
         "marketler" or "marketleri" => "market",
         "restoranlar" or "restoranları" => "restoran",

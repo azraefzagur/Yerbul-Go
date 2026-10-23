@@ -53,6 +53,8 @@ builder.Services.AddScoped<IUserBusinessVisitRepository, UserBusinessVisitReposi
 // Add other repositories as needed
 
 // 3. Application Services
+builder.Services.AddScoped<YeriRecommendationService>();
+builder.Services.AddHttpClient<BusinessAddressGeocoder>();
 builder.Services.AddHttpClient<GeminiAIClient>();
 if (builder.Configuration["AI:Provider"]?.Equals("Ollama", StringComparison.OrdinalIgnoreCase) == true)
 {

@@ -21,6 +21,8 @@ public interface IBusinessRepository {
     Task<IEnumerable<Business>> GetAllActiveAsync(int? cityId, int? districtId, int? categoryId = null, string? search = null);
     Task<int> AddAsync(Business business);
     Task UpdateAsync(Business business);
+    Task<bool> UpdateIfUnchangedAsync(Business business, Business original);
+    Task<DateTime?> UpdateImageAsync(int id, string type, string path);
     Task DeleteAsync(int id);
 }
 

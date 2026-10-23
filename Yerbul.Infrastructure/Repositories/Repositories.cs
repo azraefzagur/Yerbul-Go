@@ -73,9 +73,9 @@ public class BusinessRepository : IBusinessRepository {
 
     public async Task<int> AddAsync(Business business) {
         using var conn = _factory.CreateConnection();
-        var sql = @"INSERT INTO Businesses (OwnerUserId, CategoryId, Name, Description, OriginalLang, Phone, Address, CityId, DistrictId, NeighborhoodId, IsApproved, IsActive, CreatedAt, UpdatedAt)
+        var sql = @"INSERT INTO Businesses (OwnerUserId, CategoryId, Name, Description, OriginalLang, Phone, Address, CityId, DistrictId, NeighborhoodId, Latitude, Longitude, IsApproved, IsActive, CreatedAt, UpdatedAt)
                     OUTPUT INSERTED.Id
-                    VALUES (@OwnerUserId, @CategoryId, @Name, @Description, @OriginalLang, @Phone, @Address, @CityId, @DistrictId, @NeighborhoodId, @IsApproved, @IsActive, @CreatedAt, @UpdatedAt)";
+                    VALUES (@OwnerUserId, @CategoryId, @Name, @Description, @OriginalLang, @Phone, @Address, @CityId, @DistrictId, @NeighborhoodId, @Latitude, @Longitude, @IsApproved, @IsActive, @CreatedAt, @UpdatedAt)";
         return await conn.QuerySingleAsync<int>(sql, business);
     }
 
@@ -91,6 +91,41 @@ public class BusinessRepository : IBusinessRepository {
                     UpdatedAt = @UpdatedAt
                     WHERE Id = @Id";
         await conn.ExecuteAsync(sql, business);
+    }
+
+    public async Task<bool> UpdateIfUnchangedAsync(Business business, Business original) {
+        using var conn = _factory.CreateConnection();
+        const string sql = @"UPDATE Businesses SET
+                    Name = @Name, Phone = @Phone, CategoryId = @CategoryId, Address = @Address,
+                    CityId = @CityId, DistrictId = @DistrictId, NeighborhoodId = @NeighborhoodId,
+                    Latitude = @Latitude, Longitude = @Longitude,
+                    OpenTime = @OpenTime, CloseTime = @CloseTime, UpdatedAt = @UpdatedAt
+                    WHERE Id = @Id AND OwnerUserId = @OwnerUserId
+                      AND UpdatedAt = @OriginalUpdatedAt
+                      AND (Address = @OriginalAddress OR (Address IS NULL AND @OriginalAddress IS NULL))
+                      AND (CityId = @OriginalCityId OR (CityId IS NULL AND @OriginalCityId IS NULL))
+                      AND (DistrictId = @OriginalDistrictId OR (DistrictId IS NULL AND @OriginalDistrictId IS NULL))
+                      AND (NeighborhoodId = @OriginalNeighborhoodId OR (NeighborhoodId IS NULL AND @OriginalNeighborhoodId IS NULL))
+                      AND (Latitude = @OriginalLatitude OR (Latitude IS NULL AND @OriginalLatitude IS NULL))
+                      AND (Longitude = @OriginalLongitude OR (Longitude IS NULL AND @OriginalLongitude IS NULL))";
+        var changed = await conn.ExecuteAsync(sql, new {
+            business.Id, business.OwnerUserId, business.Name, business.Phone, business.CategoryId,
+            business.Address, business.CityId, business.DistrictId, business.NeighborhoodId,
+            business.Latitude, business.Longitude, business.OpenTime, business.CloseTime, business.UpdatedAt,
+            OriginalUpdatedAt = original.UpdatedAt, OriginalAddress = original.Address,
+            OriginalCityId = original.CityId, OriginalDistrictId = original.DistrictId,
+            OriginalNeighborhoodId = original.NeighborhoodId,
+            OriginalLatitude = original.Latitude, OriginalLongitude = original.Longitude
+        });
+        return changed == 1;
+    }
+
+    public async Task<DateTime?> UpdateImageAsync(int id, string type, string path) {
+        using var conn = _factory.CreateConnection();
+        var column = type == "logo" ? "LogoPath" : "CoverImagePath";
+        return await conn.QuerySingleOrDefaultAsync<DateTime?>(
+            $"UPDATE Businesses SET {column} = @Path, UpdatedAt = GETUTCDATE() OUTPUT INSERTED.UpdatedAt WHERE Id = @Id",
+            new { Id = id, Path = path });
     }
 
     public async Task DeleteAsync(int id) {

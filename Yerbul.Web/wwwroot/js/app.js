@@ -38,7 +38,15 @@ const icons = {
 };
 
 
-window.yeriChatState = { lastResultIds: [], lastIntent: null };
+window.yeriChatState = { lastResultIds: [], lastIntent: null, businessesById: {} };
+
+function rememberYeriBusinesses(businesses) {
+    if (!Array.isArray(businesses)) return;
+    const cache = window.yeriChatState.businessesById ||= {};
+    businesses.forEach(business => {
+        if (business && business.id != null) cache[String(business.id)] = business;
+    });
+}
 window.yeriLocationState = { position: null, shareWithYeri: false };
 
 function yeriDistanceLabel(value) {
@@ -70,10 +78,6 @@ function clearYeriDistanceDisplay() {
         window.yeriChatState.nextRadiusKm = null;
         window.yeriChatState.pendingRadiusExpansion = null;
     }
-    (window.yerbulMapState?.currentBusinesses || []).forEach(business => {
-        business.distanceKm = null;
-        business.distance = null;
-    });
     window.yeriLocationState.version = (window.yeriLocationState.version || 0) + 1;
 }
 
@@ -97,6 +101,8 @@ function currentYeriLocation() {
 window.yerbulMapState = {
     currentBusinesses: [],
     isPlan: false,
+    routeBusinesses: [],
+    focusedBusiness: null,
     selectedBusinessId: null,
     zoomScale: 1,
     translateX: 0,
@@ -105,7 +111,7 @@ window.yerbulMapState = {
 
 window.calculateMapPosition = function(lat, lng) { return null; };
 
-window.renderMapMarkers = function() {
+window.renderMapMarkers = function({ focusResults = true } = {}) {
     if (!window.mapInstance || !window.maplibregl) return;
 
     // Clear existing markers
@@ -120,8 +126,9 @@ window.renderMapMarkers = function() {
         window.mapInstance.removeSource('plan-route');
     }
     
-    if (window.yerbulMapState.isPlan && window.yerbulMapState.currentBusinesses.length > 1) {
-        const path = window.yerbulMapState.currentBusinesses.filter(b => b.latitude && b.longitude).map(b => [b.longitude, b.latitude]);
+    const routeBusinesses = window.yerbulMapState.routeBusinesses || [];
+    if (window.yerbulMapState.isPlan && routeBusinesses.length > 1) {
+        const path = routeBusinesses.filter(b => b.latitude && b.longitude).map(b => [b.longitude, b.latitude]);
         if (path.length > 1) {
             window.mapInstance.addSource('plan-route', {
                 'type': 'geojson',
@@ -141,20 +148,18 @@ window.renderMapMarkers = function() {
         }
     }
 
-    const bounds = new maplibregl.LngLatBounds();
-    let hasBounds = false;
-
     // Render new markers
-    window.yerbulMapState.currentBusinesses.forEach((b, idx) => {
+    const displayedBusinesses = [...window.yerbulMapState.currentBusinesses];
+    for (const business of [...routeBusinesses, window.yerbulMapState.focusedBusiness].filter(Boolean)) {
+        if (!displayedBusinesses.some(item => String(item.id) === String(business.id))) displayedBusinesses.push(business);
+    }
+    displayedBusinesses.forEach(b => {
         const latitude = Number(b.latitude);
         const longitude = Number(b.longitude);
         if (b.latitude == null || b.longitude == null || !Number.isFinite(latitude) ||
             !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
             return;
         }
-        
-        bounds.extend([b.longitude, b.latitude]);
-        hasBounds = true;
         
         let pinClass = "pin";
         let icon = icons.pin;
@@ -171,10 +176,11 @@ window.renderMapMarkers = function() {
         else if (mapIconId === "hotel" || cat.includes("otel") || cat.includes("konaklama")) { pinClass += " hotel"; icon = icons.home; }
         else { pinClass += " default"; icon = icons.pin; }
         
-        let label = window.yerbulMapState.isPlan ? (idx + 1) : `<div class="icon-inner">${icon}</div>`;
+        const routeIndex = window.yerbulMapState.isPlan ? routeBusinesses.findIndex(item => String(item.id) === String(b.id)) : -1;
+        let label = routeIndex >= 0 ? (routeIndex + 1) : `<div class="icon-inner">${icon}</div>`;
         let badge = b.hasCampaign ? `<div class="campaign-badge" style="position:absolute; top:-4px; right:-4px; background:var(--primary); width:12px; height:12px; border-radius:50%; border:2px solid #fff;"></div>` : '';
         
-        let markerStyle = window.yerbulMapState.isPlan 
+        let markerStyle = routeIndex >= 0
             ? `background:var(--primary); color:#fff; border-color:var(--primary); border-radius:50%; width:28px; height:28px; display:flex; align-items:center; justify-content:center; font-weight:bold;`
             : ``; 
             
@@ -223,19 +229,19 @@ window.renderMapMarkers = function() {
     });
     
     // Fit Bounds if not explicitly zoomed by user
-    if (hasBounds && !window.yerbulMapState.selectedBusinessId) {
-        if (window.yerbulMapState.currentBusinesses.length === 1) {
-            window.mapInstance.setCenter(bounds.getCenter());
-            window.mapInstance.setZoom(15);
-        } else {
-            window.mapInstance.fitBounds(bounds, { padding: 50, maxZoom: 16 });
-        }
-    } else if (window.yerbulMapState.selectedBusinessId) {
+    if (focusResults && window.yerbulMapState.selectedBusinessId) {
         // Just center on selected
-        const sel = window.yerbulMapState.currentBusinesses.find(b => String(b.id) === window.yerbulMapState.selectedBusinessId);
+        const sel = displayedBusinesses.find(b => String(b.id) === window.yerbulMapState.selectedBusinessId);
         if (sel && sel.latitude && sel.longitude) {
             window.mapInstance.flyTo({ center: [sel.longitude, sel.latitude], zoom: 16 });
         }
+    } else if (focusResults && window.yerbulMapState.isPlan && routeBusinesses.length) {
+        const routeBounds = new maplibregl.LngLatBounds();
+        routeBusinesses.forEach(b => {
+            if (Number.isFinite(Number(b.latitude)) && Number.isFinite(Number(b.longitude)))
+                routeBounds.extend([Number(b.longitude), Number(b.latitude)]);
+        });
+        if (!routeBounds.isEmpty()) window.mapInstance.fitBounds(routeBounds, { padding: 50, maxZoom: 16 });
     }
     
     bindHoverEffects();
@@ -512,7 +518,7 @@ window.applyTheme = function(preference) {
                 if (effective === 'dark') {
                     window.enhanceDarkMapReadability(window.mapInstance);
                 }
-                if (window.renderMapMarkers) window.renderMapMarkers();
+                if (window.renderMapMarkers) window.renderMapMarkers({ focusResults: false });
             });
         } catch(e) {
             console.warn('[MapTheme] Could not switch map style:', e);
@@ -738,14 +744,76 @@ function bottomNav(active = "home", accountType = "individual") {
 }
 
 
+function applyMapCategoryResults() {
+    const state = window.yerbulMapState;
+    if (!state.categoryBusinesses) return;
+    // Location sets the viewport only; category selection controls the business list.
+    state.currentBusinesses = state.categoryBusinesses;
+    window.renderMapMarkers({ focusResults: false });
+}
+
+function focusHomeMapOnLocation(location) {
+    const radiusKm = 5;
+    const latOffset = radiusKm / 111;
+    const lngOffset = radiusKm / (111 * Math.max(0.2, Math.cos(location.lat * Math.PI / 180)));
+    window.mapInstance?.fitBounds([
+        [location.lng - lngOffset, location.lat - latOffset],
+        [location.lng + lngOffset, location.lat + latOffset]
+    ], { padding: 40, maxZoom: 14, duration: 700 });
+}
+
+function useHomeMapLocation(pos, automatic = false) {
+    const lat = pos.coords.latitude;
+    const lng = pos.coords.longitude;
+    const accuracy = pos.coords.accuracy;
+    const obtainedAt = pos.timestamp;
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 ||
+        lng < -180 || lng > 180 || !Number.isFinite(accuracy) || accuracy < 0 ||
+        accuracy > 1000 || !Number.isFinite(obtainedAt) ||
+        obtainedAt > Date.now() + 60000 || Date.now() - obtainedAt > 300000) return false;
+
+    const state = window.yerbulMapState;
+    window.yeriLocationState.position = { lat, lng, accuracy, obtainedAt };
+    clearYeriDistanceDisplay();
+    const shareLocation = document.querySelector('[data-yeri-share-location]');
+    if (shareLocation) shareLocation.disabled = false;
+    if (window.yeriLocationState.shareWithYeri) fetchNearbyInsights();
+    if (window.mapInstance) {
+        if (state.userMarker) state.userMarker.setLngLat([lng, lat]);
+        else {
+            const userPin = document.createElement('div');
+            userPin.className = 'user-location-marker';
+            userPin.style.zIndex = '10000';
+            userPin.innerHTML = `<div class="user-location-visual"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12,2A2,2 0 0,1 14,4A2,2 0 0,1 12,6A2,2 0 0,1 10,4A2,2 0 0,1 12,2M10.5,7H13.5A2,2 0 0,1 15.5,9V14.5H14V22H10V14.5H8.5V9A2,2 0 0,1 10.5,7Z"/></svg></div>`;
+            state.userMarker = new maplibregl.Marker({ element: userPin, anchor: 'bottom' })
+                .setLngLat([lng, lat]).addTo(window.mapInstance);
+        }
+    }
+    if (automatic) state.initialLocationPending = !state.autoFocusCancelled;
+    if (!automatic) focusHomeMapOnLocation({ lat, lng });
+    else if (state.categoryBusinesses && state.initialLocationPending) {
+        focusHomeMapOnLocation({ lat, lng });
+        state.initialLocationPending = false;
+    }
+    return true;
+}
+
 window.loadMapCategory = async function(categoryId) {
+    const state = window.yerbulMapState;
+    const requestId = state.categoryRequestId = (state.categoryRequestId || 0) + 1;
+    state.activeCategoryId = categoryId;
     try {
         const url = categoryId === 'all' ? '/api/businesses' : `/api/businesses?categoryId=${categoryId}`;
         const res = await fetch(url);
-        if (res.ok) {
-            window.yerbulMapState.currentBusinesses = await res.json();
-            window.yerbulMapState.isPlan = false;
-            window.renderMapMarkers();
+        if (res.ok && requestId === state.categoryRequestId) {
+            state.categoryBusinesses = await res.json();
+            if (requestId === state.categoryRequestId) {
+                applyMapCategoryResults();
+                if (state.initialLocationPending && !state.autoFocusCancelled && window.yeriLocationState.position) {
+                    focusHomeMapOnLocation(window.yeriLocationState.position);
+                    state.initialLocationPending = false;
+                }
+            }
         }
     } catch(e) {
         console.error("Map data fetch failed:", e);
@@ -756,6 +824,12 @@ window.handleMapFilterClick = function(btn, categoryId) {
     // UI Update
     document.querySelectorAll('.map-filter-btn').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
+    window.yerbulMapState.autoFocusCancelled = true;
+    window.yerbulMapState.initialLocationPending = false;
+    window.yerbulMapState.selectedBusinessId = null;
+    window.yerbulMapState.focusedBusiness = null;
+    window.yerbulMapState.routeBusinesses = [];
+    window.yerbulMapState.isPlan = false;
     
     // Fetch and render markers
     window.loadMapCategory(categoryId);
@@ -1255,7 +1329,7 @@ async function renderHome(active = "home") {
         
         if (businessData && businessData.address && businessData.address.trim().length > 0) completedFields++; else missingFields.push("Açık adres eksik");
         if (profileData && profileData.phone) completedFields++; else missingFields.push("Telefon");
-        if (businessData && businessData.latitude && businessData.longitude) completedFields++; else missingFields.push("Harita konumu doğrulanmadı");
+        if (businessData && businessData.latitude && businessData.longitude) completedFields++; else missingFields.push("Konum henüz bulunamadı");
         if (businessData && (businessData.logoPath || businessData.coverImagePath)) completedFields++; else missingFields.push("İşletme Görseli / Logo");
         if (businessData && businessData.openTime && businessData.closeTime) completedFields++; else missingFields.push("Çalışma Saatleri");
         
@@ -1511,11 +1585,16 @@ async function renderHome(active = "home") {
     // Properly initialize MapLibre on every home render
     const mapEl = document.getElementById("yerbul-map");
     if (mapEl) {
+        window.yerbulMapState.categoryBusinesses = null;
+        window.yerbulMapState.selectedBusinessId = null;
         // Since SPA routing destroys and recreates the DOM container,
         // we must destroy the old map instance and create a new one bound to the new DOM node.
+        let previousView = null;
         if (window.mapInstance) {
+            previousView = { center: window.mapInstance.getCenter(), zoom: window.mapInstance.getZoom() };
             window.mapInstance.remove();
             window.mapInstance = null;
+            window.yerbulMapState.userMarker = null;
         }
         const currentTheme = document.documentElement.getAttribute('data-theme') || 'light';
         const initialStyle = currentTheme === 'dark'
@@ -1525,19 +1604,34 @@ async function renderHome(active = "home") {
         window.mapInstance = new maplibregl.Map({
             container: 'yerbul-map',
             style: initialStyle,
-            center: [29.0010, 41.0450],
-            zoom: 14,
+            center: previousView?.center || [29.0010, 41.0450],
+            zoom: previousView?.zoom || 12.5,
             attributionControl: true
         });
+        const homeMap = window.mapInstance;
+        homeMap.on('dragstart', () => {
+            window.yerbulMapState.autoFocusCancelled = true;
+            window.yerbulMapState.initialLocationPending = false;
+        });
         
-        window.mapInstance.on('load', () => {
+        homeMap.on('load', () => {
             // Force resize in case container dimensions changed during SPA render
-            window.mapInstance.resize();
+            homeMap.resize();
             if (currentTheme === 'dark') {
-                window.enhanceDarkMapReadability(window.mapInstance);
+                window.enhanceDarkMapReadability(homeMap);
             }
             // Load initial map pins
             window.loadMapCategory('all');
+            if (!window.yerbulMapState.autoLocationRequested && navigator.geolocation) {
+                window.yerbulMapState.autoLocationRequested = true;
+                navigator.geolocation.getCurrentPosition(pos => {
+                    if (document.getElementById('yerbul-map') && window.mapInstance?.getContainer().isConnected) {
+                        useHomeMapLocation(pos, true);
+                    }
+                }, () => {
+                    // Keep the default map and the manual location button available.
+                }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 300000 });
+            }
         });
     }
 
@@ -1623,6 +1717,12 @@ function authShell(content, tall = false, showBack = true) {
 }
 
 function renderAuth(mode = "start") {
+    if (typeof registrationMap !== 'undefined' && registrationMap) {
+        registrationMap.remove();
+        registrationMap = null;
+        registrationMarker = null;
+        registrationLookupVersion++;
+    }
     if (mode === "login") {
         authShell(`${brand("brand-card")}
             <h1 class="auth-title">Giriş Yap</h1>
@@ -1691,6 +1791,11 @@ function renderAuth(mode = "start") {
                 ${passwordField('Şifre' + " *", true, true)}
                 ${field(`Telefon ${mode === "business" ? "*" : "(" + 'opsiyonel' + ")"}`, icons.phone, "05XX XXX XX XX", "tel", mode === "business")}
                 <div class="form-row">${selectField('İl', 'İl seçin', "city", true)}${selectField('İlçe', 'İlçe seçin', "district", true)}</div>
+                ${mode === "business" ? `<div class="field"><label>İşletme konumu</label>
+                    <div id="registration-map" style="height:240px; border-radius:8px; border:1px solid #DCE3EA;"></div>
+                    <p id="registration-location-message" role="status" style="font-size:13px; margin:8px 0;"></p>
+                    <small>Adres konumu © OpenStreetMap katkıcıları. Pini sürükleyin veya haritaya tıklayın.</small>
+                </div>` : ""}
                 ${businessFields}
                 <label class="check-row"><input type="checkbox" required><span>Üyelik Sözleşmesi'ni okudum ve kabul ediyorum *</span></label>
                 <button class="primary-button" type="button" ${mode === "personal" ? 'data-auth="intro"' : "data-login-complete"} data-validate-step="profile">${mode === "personal" ? 'Devam Et →' : 'Hesap Oluştur'}</button>
@@ -1700,6 +1805,7 @@ function renderAuth(mode = "start") {
         bindLocationSelects();
         bindPasswordRules();
         if (mode === "business") bindBusinessFormExtra();
+        if (mode === "business") initRegistrationMap();
         return;
     }
 
@@ -1904,6 +2010,131 @@ function bindBusinessFormExtra() {
     }
 }
 
+var registrationMap = null;
+var registrationMarker = null;
+var registrationLookupVersion = 0;
+var registrationLookupPromise = null;
+var registrationManualKey = null;
+var registrationPinPrecision = 'none';
+var registrationPin = null;
+
+function registrationAddressKey() {
+    const form = document.querySelector('.form-stack[data-account-type="business"]');
+    return [form?.querySelector('[data-registration-address]')?.value.trim(),
+        form?.querySelector('[data-city-select]')?.value,
+        form?.querySelector('[data-district-select]')?.value].join('|');
+}
+
+function registrationAddressEdited() {
+    registrationLookupVersion++;
+    registrationManualKey = null;
+    registrationPin = null;
+    registrationPinPrecision = 'none';
+    if (registrationMarker) { registrationMarker.remove(); registrationMarker = null; }
+    const message = document.getElementById('registration-location-message');
+    if (message) message.textContent = '';
+}
+
+function registrationPlacePin(lat, lng, manual, saveable = true) {
+    if (!registrationMap) return;
+    if (!registrationMarker) {
+        registrationMarker = new maplibregl.Marker({ draggable: true, color: '#2563eb' })
+            .setLngLat([lng, lat]).addTo(registrationMap);
+        registrationMarker.on('dragend', () => {
+            const point = registrationMarker.getLngLat();
+            registrationPlacePin(point.lat, point.lng, true);
+        });
+    } else registrationMarker.setLngLat([lng, lat]);
+    registrationPin = saveable ? { latitude: lat, longitude: lng } : null;
+    if (manual) {
+        registrationManualKey = registrationAddressKey();
+        registrationPinPrecision = 'manual';
+        const message = document.getElementById('registration-location-message');
+        if (message) message.textContent = 'Seçtiğiniz pin konumu kaydedilecek.';
+    }
+}
+
+function geocodeFailureText(failure) {
+    if (failure === 'ratelimited') return 'Adres hizmeti hız sınırına ulaştı. Biraz sonra tekrar deneyin veya haritadan pin seçin.';
+    if (failure === 'unavailable') return 'Adres hizmetine ulaşılamadı. Sokak sonucu doğrulanamadı; daha sonra tekrar deneyin.';
+    return 'Nominatim bu adres için uygun sokak sonucu döndürmedi. Adresi tamamlayın veya haritadan pin seçin.';
+}
+
+function focusAddressPreview(map, result) {
+    const { latitude, longitude } = result.location;
+    const bounds = result.bounds;
+    if (result.precision === 'street' && bounds && bounds.north > bounds.south && bounds.east > bounds.west) {
+        map.fitBounds([[bounds.west, bounds.south], [bounds.east, bounds.north]],
+            { padding: 40, maxZoom: 17.5, duration: 900 });
+    } else {
+        map.flyTo({ center: [longitude, latitude],
+            zoom: result.precision === 'district' ? 11 : result.precision === 'neighborhood' ? 14 : 17 });
+    }
+}
+
+function initRegistrationMap() {
+    const container = document.getElementById('registration-map');
+    if (!container || !window.maplibregl) return;
+    registrationMap = new maplibregl.Map({
+        container, style: 'https://tiles.openfreemap.org/styles/positron',
+        center: [35.3213, 39.0590], zoom: 5
+    });
+    registrationMap.on('click', event => registrationPlacePin(event.lngLat.lat, event.lngLat.lng, true));
+    const form = document.querySelector('.form-stack[data-account-type="business"]');
+    form.querySelector('[data-registration-address]')?.addEventListener('input', registrationAddressEdited);
+    form.querySelector('[data-registration-address]')?.addEventListener('change', searchRegistrationAddress);
+    for (const selector of ['[data-city-select]', '[data-district-select]']) {
+        form.querySelector(selector)?.addEventListener('change', () => {
+            registrationAddressEdited();
+            searchRegistrationAddress();
+        });
+    }
+}
+
+async function searchRegistrationAddress() {
+    const form = document.querySelector('.form-stack[data-account-type="business"]');
+    if (!form) return;
+    const address = form.querySelector('[data-registration-address]')?.value.trim();
+    const cityId = form.querySelector('[data-city-select]')?.value;
+    const districtId = form.querySelector('[data-district-select]')?.value;
+    if (!address || !cityId || !districtId || registrationManualKey === registrationAddressKey()) return;
+    const version = ++registrationLookupVersion;
+    const key = registrationAddressKey();
+    const message = document.getElementById('registration-location-message');
+    if (message) message.textContent = 'Adres haritada aranıyor...';
+    const params = new URLSearchParams({ address, cityId, districtId });
+    const lookup = (async () => {
+        try {
+            const response = await fetch(`/api/businesses/geocode-preview?${params}`);
+            const result = await response.json();
+            if (version !== registrationLookupVersion || key !== registrationAddressKey() ||
+                registrationManualKey === key) return;
+            if (!response.ok) throw new Error(result.message || 'Adres aranamadı.');
+            if (!result.location) {
+                if (message) message.textContent = geocodeFailureText(result.failure);
+                return;
+            }
+            const { latitude, longitude } = result.location;
+            focusAddressPreview(registrationMap, result);
+            registrationPlacePin(latitude, longitude, false, result.canSavePin);
+            registrationPinPrecision = result.precision;
+            if (message) message.textContent = result.precision === 'building'
+                ? 'Adres konumu bulundu. Pini gerekirse işletmenizin tam konumuna taşıyabilirsiniz.'
+                : result.canSavePin
+                    ? 'Yaklaşık konum bulundu. Pini işletmenizin tam konumuna taşıyabilirsiniz.'
+                    : result.precision === 'neighborhood'
+                        ? 'Sokak bulunamadı; yalnızca mahalle bulundu. Haritada işletmenizin tam noktasını seçin.'
+                        : 'Sokak ve mahalle bulunamadı; yalnızca ilçe bulundu. Haritada işletmenizin tam noktasını seçin.';
+        } catch (error) {
+            if (version === registrationLookupVersion && key === registrationAddressKey() && message)
+                message.textContent = error.message || 'Adres aranamadı. Haritadan pin seçin.';
+        }
+    })();
+    registrationLookupPromise = lookup;
+    await lookup;
+    if (registrationLookupPromise === lookup) registrationLookupPromise = null;
+}
+
 function collectRegistrationData() {
     const form = document.querySelector(".form-stack");
     if (!form) return {};
@@ -1916,6 +2147,9 @@ function collectRegistrationData() {
         fullName: form.querySelector('[data-registration-fullname]')?.value,
         businessName: accountType === "business" ? form.querySelector('[data-registration-business-name]')?.value : null,
         address: accountType === "business" ? form.querySelector('[data-registration-address]')?.value : null,
+        latitude: accountType === "business" ? registrationPin?.latitude ?? null : null,
+        longitude: accountType === "business" ? registrationPin?.longitude ?? null : null,
+        manualPinSelected: accountType === "business" && registrationManualKey === registrationAddressKey() && !!registrationPin,
         categoryId: accountType === "business" ? (form.querySelector("[data-category-select]")?.value ? parseInt(form.querySelector("[data-category-select]").value) : null) : null,
         email: form.querySelector('input[type="email"]')?.value,
         password: form.querySelector('input[type="password"]')?.value,
@@ -2087,6 +2321,11 @@ function bindLoginButtons() {
                         body: JSON.stringify({ email, password })
                     });
                 } else {
+                    if (document.querySelector('.form-stack')?.dataset.accountType === 'business') {
+                        if (registrationLookupPromise) await registrationLookupPromise;
+                        if (registrationPinPrecision === 'neighborhood' || registrationPinPrecision === 'district')
+                            throw new Error('Yalnızca bölge bulundu. Kaydetmek için haritada işletmenizin tam noktasını seçin.');
+                    }
                     if (button.dataset.validateStep === "profile") {
                         window.registrationData = collectRegistrationData();
                     } else if (button.dataset.validateStep === "interests") {
@@ -2114,6 +2353,7 @@ function bindLoginButtons() {
                 }
                 window.history.pushState({}, "", "/");
                 renderHome("home");
+                if (authResult.locationWarning) alert(uiSource(authResult.locationWarning));
             } catch (error) {
                 alert(uiSource(error.message));
                 button.disabled = false;
@@ -2285,9 +2525,11 @@ function bindGlobalActions() {
                 if (data.action === 'search') {
                     window.yeriChatState.currentPlan = null;
                     window.yeriChatState.lastResultIds = [];
-                    window.yerbulMapState.currentBusinesses = [];
+                    window.yerbulMapState.routeBusinesses = [];
+                    window.yerbulMapState.focusedBusiness = null;
+                    window.yerbulMapState.selectedBusinessId = null;
                     window.yerbulMapState.isPlan = false;
-                    window.renderMapMarkers();
+                    window.renderMapMarkers({ focusResults: false });
                 }
                 if (!window.yeriChatState) window.yeriChatState = {};
                 window.yeriChatState.radiusContextToken = data.searchContextToken || null;
@@ -2299,8 +2541,7 @@ function bindGlobalActions() {
                 if (data.action === "search" && Array.isArray(data.results) && data.results.length > 0) {
                     if (!window.yeriChatState) window.yeriChatState = {};
                     window.yeriChatState.lastResultIds = data.results.map(r => r.id);
-                    window.yerbulMapState.currentBusinesses = data.results;
-                    window.yerbulMapState.isPlan = false;
+                    rememberYeriBusinesses(data.results);
                     
                     html += `<div style="display:flex; flex-direction:column; gap:16px; margin-top:16px;">`;
                     data.results.forEach((b, idx) => {
@@ -2351,13 +2592,11 @@ function bindGlobalActions() {
                         </div>`;
                     });
                     html += `</div>`;
-                    window.renderMapMarkers();
                 } else if (data.action === "decision" && data.winner) {
                     if (!window.yeriChatState) window.yeriChatState = {};
                     const allResults = [data.winner, ...(data.alternatives || [])];
                     window.yeriChatState.lastResultIds = allResults.map(r => r.id);
-                    window.yerbulMapState.currentBusinesses = allResults;
-                    window.yerbulMapState.isPlan = false;
+                    rememberYeriBusinesses(allResults);
 
                     html += `<div style="display:flex; flex-direction:column; gap:16px; margin-top:16px;">`;
                     
@@ -2418,13 +2657,14 @@ function bindGlobalActions() {
                         });
                     }
                     html += `</div>`;
-                    window.renderMapMarkers();
                 } else if (data.action === "plan") {
                     if (!window.yeriChatState) window.yeriChatState = {};
                     window.yeriChatState.currentPlan = data.results;
                     window.yeriChatState.lastResultIds = data.results.map(r => r.id);
                     
-                    window.yerbulMapState.currentBusinesses = data.results;
+                    rememberYeriBusinesses(data.results);
+                    window.yerbulMapState.routeBusinesses = data.results;
+                    window.yerbulMapState.selectedBusinessId = null;
                     window.yerbulMapState.isPlan = true;
                     
                     let planHtml = renderPlanCard(data.results);
@@ -2438,7 +2678,9 @@ function bindGlobalActions() {
                             window.yeriChatState.lastResultIds = window.yeriChatState.currentPlan.map(r => r.id);
                         }
                         
-                        window.yerbulMapState.currentBusinesses = window.yeriChatState.currentPlan;
+                        rememberYeriBusinesses(window.yeriChatState.currentPlan);
+                        window.yerbulMapState.routeBusinesses = window.yeriChatState.currentPlan;
+                        window.yerbulMapState.selectedBusinessId = null;
                         window.yerbulMapState.isPlan = true;
                         
                         let planHtml = renderPlanCard(window.yeriChatState.currentPlan);
@@ -2477,12 +2719,10 @@ function bindGlobalActions() {
                     discHtml += `</div></div>`;
                     html += discHtml;
                 } else if (data.action === "compare") {
-                    window.yerbulMapState.currentBusinesses = data.results;
-                    window.yerbulMapState.isPlan = false;
+                    rememberYeriBusinesses(data.results);
                     
                     let compareHtml = renderCompareCard(data.results, data.winnerId);
                     html += compareHtml;
-                    window.renderMapMarkers();
                 } else if (data.action === "map_focus" && data.businessId) {
                     setTimeout(() => focusBusinessOnMap(data.businessId), 500);
                 } else if (data.action === "open_detail" && data.businessId) {
@@ -2499,7 +2739,9 @@ function bindGlobalActions() {
                     }, 500);
                 } else if (data.action === "show_route") {
                     if (window.yeriChatState && window.yeriChatState.currentPlan && window.yeriChatState.currentPlan.length >= 2) {
-                        window.yerbulMapState.currentBusinesses = window.yeriChatState.currentPlan;
+                        rememberYeriBusinesses(window.yeriChatState.currentPlan);
+                        window.yerbulMapState.routeBusinesses = window.yeriChatState.currentPlan;
+                        window.yerbulMapState.selectedBusinessId = null;
                         window.yerbulMapState.isPlan = true;
                         window.renderMapMarkers();
                         setTimeout(() => {
@@ -2511,16 +2753,10 @@ function bindGlobalActions() {
                     }
                 } else if (data.action === "search" && data.locationRequired === true && data.generalSearchAvailable === true) {
                     window.yeriChatState.lastResultIds = [];
-                    window.yerbulMapState.currentBusinesses = [];
-                    window.yerbulMapState.isPlan = false;
-                    window.renderMapMarkers();
                     html += `<div style="margin-top:12px;"><button type="button" class="outline-button" data-yeri-general-search dir="auto">${escapeUiHtml(uiSource("Konum olmadan genel arama yap"))}</button></div>`;
                 } else if (data.action === "search" && data.searchReady === true && Array.isArray(data.results) && data.results.length === 0) {
                     if (!window.yeriChatState) window.yeriChatState = {};
                     window.yeriChatState.lastResultIds = [];
-                    window.yerbulMapState.currentBusinesses = [];
-                    window.yerbulMapState.isPlan = false;
-                    window.renderMapMarkers();
                     if (window.yeriChatState.radiusContextToken && window.yeriChatState.nextRadiusKm) {
                         const nextRadiusKm = window.yeriChatState.nextRadiusKm;
                         html += `<div style="margin-top:12px;"><button type="button" class="outline-button" data-yeri-expand-radius="${nextRadiusKm}" dir="auto">${escapeUiHtml(uiText('yeriRadius.expand', `${nextRadiusKm} km'ye kadar ara`, { km: nextRadiusKm }))}</button></div>`;
@@ -2635,6 +2871,8 @@ function bindGlobalActions() {
         const newLocateBtn = locateBtn.cloneNode(true);
         locateBtn.parentNode.replaceChild(newLocateBtn, locateBtn);
         newLocateBtn.addEventListener('click', () => {
+            window.yerbulMapState.autoFocusCancelled = true;
+            window.yerbulMapState.initialLocationPending = false;
             if (!navigator.geolocation) {
                 alert(uiSource("Tarayıcınız konum özelliğini desteklemiyor."));
                 return;
@@ -2642,14 +2880,7 @@ function bindGlobalActions() {
             newLocateBtn.innerHTML = `<span class="spinner" style="width:14px; height:14px; border-width:2px; margin-right:4px;"></span> ${escapeUiHtml(uiSource("Konum aranıyor..."))}`;
             
             navigator.geolocation.getCurrentPosition((pos) => {
-                const lat = pos.coords.latitude;
-                const lng = pos.coords.longitude;
-                const accuracy = pos.coords.accuracy;
-                const obtainedAt = pos.timestamp;
-                if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 ||
-                    lng < -180 || lng > 180 || !Number.isFinite(accuracy) || accuracy < 0 ||
-                    accuracy > 1000 || !Number.isFinite(obtainedAt) ||
-                    obtainedAt > Date.now() + 60000 || Date.now() - obtainedAt > 300000) {
+                if (!useHomeMapLocation(pos)) {
                     window.yeriLocationState.position = null;
                     window.yeriLocationState.shareWithYeri = false;
                     if (shareLocation) { shareLocation.checked = false; shareLocation.disabled = true; }
@@ -2658,34 +2889,6 @@ function bindGlobalActions() {
                     alert(uiSource("Konum alınamadı veya yeterince güncel değil. Lütfen tekrar dene."));
                     return;
                 }
-                window.yeriLocationState.position = { lat, lng, accuracy, obtainedAt };
-                clearYeriDistanceDisplay();
-                if (shareLocation) shareLocation.disabled = false;
-                if (window.yeriLocationState.shareWithYeri) fetchNearbyInsights();
-                
-                if (window.mapInstance) {
-                    window.mapInstance.flyTo({ center: [lng, lat], zoom: 16 });
-                    
-                    if (window.yerbulMapState.userMarker) {
-                        window.yerbulMapState.userMarker.setLngLat([lng, lat]);
-                    } else {
-                        const userPin = document.createElement('div');
-                        userPin.className = 'user-location-marker';
-                        userPin.style.zIndex = '10000';
-                        userPin.innerHTML = `
-                            <div class="user-location-visual">
-                                <svg viewBox="0 0 24 24" fill="currentColor">
-                                  <path d="M12,2A2,2 0 0,1 14,4A2,2 0 0,1 12,6A2,2 0 0,1 10,4A2,2 0 0,1 12,2M10.5,7H13.5A2,2 0 0,1 15.5,9V14.5H14V22H10V14.5H8.5V9A2,2 0 0,1 10.5,7Z"/>
-                                </svg>
-                            </div>
-                        `;
-                        
-                        window.yerbulMapState.userMarker = new maplibregl.Marker({ element: userPin, anchor: 'bottom' })
-                            .setLngLat([lng, lat])
-                            .addTo(window.mapInstance);
-                    }
-                }
-                
                 newLocateBtn.innerHTML = `${icons.target} ${escapeUiHtml(uiSource("Konum Bulundu"))}`;
                 setTimeout(() => { newLocateBtn.innerHTML = `${icons.target} ${escapeUiHtml(uiSource("Konumumu Bul"))}`; }, 3000);
             }, (err) => {
@@ -2699,8 +2902,81 @@ function bindGlobalActions() {
         });
     }
 
+    const initialMascot = document.querySelector('.map-section .map-mascot');
+    if (initialMascot) positionMapMascot(initialMascot, null, null, false);
     bindHoverEffects();
 }
+
+function mapMascotBounds(mascot) {
+    const section = mascot.closest('.map-section');
+    const frame = section?.querySelector('.map-frame');
+    if (!frame) return null;
+
+    const sectionRect = section.getBoundingClientRect();
+    const frameRect = frame.getBoundingClientRect();
+    // The flying state scales and rotates Yeri; the model also bobs upward 10px.
+    const radius = Math.hypot(mascot.offsetWidth, mascot.offsetHeight) * 0.7 + 10;
+    const gap = 8;
+    const left = frameRect.left + radius;
+    let right = frameRect.right - radius;
+    let top = frameRect.top + radius;
+    let bottom = frameRect.bottom - radius - 10;
+    for (const selector of ['.map-filters', '.more-dropdown.show']) {
+        const obstacle = section.querySelector(selector);
+        if (obstacle && obstacle.getClientRects().length) {
+            top = Math.max(top, obstacle.getBoundingClientRect().bottom + radius + gap);
+        }
+    }
+    const controls = section.querySelector('.map-controls-right');
+    if (controls && controls.getClientRects().length) {
+        const controlsRect = controls.getBoundingClientRect();
+        const sideRight = controlsRect.left - radius - gap;
+        if (sideRight >= left) right = Math.min(right, sideRight);
+        else top = Math.max(top, controlsRect.bottom + radius + gap);
+    }
+    for (const selector of ['.locate-me-btn', '.bottom-nav.floating']) {
+        const obstacle = section.querySelector(selector);
+        if (obstacle && obstacle.getClientRects().length) {
+            bottom = Math.min(bottom, obstacle.getBoundingClientRect().top - radius - gap);
+        }
+    }
+    return {
+        left: left - sectionRect.left,
+        right: right - sectionRect.left,
+        top: top - sectionRect.top,
+        bottom: bottom - sectionRect.top
+    };
+}
+
+function positionMapMascot(mascot, wantedLeft, wantedTop, animate = true) {
+    const bounds = mapMascotBounds(mascot);
+    if (!bounds || bounds.left > bounds.right || bounds.top > bounds.bottom) {
+        mascot.style.visibility = 'hidden';
+        return;
+    }
+    mascot.style.visibility = '';
+    const left = wantedLeft ?? (bounds.left + bounds.right) / 2;
+    const top = wantedTop ?? (bounds.top + bounds.bottom) / 2;
+    if (!animate) mascot.style.transition = 'none';
+    mascot.style.left = `${Math.max(bounds.left, Math.min(left, bounds.right))}px`;
+    mascot.style.top = `${Math.max(bounds.top, Math.min(top, bounds.bottom))}px`;
+    if (!animate) requestAnimationFrame(() => { mascot.style.transition = ''; });
+}
+
+window.addEventListener('resize', () => {
+    const mascot = document.querySelector('.map-section .map-mascot');
+    if (mascot) positionMapMascot(mascot, parseFloat(mascot.style.left) || null,
+        parseFloat(mascot.style.top) || null, false);
+});
+
+document.addEventListener('click', (event) => {
+    const mascot = document.querySelector('.map-section .map-mascot');
+    if (!mascot || (!event.target.closest('.map-filters') && mascot.style.visibility !== 'hidden')) return;
+    requestAnimationFrame(() => {
+        if (mascot.isConnected) positionMapMascot(mascot, parseFloat(mascot.style.left) || null,
+            parseFloat(mascot.style.top) || null, false);
+    });
+});
 
 window.highlightBusinessPin = function(id) {
     const cards = document.querySelectorAll(".result-card, .plan-card, .recommendation-card");
@@ -2750,13 +3026,7 @@ window.highlightBusinessPin = function(id) {
                 yeriTop = relativeTop - 80;
             }
 
-            // Ensure Yeri doesn't go completely out of bounds
-            yeriLeft = Math.max(24, Math.min(yeriLeft, sectionRect.width - 80));
-            yeriTop = Math.max(24, Math.min(yeriTop, sectionRect.height - 100));
-
-            mapMascot.style.left = `${yeriLeft}px`;
-            mapMascot.style.top = `${yeriTop}px`;
-            mapMascot.style.transform = `translate(0, 0)`; 
+            positionMapMascot(mapMascot, yeriLeft, yeriTop);
             mapMascot.classList.add("flying");
 
             // Give the browser a tick to update bounding rect before logging
@@ -4206,6 +4476,10 @@ window.focusBusinessOnMap = function(businessId) {
         }
 
         window.yerbulMapState.selectedBusinessId = String(businessId);
+        window.yerbulMapState.focusedBusiness =
+            window.yerbulMapState.currentBusinesses.find(b => String(b.id) === String(businessId)) ||
+            window.yerbulMapState.routeBusinesses.find(b => String(b.id) === String(businessId)) ||
+            window.yeriChatState?.businessesById?.[String(businessId)] || null;
         
         // Step 1: Render markers so DOM elements exist properly (removes old auras, injects fresh selected states based on state)
         window.renderMapMarkers(); 
@@ -4254,8 +4528,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 pins.forEach(p => p.classList.remove("selected", "hovered"));
                 const mapMascot = document.querySelector(".map-mascot");
                 if (mapMascot) {
-                    mapMascot.style.left = '24px';
-                    mapMascot.style.top = '24px';
+                    const bounds = mapMascotBounds(mapMascot);
+                    if (bounds) positionMapMascot(mapMascot, bounds.left, bounds.top);
                 }
             }
         }
@@ -4271,6 +4545,7 @@ window.focusAllPlanOnMap = function() {
         const mapSection = document.querySelector(".map-section");
         if (mapSection) mapSection.scrollIntoView({ behavior: 'smooth' });
         window.yerbulMapState.selectedBusinessId = null;
+        window.yerbulMapState.routeBusinesses = window.yeriChatState?.currentPlan || [];
         window.yerbulMapState.isPlan = true;
         window.renderMapMarkers();
     }, 100);
@@ -4939,6 +5214,98 @@ function showToast(message) {
 
 var bpMap = null;
 var bpMarker = null;
+var bpManualPinKey = null;
+var bpLoadedUpdatedAt = null;
+var bpSaveInFlight = false;
+var bpLookupVersion = 0;
+var bpLookupPromise = null;
+var bpPinPrecision = 'none';
+
+function bpAddressKey() {
+    return ['bp-address', 'bp-city', 'bp-district', 'bp-neighborhood-id', 'bp-neighborhood-search']
+        .map(id => document.getElementById(id)?.value.trim() || '').join('|');
+}
+
+function bpRememberManualPin() {
+    bpManualPinKey = bpAddressKey();
+}
+
+function bpAddressEdited() {
+    bpLookupVersion++;
+    bpPinPrecision = 'none';
+    bpManualPinKey = null;
+    const message = document.getElementById('bp-address-error');
+    if (message) { message.textContent = ''; message.style.display = 'none'; }
+    const lat = document.getElementById('bp-lat');
+    const lng = document.getElementById('bp-lng');
+    if (lat) lat.value = '';
+    if (lng) lng.value = '';
+    if (bpMarker) { bpMarker.remove(); bpMarker = null; }
+}
+
+async function bpSearchAddress() {
+    const address = document.getElementById('bp-address')?.value.trim();
+    const cityId = document.getElementById('bp-city')?.value;
+    const districtId = document.getElementById('bp-district')?.value;
+    if (!address || !cityId || !districtId || bpManualPinKey === bpAddressKey()) return;
+    const version = ++bpLookupVersion;
+    const key = bpAddressKey();
+    const message = document.getElementById('bp-address-error');
+    if (message) { message.textContent = 'Adres haritada aranıyor...'; message.style.display = 'block'; }
+    const params = new URLSearchParams({ address, cityId, districtId });
+    const neighborhoodId = document.getElementById('bp-neighborhood-id')?.value;
+    if (neighborhoodId) params.set('neighborhoodId', neighborhoodId);
+    const lookup = (async () => {
+        try {
+            const response = await fetch(`/api/businesses/geocode-preview?${params}`, { credentials: 'same-origin' });
+            const result = await response.json();
+            if (version !== bpLookupVersion || key !== bpAddressKey() || bpManualPinKey === key) return;
+            if (!response.ok) throw new Error(result.message || 'Adres aranamadı.');
+            if (!result.location) {
+                if (message) message.textContent = geocodeFailureText(result.failure);
+                return;
+            }
+            if (!bpMap) bpInitMap(null, null);
+            const { latitude, longitude } = result.location;
+            focusAddressPreview(bpMap, result);
+            bpPlacePin(latitude, longitude, false, result.canSavePin);
+            bpPinPrecision = result.precision;
+            if (message) message.textContent = result.precision === 'building'
+                ? 'Adres konumu bulundu. Pini gerekirse işletmenizin tam konumuna taşıyabilirsiniz.'
+                : result.canSavePin
+                    ? 'Yaklaşık konum bulundu. Pini işletmenizin tam konumuna taşıyabilirsiniz.'
+                    : result.precision === 'neighborhood'
+                        ? 'Sokak bulunamadı; yalnızca mahalle bulundu. Haritada işletmenizin tam noktasını seçin.'
+                        : 'Sokak ve mahalle bulunamadı; yalnızca ilçe bulundu. Haritada işletmenizin tam noktasını seçin.';
+        } catch (error) {
+            if (version === bpLookupVersion && key === bpAddressKey() && message)
+                message.textContent = error.message || 'Adres aranamadı. Haritadan pin seçin.';
+        }
+    })();
+    bpLookupPromise = lookup;
+    await lookup;
+    if (bpLookupPromise === lookup) bpLookupPromise = null;
+}
+
+function bpPlacePin(lat, lng, manual, saveable = true) {
+    if (!bpMap) return;
+    if (!bpMarker) {
+        bpMarker = new maplibregl.Marker({ draggable: true, color: '#2563eb' })
+            .setLngLat([lng, lat]).addTo(bpMap);
+        bpMarker.on('dragend', () => {
+            const point = bpMarker.getLngLat();
+            bpPlacePin(point.lat, point.lng, true);
+        });
+    } else bpMarker.setLngLat([lng, lat]);
+    document.getElementById('bp-lat').value = saveable ? lat : '';
+    document.getElementById('bp-lng').value = saveable ? lng : '';
+    if (manual) {
+        bpRememberManualPin();
+        bpPinPrecision = 'manual';
+        const message = document.getElementById('bp-address-error');
+        if (message) { message.textContent = 'Seçtiğiniz pin konumu kaydedilecek.'; message.style.display = 'block'; }
+    }
+}
 
 async function renderBusinessProfile() {
     window.activeBusinessProfileSection = window.activeBusinessProfileSection || 'bp-sec-info';
@@ -5050,11 +5417,13 @@ async function renderBusinessProfile() {
                                 <label>Açık Adres</label>
                                 <textarea id="bp-address" class="profile-input" style="width:100%; min-height: 60px; resize: vertical;"></textarea>
                             </div>
+                            <div id="bp-address-error" role="alert" style="display:none; color:var(--danger); font-size:13px; margin-bottom:12px;"></div>
                             <div style="margin-bottom: 8px; display:flex; justify-content:space-between; align-items:center;">
-                                <label style="font-weight:600; font-size:13px;">Haritada Doğrula</label>
+                                <label style="font-weight:600; font-size:13px;">Pini sürükleyin veya haritaya tıklayın</label>
                                 <button class="outline-button" onclick="bpUseMyLocation()" style="padding: 4px 12px; font-size: 12px;">${icons.target} Konumumu Kullan</button>
                             </div>
                             <div id="bp-map" style="width:100%; height: 200px; border-radius: 8px; border: 1px solid #DCE3EA; background: #eee;"></div>
+                            <p style="font-size:11px; color:var(--text-muted); margin:6px 0 0;">Adres konumu © OpenStreetMap katkıcıları</p>
                             <input type="hidden" id="bp-lat" />
                             <input type="hidden" id="bp-lng" />
                             <div style="text-align: right; margin-top: 24px;">
@@ -5333,6 +5702,22 @@ async function bpLoadInitialData() {
             }
         }
         document.getElementById("bp-address").value = business.address || "";
+        bpLoadedUpdatedAt = business.updatedAt;
+        bpManualPinKey = null;
+        bpPinPrecision = business.latitude != null && business.longitude != null ? 'saved' : 'none';
+        bpLookupVersion++;
+        for (const id of ['bp-address', 'bp-city', 'bp-district', 'bp-neighborhood-search']) {
+            const field = document.getElementById(id);
+            if (field && !field.dataset.bpAddressListener) {
+                field.addEventListener(id === 'bp-city' || id === 'bp-district' ? 'change' : 'input', bpAddressEdited);
+                field.addEventListener('change', bpSearchAddress);
+                field.dataset.bpAddressListener = 'true';
+            }
+        }
+        document.getElementById('bp-lat').value = business.latitude ?? '';
+        document.getElementById('bp-lng').value = business.longitude ?? '';
+        if (bpMap) { bpMap.remove(); bpMap = null; bpMarker = null; }
+        window._bpMapInitialized = false;
         
         // Logo
         const preview = document.getElementById("bp-logo-preview");
@@ -5430,6 +5815,7 @@ async function bpLoadNeighborhoods(distId, preselectId) {
 
 function bpFilterNeighborhoods(q) {
     const dropdown = document.getElementById("bp-neighborhood-dropdown");
+    document.getElementById("bp-neighborhood-id").value = "";
     dropdown.innerHTML = "";
     if(!q) { dropdown.style.display="none"; return; }
     
@@ -5448,6 +5834,8 @@ function bpFilterNeighborhoods(q) {
                 e.preventDefault();
                 document.getElementById("bp-neighborhood-search").value = n.name;
                 document.getElementById("bp-neighborhood-id").value = n.id;
+                bpAddressEdited();
+                bpSearchAddress();
                 dropdown.style.display="none";
             };
             dropdown.appendChild(div);
@@ -5466,6 +5854,8 @@ document.addEventListener("click", (e) => {
 
 function bpInitMap(lat, lng) {
     if (bpMap) { bpMap.remove(); bpMap = null; bpMarker = null; }
+    document.getElementById('bp-lat').value = lat ?? '';
+    document.getElementById('bp-lng').value = lng ?? '';
     
     let center = [35.3213, 39.0590];
     let zoom = 5;
@@ -5493,70 +5883,42 @@ function bpInitMap(lat, lng) {
         }
     });
     
-    if(lat && lng) {
-        bpMarker = new maplibregl.Marker({ draggable: true, color: "#2563eb" })
-            .setLngLat([parseFloat(lng), parseFloat(lat)])
-            .addTo(bpMap);
-            
-        bpMarker.on('dragend', () => {
-            const lngLat = bpMarker.getLngLat();
-            document.getElementById("bp-lat").value = lngLat.lat;
-            document.getElementById("bp-lng").value = lngLat.lng;
-        });
-    }
+    if(lat && lng) bpPlacePin(parseFloat(lat), parseFloat(lng), false);
     
     bpMap.on('click', (e) => {
-        if(!bpMarker) {
-            bpMarker = new maplibregl.Marker({ draggable: true, color: "#2563eb" })
-                .setLngLat(e.lngLat)
-                .addTo(bpMap);
-            bpMarker.on('dragend', () => {
-                const lngLat = bpMarker.getLngLat();
-                document.getElementById("bp-lat").value = lngLat.lat;
-                document.getElementById("bp-lng").value = lngLat.lng;
-            });
-        } else {
-            bpMarker.setLngLat(e.lngLat);
-        }
-        document.getElementById("bp-lat").value = e.lngLat.lat;
-        document.getElementById("bp-lng").value = e.lngLat.lng;
+        bpPlacePin(e.lngLat.lat, e.lngLat.lng, true);
     });
     
     window._bpMapInitialized = true;
 }
 
 function bpUseMyLocation() {
+    const requestedAddressKey = bpAddressKey();
+    const requestedLookupVersion = bpLookupVersion;
     // Lazy init map if needed
     if (!window._bpMapInitialized) {
         bpInitMap(null, null);
     }
     if(navigator.geolocation) {
         navigator.geolocation.getCurrentPosition((pos) => {
+            if (requestedAddressKey !== bpAddressKey() || requestedLookupVersion !== bpLookupVersion ||
+                bpManualPinKey === requestedAddressKey) return;
             const lat = pos.coords.latitude;
             const lng = pos.coords.longitude;
             if (bpMap) bpMap.flyTo({ center: [lng, lat], zoom: 15 });
-            if(!bpMarker) {
-                bpMarker = new maplibregl.Marker({ draggable: true, color: "#2563eb" })
-                    .setLngLat([lng, lat])
-                    .addTo(bpMap);
-                bpMarker.on('dragend', () => {
-                    const lngLat = bpMarker.getLngLat();
-                    document.getElementById("bp-lat").value = lngLat.lat;
-                    document.getElementById("bp-lng").value = lngLat.lng;
-                });
-            } else {
-                bpMarker.setLngLat([lng, lat]);
-            }
-            document.getElementById("bp-lat").value = lat;
-            document.getElementById("bp-lng").value = lng;
+            bpPlacePin(lat, lng, true);
         }, () => {
             showToast("Konum alınamadı.");
         });
     }
 }
 
-async function bpSaveAll() {
-    const btn = document.getElementById("bp-save-all-btn");
+async function bpSaveAll(btn) {
+    if (bpSaveInFlight || !btn) return;
+    bpSaveInFlight = true;
+    const addressKeyAtStart = bpAddressKey();
+    const addressError = document.getElementById('bp-address-error');
+    if (addressError) { addressError.textContent = ''; addressError.style.display = 'none'; }
     const origText = btn.innerText;
     btn.innerText = "Kaydediliyor...";
     btn.disabled = true;
@@ -5565,7 +5927,59 @@ async function bpSaveAll() {
     const errors = [];
 
     try {
-        // 1. Upload Logo if changed
+        if (bpLookupPromise) await bpLookupPromise;
+        if (bpPinPrecision === 'neighborhood' || bpPinPrecision === 'district')
+            throw new Error('Yalnızca bölge bulundu. Kaydetmek için haritada işletmenizin tam noktasını seçin.');
+        // 1. Save Business Data before other writes so its revision stays authoritative.
+        if (bpAddressKey() !== addressKeyAtStart)
+            throw new Error('Adres kaydetme sırasında değişti. Son adresi yeniden kaydedin.');
+        const lat = document.getElementById("bp-lat").value;
+        const lng = document.getElementById("bp-lng").value;
+        const businessPayload = {
+            name: document.getElementById("bp-name").value || null,
+            categoryId: parseInt(document.getElementById("bp-category").value) || null,
+            phone: document.getElementById("bp-phone").value || null,
+            cityId: parseInt(document.getElementById("bp-city").value) || null,
+            districtId: parseInt(document.getElementById("bp-district").value) || null,
+            neighborhoodId: parseInt(document.getElementById("bp-neighborhood-id").value) || null,
+            address: document.getElementById("bp-address").value || null,
+            latitude: lat ? parseFloat(lat) : null,
+            longitude: lng ? parseFloat(lng) : null,
+            manualPinSelected: bpManualPinKey === addressKeyAtStart && !!lat && !!lng,
+            expectedUpdatedAt: bpLoadedUpdatedAt,
+            openTime: document.getElementById("bp-open").value || null,
+            closeTime: document.getElementById("bp-close").value || null
+        };
+
+        const bRes = await fetch("/api/businesses/me", {
+            method: "PUT",
+            headers: getAuthHeaders({ "Content-Type": "application/json" }),
+            credentials: 'same-origin',
+            body: JSON.stringify(businessPayload)
+        });
+        if (!bRes.ok) {
+            const errData = await bRes.json().catch(() => ({}));
+            const errorMessage = errData.message || window.yerbulI18n?.businessText("Kaydedilemedi") || "Kaydedilemedi";
+            errors.push((window.yerbulI18n?.businessText("İşletme bilgileri:") || "İşletme bilgileri:") + " " + errorMessage);
+            const addressError = document.getElementById('bp-address-error');
+            if (addressError) { addressError.textContent = errorMessage; addressError.style.display = 'block'; }
+            showToast(errors.join(', '));
+            return;
+        } else {
+            const saved = await bRes.json();
+            bpLoadedUpdatedAt = saved.updatedAt;
+            if (saved.locationWarning) {
+                const addressError = document.getElementById('bp-address-error');
+                if (addressError) { addressError.textContent = saved.locationWarning; addressError.style.display = 'block'; }
+                alert(uiSource(saved.locationWarning));
+            }
+        }
+        if (bpAddressKey() !== addressKeyAtStart) {
+            showToast('Adres kaydetme sırasında değişti. Son adresi yeniden kaydedin.');
+            return;
+        }
+
+        // 2. Upload Logo if changed
         if (bpLogoChanged) {
             const fileInput = document.getElementById("bp-logo-file");
             if (fileInput && fileInput.files[0]) {
@@ -5582,11 +5996,14 @@ async function bpSaveAll() {
                 if (!logoRes.ok) {
                     const errData = await logoRes.json().catch(() => ({}));
                     errors.push((window.yerbulI18n?.businessText("Logo:") || "Logo:") + " " + (errData.message || window.yerbulI18n?.businessText("Yüklenemedi") || "Yüklenemedi"));
+                } else {
+                    const uploaded = await logoRes.json();
+                    bpLoadedUpdatedAt = uploaded.updatedAt;
                 }
             }
         }
 
-        // 2. Save Profile Data
+        // 3. Save Profile Data
         const tcVal = document.getElementById("bp-tc").value;
         const citySel = document.getElementById("bp-taxcity");
         let taxCityVal = citySel.options[citySel.selectedIndex]?.text;
@@ -5615,39 +6032,15 @@ async function bpSaveAll() {
             errors.push((window.yerbulI18n?.businessText("Yetkili bilgileri:") || "Yetkili bilgileri:") + " " + (errData.message || window.yerbulI18n?.businessText("Kaydedilemedi") || "Kaydedilemedi"));
         }
 
-        // 3. Save Business Data
-        const lat = document.getElementById("bp-lat").value;
-        const lng = document.getElementById("bp-lng").value;
-        const businessPayload = {
-            name: document.getElementById("bp-name").value || null,
-            categoryId: parseInt(document.getElementById("bp-category").value) || null,
-            phone: document.getElementById("bp-phone").value || null,
-            cityId: parseInt(document.getElementById("bp-city").value) || null,
-            districtId: parseInt(document.getElementById("bp-district").value) || null,
-            neighborhoodId: parseInt(document.getElementById("bp-neighborhood-id").value) || null,
-            address: document.getElementById("bp-address").value || null,
-            latitude: lat ? parseFloat(lat) : null,
-            longitude: lng ? parseFloat(lng) : null,
-            openTime: document.getElementById("bp-open").value || null,
-            closeTime: document.getElementById("bp-close").value || null
-        };
-
-        const bRes = await fetch("/api/businesses/me", {
-            method: "PUT",
-            headers: getAuthHeaders({ "Content-Type": "application/json" }),
-            credentials: 'same-origin',
-            body: JSON.stringify(businessPayload)
-        });
-        if (!bRes.ok) {
-            const errData = await bRes.json().catch(() => ({}));
-            errors.push((window.yerbulI18n?.businessText("İşletme bilgileri:") || "İşletme bilgileri:") + " " + (errData.message || window.yerbulI18n?.businessText("Kaydedilemedi") || "Kaydedilemedi"));
-        }
-
         if (errors.length > 0) {
             showToast((window.yerbulI18n?.businessText("Hata:") || "Hata:") + " " + errors.join(", "));
-        } else {
-            showToast("İşletme bilgileriniz güncellendi.");
+            return;
         }
+        if (bpAddressKey() !== addressKeyAtStart) {
+            showToast('Adres kaydetme sırasında değişti. Son adresi yeniden kaydedin.');
+            return;
+        }
+        showToast("İşletme bilgileriniz güncellendi.");
         
         // Reload to resync with DB
         await bpLoadInitialData();
@@ -5659,6 +6052,7 @@ async function bpSaveAll() {
         btn.innerText = window.yerbulI18n?.businessText('Değişiklikleri Kaydet') || origText;
         btn.disabled = false;
         btn.style.opacity = "1";
+        bpSaveInFlight = false;
     }
 }
 

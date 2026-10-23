@@ -76,6 +76,41 @@ public sealed class OllamaAIClient : IAIClient
         throw new OllamaAIException(OllamaFailure.InvalidResponse);
     }
 
+    public async Task<string> ExplainOrderedRecommendationsAsync(
+        bool hasCampaign, bool hasDistance, string? language, CancellationToken cancellationToken)
+    {
+        var replyLanguage = language switch { "en" => "English", "ar" => "Arabic", _ => "Turkish" };
+        var schema = new
+        {
+            type = "object",
+            properties = new { reply = new { type = "string" } },
+            required = new[] { "reply" },
+            additionalProperties = false
+        };
+        var content = await SendAsync(
+            "You are Yeri. Write one short, natural sentence in " + replyLanguage +
+            " introducing an already ordered list of verified business recommendations. " +
+            "The backend fixes the order; never rank, reorder, name, count or compare individual businesses. " +
+            "Do not invent offers, prices or distances. Never mention stored user preferences. " +
+            "Mention active campaigns only if hasCampaign is true and distances only if hasDistance is true. " +
+            "Return only JSON with a reply field.",
+            JsonSerializer.Serialize(new { hasCampaign, hasDistance }), schema, cancellationToken);
+        try
+        {
+            using var json = JsonDocument.Parse(content);
+            if (json.RootElement.ValueKind == JsonValueKind.Object &&
+                json.RootElement.TryGetProperty("reply", out var reply) &&
+                reply.ValueKind == JsonValueKind.String &&
+                !string.IsNullOrWhiteSpace(reply.GetString()) &&
+                reply.GetString()!.Length <= 240 &&
+                !System.Text.RegularExpressions.Regex.IsMatch(reply.GetString()!,
+                    @"\d|[%₺$€]|tercih|preference|تفضيل", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                return reply.GetString()!.Trim();
+        }
+        catch (JsonException) { }
+        throw new OllamaAIException(OllamaFailure.InvalidResponse);
+    }
+
     public async Task<YeriIntent> ExtractYeriIntentAsync(string message, CancellationToken cancellationToken = default)
     {
         var nullableString = new { type = new[] { "string", "null" } };
@@ -112,7 +147,7 @@ public sealed class OllamaAIClient : IAIClient
             "If there are no earlier results, classify a standalone request for offers or a category as search; " +
             "requests like 'closer ones' or 'show another' remain followup. " +
             "For a search, categoryTerm is only the requested business category or business name; productTerm is only an explicitly named product. " +
-            "Set campaignOnly to true when the user explicitly asks for discounts, campaigns, deals or offers (indirimli, kampanyalı, عروض, خصومات). " +
+            "Set campaignOnly to true only when offers are required (for example 'sadece kampanyalı' or 'indirimli market bul'); leave it false when offers are merely preferred or optional. " +
             "Examples: 'Yakınımda kafe bul' has categoryTerm 'kafe'; 'İndirimli market bul' has categoryTerm 'market' and campaignOnly true. " +
             "Set locationRequested true only when the user explicitly asks for nearby places or a distance radius. " +
             "Set nearestFirst true when the user asks for the closest or nearest businesses. " +

@@ -19,7 +19,7 @@ public class ChatController : ControllerBase
     private readonly IBusinessRepository _businessRepository;
     private readonly IAIScoreRepository _aiScoreRepository;
     private readonly IDbConnectionFactory _dbFactory;
-    private readonly IYeriRecommendationRepository _recommendations;
+    private readonly YeriRecommendationService _recommendationService;
     private readonly YeriRadiusSearchContextStore _radiusContexts;
 
     public ChatController(
@@ -27,14 +27,14 @@ public class ChatController : ControllerBase
         IBusinessRepository businessRepository, 
         IAIScoreRepository aiScoreRepository,
         IDbConnectionFactory dbFactory,
-        IYeriRecommendationRepository recommendations,
+        YeriRecommendationService recommendationService,
         YeriRadiusSearchContextStore radiusContexts)
     {
         _aiClient = aiClient;
         _businessRepository = businessRepository;
         _aiScoreRepository = aiScoreRepository;
         _dbFactory = dbFactory;
-        _recommendations = recommendations;
+        _recommendationService = recommendationService;
         _radiusContexts = radiusContexts;
     }
 
@@ -74,9 +74,6 @@ public class ChatController : ControllerBase
                 {
                     _radiusContexts.Clear(searchUserId);
                     var categoryTerm = yeriIntent.CategoryTerm ?? (clearSearch ? ClearSearchCategoryTerm(request.Message) : null);
-                    if (categoryTerm is null && yeriIntent.ProductTerm is null && !yeriIntent.CampaignOnly)
-                        return Ok(new { action = "search", message = Stage22Message("needTerm", language), results = Array.Empty<object>(), searchReady = false });
-
                     var radiusMatch = System.Text.RegularExpressions.Regex.Match(request.Message,
                         @"(?<!\w)(\d+(?:[.,]\d+)?)\s*km\b",
                         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
@@ -96,45 +93,45 @@ public class ChatController : ControllerBase
                     var maxDistanceKm = explicitRadius ?? (plainGeneralSearch ? null : proximityWords ? 5m : yeriIntent.MaxDistanceKm);
                     var locationRequested = explicitProximity ||
                         (!plainGeneralSearch && (yeriIntent.LocationRequested || yeriIntent.NearestFirst || maxDistanceKm.HasValue));
-                    if (locationRequested && !maxDistanceKm.HasValue) maxDistanceKm = 5m;
-                    var canExpand = locationRequested && explicitRadius is null && maxDistanceKm == 5m &&
-                        !request.SearchWithoutLocation;
                     var hasUserLocation = ValidCoordinates(request.UserLat, request.UserLng);
-                    if (locationRequested && !hasUserLocation && !request.SearchWithoutLocation)
-                        return Ok(new
-                        {
-                            action = "search", message = Stage23aMessage("locationRequired", language),
-                            results = Array.Empty<object>(), searchReady = false,
-                            locationRequired = true, generalSearchAvailable = true,
-                            showSearchFilters = false
-                        });
-
+                    if (hasUserLocation && !request.SearchWithoutLocation && !maxDistanceKm.HasValue)
+                        maxDistanceKm = 5m;
+                    if (locationRequested && !maxDistanceKm.HasValue) maxDistanceKm = 5m;
+                    var canExpand = hasUserLocation && explicitRadius is null && maxDistanceKm == 5m &&
+                        !request.SearchWithoutLocation;
                     try
                     {
                         var userLat = hasUserLocation && !request.SearchWithoutLocation ? request.UserLat : null;
                         var userLng = hasUserLocation && !request.SearchWithoutLocation ? request.UserLng : null;
-                        var results = await _recommendations.SearchAsync(
+                        var search = await _recommendationService.SearchAsync(new YeriRecommendationQuery(
                             categoryTerm, yeriIntent.ProductTerm, yeriIntent.CampaignOnly,
-                            userLat, userLng,
-                            request.SearchWithoutLocation ? null : maxDistanceKm,
-                            HttpContext.RequestAborted);
-                        var limited = yeriIntent.BudgetAmount.HasValue || yeriIntent.OpenNow;
-                        string? searchContextToken = null;
-                        decimal? nextRadiusKm = null;
-                        if (results.Count == 0 && canExpand && hasUserLocation && searchUserId > 0)
+                            userLat, userLng, userLat.HasValue ? maxDistanceKm : null,
+                            yeriIntent.BudgetAmount, yeriIntent.BudgetCurrency, yeriIntent.OpenNow,
+                            yeriIntent.NearestFirst, searchUserId, canExpand), HttpContext.RequestAborted);
+                        var results = search.Results;
+                        var message = search.UnsupportedBudgetCurrency
+                            ? UnsupportedBudgetCurrencyMessage(language)
+                            : search.Expanded
+                                ? StageRadiusExpandedMessage(search.SearchedRadiusKm!.Value, results.Count > 0, language)
+                                : Stage22Message(results.Count == 0 ? "empty" : "found", language);
+                        if (results.Count > 0)
                         {
-                            searchContextToken = _radiusContexts.Save(searchUserId,
-                                categoryTerm, yeriIntent.ProductTerm, yeriIntent.CampaignOnly,
-                                yeriIntent.BudgetAmount, yeriIntent.BudgetCurrency, yeriIntent.OpenNow,
-                                userLat!.Value, userLng!.Value, maxDistanceKm!.Value);
-                            nextRadiusKm = 10m;
+                            try
+                            {
+                                var explanation = await ollama.ExplainOrderedRecommendationsAsync(
+                                    results.Any(result => result.HasCampaign),
+                                    results.Any(result => result.DistanceKm.HasValue),
+                                    language, HttpContext.RequestAborted);
+                                message = search.Expanded
+                                    ? StageRadiusExpandedMessage(search.SearchedRadiusKm!.Value, true, language) + " " + explanation
+                                    : explanation;
+                            }
+                            catch (OllamaAIException) { /* Verified results still remain available. */ }
                         }
-                        var message = request.SearchWithoutLocation
-                            ? Stage23aMessage("generalResults", language) + " " + Stage22Message(results.Count == 0 ? "empty" : "found", language, limited)
-                            : locationRequested && results.Count == 0 && hasUserLocation
-                                ? StageRadiusMessage(maxDistanceKm!.Value, nextRadiusKm, language) +
-                                  (limited ? " " + StageRadiusUnverifiedMessage(language) : string.Empty)
-                                : Stage22Message(results.Count == 0 ? "empty" : "found", language, limited);
+                        if (!userLat.HasValue && locationRequested)
+                            message = (yeriIntent.NearestFirst
+                                ? NearestWithoutLocationMessage(language)
+                                : Stage23aMessage("generalResults", language)) + " " + message;
                         return Ok(new
                         {
                             action = "search",
@@ -142,8 +139,8 @@ public class ChatController : ControllerBase
                             results,
                             searchReady = true,
                             showSearchFilters = false,
-                            searchContextToken,
-                            nextRadiusKm
+                            searchContextToken = (string?)null,
+                            nextRadiusKm = (decimal?)null
                         });
                     }
                     catch (Exception) when (!HttpContext.RequestAborted.IsCancellationRequested)
@@ -893,9 +890,12 @@ public class ChatController : ControllerBase
 
         try
         {
-            var results = await _recommendations.SearchAsync(
+            var search = await _recommendationService.SearchAsync(new YeriRecommendationQuery(
                 context.CategoryTerm, context.ProductTerm, context.CampaignOnly,
-                context.UserLat, context.UserLng, nextRadiusKm, HttpContext.RequestAborted);
+                context.UserLat, context.UserLng, nextRadiusKm,
+                context.BudgetAmount, context.BudgetCurrency, context.OpenNow,
+                false, userId), HttpContext.RequestAborted);
+            var results = search.Results;
             string? searchContextToken = null;
             decimal? followingRadiusKm = null;
             if (results.Count == 0 && nextRadiusKm < 25m)
@@ -906,12 +906,11 @@ public class ChatController : ControllerBase
                     context.UserLat, context.UserLng, nextRadiusKm);
                 followingRadiusKm = nextRadiusKm + 5m;
             }
-            var limited = context.BudgetAmount.HasValue || context.OpenNow;
-            var message = results.Count == 0
-                ? StageRadiusMessage(nextRadiusKm, followingRadiusKm, language) +
-                  (limited ? " " + StageRadiusUnverifiedMessage(language) : string.Empty)
-                : StageRadiusFoundMessage(nextRadiusKm, language) +
-                  (limited ? " " + StageRadiusUnverifiedMessage(language) : string.Empty);
+            var message = search.UnsupportedBudgetCurrency
+                ? UnsupportedBudgetCurrencyMessage(language)
+                : results.Count == 0
+                    ? StageRadiusMessage(nextRadiusKm, followingRadiusKm, language)
+                    : StageRadiusFoundMessage(nextRadiusKm, language);
             return Ok(new
             {
                 action = "search", message, results, searchReady = true,
@@ -1148,6 +1147,20 @@ public class ChatController : ControllerBase
         });
     }
 
+    private static string UnsupportedBudgetCurrencyMessage(string? language) => language switch
+    {
+        "en" => "I can verify listed prices in TRY only. Please give a budget in TRY.",
+        "ar" => "يمكنني التحقق من الأسعار المدرجة بالليرة التركية فقط. يُرجى تحديد ميزانية بالليرة التركية.",
+        _ => "Listelenen fiyatları yalnızca TL olarak doğrulayabiliyorum. Lütfen bütçeni TL cinsinden belirt."
+    };
+
+    private static string NearestWithoutLocationMessage(string? language) => language switch
+    {
+        "en" => "I can't verify which business is nearest without your location; here are matches from the available information.",
+        "ar" => "لا يمكنني تحديد الأقرب دون موقعك؛ إليك نتائج مطابقة وفق المعلومات المتاحة.",
+        _ => "Konumun olmadan en yakını doğrulayamıyorum; mevcut bilgilere göre eşleşenleri gösteriyorum."
+    };
+
     private static string Stage23aMessage(string kind, string? language) => (kind, language) switch
     {
         ("locationRequired", "en") => "To search nearby, locate yourself on the map and choose to share that location with Yeri. You can also search without location.",
@@ -1189,6 +1202,16 @@ public class ChatController : ControllerBase
         "en" => $"I found matching businesses within {radiusKm} km.",
         "ar" => $"وجدت أنشطة تجارية مطابقة ضمن {radiusKm} كم.",
         _ => $"{radiusKm} km içinde eşleşen işletmeler buldum."
+    };
+
+    private static string StageRadiusExpandedMessage(decimal radiusKm, bool found, string? language) => language switch
+    {
+        "en" => $"Nothing matched within 5 km, so I expanded the search to {radiusKm} km. " +
+                (found ? "Here are the matching businesses." : "I still couldn't find a matching business."),
+        "ar" => $"لم أجد نتائج مطابقة ضمن 5 كم، لذا وسّعت البحث إلى {radiusKm} كم. " +
+                (found ? "إليك الأنشطة التجارية المطابقة." : "لم أجد نشاطًا تجاريًا مطابقًا بعد."),
+        _ => $"5 km içinde uygun işletme bulamadım; aramayı {radiusKm} km'ye genişlettim. " +
+             (found ? "Eşleşen işletmeler burada." : "Bu alanda da uygun işletme bulamadım.")
     };
 
     private static string StageRadiusContextMessage(string? language) => language switch
