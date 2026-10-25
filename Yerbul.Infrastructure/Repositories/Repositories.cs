@@ -108,15 +108,18 @@ public class BusinessRepository : IBusinessRepository {
                       AND (NeighborhoodId = @OriginalNeighborhoodId OR (NeighborhoodId IS NULL AND @OriginalNeighborhoodId IS NULL))
                       AND (Latitude = @OriginalLatitude OR (Latitude IS NULL AND @OriginalLatitude IS NULL))
                       AND (Longitude = @OriginalLongitude OR (Longitude IS NULL AND @OriginalLongitude IS NULL))";
-        var changed = await conn.ExecuteAsync(sql, new {
+        var parameters = new DynamicParameters(new {
             business.Id, business.OwnerUserId, business.Name, business.Phone, business.CategoryId,
             business.Address, business.CityId, business.DistrictId, business.NeighborhoodId,
-            business.Latitude, business.Longitude, business.OpenTime, business.CloseTime, business.UpdatedAt,
-            OriginalUpdatedAt = original.UpdatedAt, OriginalAddress = original.Address,
+            business.Latitude, business.Longitude, business.OpenTime, business.CloseTime,
+            OriginalAddress = original.Address,
             OriginalCityId = original.CityId, OriginalDistrictId = original.DistrictId,
             OriginalNeighborhoodId = original.NeighborhoodId,
             OriginalLatitude = original.Latitude, OriginalLongitude = original.Longitude
         });
+        parameters.Add("UpdatedAt", business.UpdatedAt, DbType.DateTime2);
+        parameters.Add("OriginalUpdatedAt", original.UpdatedAt, DbType.DateTime2);
+        var changed = await conn.ExecuteAsync(sql, parameters);
         return changed == 1;
     }
 

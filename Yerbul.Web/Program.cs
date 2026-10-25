@@ -23,6 +23,7 @@ builder.Services.AddControllersWithViews();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<YeriRadiusSearchContextStore>();
 builder.Services.AddSingleton<AdminJsonLocalizer>();
+builder.Services.AddSingleton<BusinessPinProofService>();
 builder.Services.AddDataProtection()
     .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(builder.Environment.ContentRootPath, "App_Data", "Keys")));
 

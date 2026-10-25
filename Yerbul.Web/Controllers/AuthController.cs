@@ -27,8 +27,9 @@ public class AuthController : ControllerBase {
     private readonly IDbConnectionFactory _dbConnectionFactory;
     private readonly IWebHostEnvironment _env;
     private readonly BusinessAddressGeocoder _addressGeocoder;
+    private readonly BusinessPinProofService _pinProof;
 
-    public AuthController(IUserRepository userRepository, IProfileRepository profileRepository, IBusinessRepository businessRepository, IConfiguration configuration, IDbConnectionFactory dbConnectionFactory, IWebHostEnvironment env, BusinessAddressGeocoder addressGeocoder) {
+    public AuthController(IUserRepository userRepository, IProfileRepository profileRepository, IBusinessRepository businessRepository, IConfiguration configuration, IDbConnectionFactory dbConnectionFactory, IWebHostEnvironment env, BusinessAddressGeocoder addressGeocoder, BusinessPinProofService pinProof) {
         _userRepository = userRepository;
         _profileRepository = profileRepository;
         _businessRepository = businessRepository;
@@ -36,6 +37,7 @@ public class AuthController : ControllerBase {
         _dbConnectionFactory = dbConnectionFactory;
         _env = env;
         _addressGeocoder = addressGeocoder;
+        _pinProof = pinProof;
     }
 
     private CookieOptions GetAuthCookieOptions() {
@@ -91,6 +93,14 @@ public class AuthController : ControllerBase {
                 return BadRequest(new { Message = "Seçilen harita pini geçersiz. Konumu yeniden seçin." });
             if (request.ManualPinSelected && !string.IsNullOrWhiteSpace(request.Address))
                 registrationLocation = new(request.Latitude!.Value, request.Longitude!.Value);
+            else if (!string.IsNullOrWhiteSpace(request.PinProof)) {
+                var proofCityId = int.TryParse(request.CityId, out var cityId) ? cityId : (int?)null;
+                var proofDistrictId = int.TryParse(request.DistrictId, out var districtId) ? districtId : (int?)null;
+                if (!_pinProof.Matches(request.PinProof, request.Address, proofCityId, proofDistrictId,
+                    request.Latitude, request.Longitude))
+                    return Conflict(new { Message = "Adres veya harita pini değişti. Son konumu yeniden arayıp kaydedin." });
+                registrationLocation = new(request.Latitude!.Value, request.Longitude!.Value);
+            }
             else if (!string.IsNullOrWhiteSpace(request.Address)) {
                 var cityId = int.TryParse(request.CityId, out var parsedCityId) ? parsedCityId : (int?)null;
                 var districtId = int.TryParse(request.DistrictId, out var parsedDistrictId) ? parsedDistrictId : (int?)null;
@@ -515,6 +525,7 @@ public class RegisterRequest {
     public decimal? Latitude { get; set; }
     public decimal? Longitude { get; set; }
     public bool ManualPinSelected { get; set; }
+    public string? PinProof { get; set; }
     public int? CategoryId { get; set; }
     public string? Phone { get; set; }
     public string? City { get; set; }

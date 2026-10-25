@@ -12,12 +12,14 @@ public class BusinessesController : ControllerBase {
     private readonly IBusinessRepository _businessRepository;
     private readonly ILocationRepository _locations;
     private readonly BusinessAddressGeocoder _addressGeocoder;
+    private readonly BusinessPinProofService _pinProof;
 
     public BusinessesController(IBusinessRepository businessRepository, ILocationRepository locations,
-        BusinessAddressGeocoder addressGeocoder) {
+        BusinessAddressGeocoder addressGeocoder, BusinessPinProofService pinProof) {
         _businessRepository = businessRepository;
         _locations = locations;
         _addressGeocoder = addressGeocoder;
+        _pinProof = pinProof;
     }
 
     [HttpGet]
@@ -28,7 +30,7 @@ public class BusinessesController : ControllerBase {
 
     [HttpGet("geocode-preview")]
     public async Task<IActionResult> PreviewAddress([FromQuery] string? address, [FromQuery] int? cityId,
-        [FromQuery] int? districtId, [FromQuery] int? neighborhoodId) {
+        [FromQuery] int? districtId, [FromQuery] int? neighborhoodId, [FromQuery] bool refresh = false) {
         if (string.IsNullOrWhiteSpace(address) || address.Length > 300 || !cityId.HasValue || !districtId.HasValue)
             return BadRequest(new { Message = "Açık adres, il ve ilçe girin." });
         var city = (await _locations.GetCitiesAsync()).FirstOrDefault(item => item.Id == cityId);
@@ -41,10 +43,13 @@ public class BusinessesController : ControllerBase {
         if (city is null || district is null || neighborhoodId.HasValue && neighborhood is null)
             return BadRequest(new { Message = "İl, ilçe veya mahalle seçimi geçersiz." });
         var result = await _addressGeocoder.ResolveForPinAsync(
-            new BusinessAddress(address.Trim(), city.Name, district.Name, neighborhood?.Name), HttpContext.RequestAborted);
+            new BusinessAddress(address.Trim(), city.Name, district.Name, neighborhood?.Name), HttpContext.RequestAborted,
+            forceRefresh: refresh);
         return Ok(new { result.Location, Precision = result.Precision.ToString().ToLowerInvariant(),
             result.Bounds, Failure = result.Failure.ToString().ToLowerInvariant(),
-            CanSavePin = result.Precision is BusinessGeocodePrecision.Building or BusinessGeocodePrecision.Street });
+            CanSavePin = result.Precision is BusinessGeocodePrecision.Building or BusinessGeocodePrecision.Street,
+            PinProof = result.Precision is BusinessGeocodePrecision.Building or BusinessGeocodePrecision.Street
+                ? _pinProof.Create(address, cityId.Value, districtId.Value, result) : null });
     }
 
     [HttpGet("{id:int}")]
@@ -118,9 +123,17 @@ public class BusinessesController : ControllerBase {
             request.NeighborhoodId != business.NeighborhoodId;
         var manualPin = request.ManualPinSelected;
         BusinessGeocodeFailure? locationFailure = null;
+        if (request.Latitude.HasValue != request.Longitude.HasValue)
+            return BadRequest(new { Message = "Pin için enlem ve boylam birlikte gönderilmelidir." });
         if (manualPin && (!request.Latitude.HasValue || !request.Longitude.HasValue ||
-            request.Latitude is < 35 or > 43 || request.Longitude is < 25 or > 45))
+            request.Latitude is < 35 or > 43 || request.Longitude is < 25 or > 45 ||
+            string.IsNullOrWhiteSpace(address)))
             return BadRequest(new { Message = "Seçilen harita pini geçersiz. Konumu yeniden seçin." });
+
+        // A changed pin must never produce a successful response while retaining the old coordinates.
+        if (!manualPin && !addressChanged && request.Latitude.HasValue &&
+            (business.Latitude != request.Latitude || business.Longitude != request.Longitude))
+            return Conflict(new { Message = "Harita pini değişmiş, ancak manuel seçim bilgisi eksik. Pini yeniden seçip kaydedin." });
 
         if (manualPin) {
             business.Latitude = request.Latitude;
@@ -171,8 +184,10 @@ public class BusinessesController : ControllerBase {
         business.UpdatedAt = DateTime.UtcNow;
         if (!await _businessRepository.UpdateIfUnchangedAsync(business, original))
             return Conflict(new { Message = "Adres veya konum bu sırada değişti. Sayfayı yenileyip tekrar deneyin." });
-        return Ok(new { Message = "İşletme bilgileriniz güncellendi.", business.Latitude, business.Longitude,
-            business.UpdatedAt,
+        var saved = await _businessRepository.GetByIdAsync(business.Id);
+        if (saved is null) return StatusCode(500, new { Message = "Kaydedilen işletme yeniden okunamadı." });
+        return Ok(new { Message = "İşletme bilgileriniz güncellendi.", saved.Latitude, saved.Longitude,
+            saved.UpdatedAt,
             LocationWarning = locationFailure.HasValue
                 ? "Adres kaydedildi; konum bulunamadı. " + BusinessAddressGeocoder.FailureMessage(locationFailure.Value)
                 : null });

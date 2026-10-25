@@ -95,7 +95,8 @@ public sealed class BusinessAddressGeocoder
     }
 
     // A map preview may show a wider area, but only a building or a verified street is saveable.
-    public async Task<BusinessGeocodeOutcome> ResolveForPinAsync(BusinessAddress address, CancellationToken cancellationToken)
+    public async Task<BusinessGeocodeOutcome> ResolveForPinAsync(BusinessAddress address, CancellationToken cancellationToken,
+        bool forceRefresh = false)
     {
         if (address.StreetAddress.Trim().Length < 8) return new(null, BusinessGeocodeFailure.Incomplete);
         if (string.IsNullOrWhiteSpace(address.City) || string.IsNullOrWhiteSpace(address.District))
@@ -110,11 +111,11 @@ public sealed class BusinessAddressGeocoder
 
         var cacheKey = "business-pin-nominatim:v3:" + string.Join('|', address.StreetAddress, address.City,
             address.District, neighborhood).ToUpperInvariant();
-        if (_cache.TryGetValue(cacheKey, out BusinessGeocodeOutcome? cached) && cached is not null) return cached;
+        if (!forceRefresh && _cache.TryGetValue(cacheKey, out BusinessGeocodeOutcome? cached) && cached is not null) return cached;
         await RequestGate.WaitAsync(cancellationToken);
         try
         {
-            if (_cache.TryGetValue(cacheKey, out cached) && cached is not null) return cached;
+            if (!forceRefresh && _cache.TryGetValue(cacheKey, out cached) && cached is not null) return cached;
             // This interactive flow deliberately uses Nominatim even when an OpenCage key exists.
             var exact = new BusinessGeocodeOutcome(null, BusinessGeocodeFailure.NotFound);
             var houseNumber = ExtractHouseNumber(address.StreetAddress);

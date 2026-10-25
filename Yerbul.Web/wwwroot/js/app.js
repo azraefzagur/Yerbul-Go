@@ -804,7 +804,7 @@ window.loadMapCategory = async function(categoryId) {
     state.activeCategoryId = categoryId;
     try {
         const url = categoryId === 'all' ? '/api/businesses' : `/api/businesses?categoryId=${categoryId}`;
-        const res = await fetch(url);
+        const res = await fetch(url, { cache: 'no-store' });
         if (res.ok && requestId === state.categoryRequestId) {
             state.categoryBusinesses = await res.json();
             if (requestId === state.categoryRequestId) {
@@ -819,6 +819,19 @@ window.loadMapCategory = async function(categoryId) {
         console.error("Map data fetch failed:", e);
     }
 };
+
+// An approved business can become visible while the home map remains open.
+let lastMapRefreshAt = 0;
+function refreshVisibleHomeMap() {
+    const map = window.mapInstance;
+    if (document.hidden || !map || document.getElementById('yerbul-map') !== map.getContainer()) return;
+    const now = Date.now();
+    if (now - lastMapRefreshAt < 2000) return;
+    lastMapRefreshAt = now;
+    window.loadMapCategory(window.yerbulMapState.activeCategoryId || 'all');
+}
+window.addEventListener('focus', refreshVisibleHomeMap);
+document.addEventListener('visibilitychange', refreshVisibleHomeMap);
 
 window.handleMapFilterClick = function(btn, categoryId) {
     // UI Update
@@ -1793,6 +1806,7 @@ function renderAuth(mode = "start") {
                 <div class="form-row">${selectField('İl', 'İl seçin', "city", true)}${selectField('İlçe', 'İlçe seçin', "district", true)}</div>
                 ${mode === "business" ? `<div class="field"><label>İşletme konumu</label>
                     <div id="registration-map" style="height:240px; border-radius:8px; border:1px solid #DCE3EA;"></div>
+                    <button type="button" class="outline-button" data-registration-retry-address style="margin-top:10px;">Adresi tekrar bul</button>
                     <p id="registration-location-message" role="status" style="font-size:13px; margin:8px 0;"></p>
                     <small>Adres konumu © OpenStreetMap katkıcıları. Pini sürükleyin veya haritaya tıklayın.</small>
                 </div>` : ""}
@@ -2014,9 +2028,13 @@ var registrationMap = null;
 var registrationMarker = null;
 var registrationLookupVersion = 0;
 var registrationLookupPromise = null;
+var registrationLookupKey = null;
+var registrationResolvedKey = null;
 var registrationManualKey = null;
 var registrationPinPrecision = 'none';
 var registrationPin = null;
+var registrationPinProof = null;
+var registrationManualPinVersion = 0;
 
 function registrationAddressKey() {
     const form = document.querySelector('.form-stack[data-account-type="business"]');
@@ -2027,9 +2045,13 @@ function registrationAddressKey() {
 
 function registrationAddressEdited() {
     registrationLookupVersion++;
+    registrationLookupKey = null;
+    registrationLookupPromise = null;
     registrationManualKey = null;
     registrationPin = null;
+    registrationPinProof = null;
     registrationPinPrecision = 'none';
+    registrationResolvedKey = null;
     if (registrationMarker) { registrationMarker.remove(); registrationMarker = null; }
     const message = document.getElementById('registration-location-message');
     if (message) message.textContent = '';
@@ -2047,11 +2069,13 @@ function registrationPlacePin(lat, lng, manual, saveable = true) {
     } else registrationMarker.setLngLat([lng, lat]);
     registrationPin = saveable ? { latitude: lat, longitude: lng } : null;
     if (manual) {
+        registrationManualPinVersion++;
         registrationManualKey = registrationAddressKey();
+        registrationPinProof = null;
         registrationPinPrecision = 'manual';
         const message = document.getElementById('registration-location-message');
         if (message) message.textContent = 'Seçtiğiniz pin konumu kaydedilecek.';
-    }
+    } else registrationManualKey = null;
 }
 
 function geocodeFailureText(failure) {
@@ -2075,6 +2099,14 @@ function focusAddressPreview(map, result) {
 function initRegistrationMap() {
     const container = document.getElementById('registration-map');
     if (!container || !window.maplibregl) return;
+    registrationLookupVersion++;
+    registrationLookupPromise = null;
+    registrationLookupKey = null;
+    registrationResolvedKey = null;
+    registrationManualKey = null;
+    registrationPin = null;
+    registrationPinProof = null;
+    registrationPinPrecision = 'none';
     registrationMap = new maplibregl.Map({
         container, style: 'https://tiles.openfreemap.org/styles/positron',
         center: [35.3213, 39.0590], zoom: 5
@@ -2082,7 +2114,8 @@ function initRegistrationMap() {
     registrationMap.on('click', event => registrationPlacePin(event.lngLat.lat, event.lngLat.lng, true));
     const form = document.querySelector('.form-stack[data-account-type="business"]');
     form.querySelector('[data-registration-address]')?.addEventListener('input', registrationAddressEdited);
-    form.querySelector('[data-registration-address]')?.addEventListener('change', searchRegistrationAddress);
+    form.querySelector('[data-registration-address]')?.addEventListener('change', () => searchRegistrationAddress());
+    form.querySelector('[data-registration-retry-address]')?.addEventListener('click', () => searchRegistrationAddress(true));
     for (const selector of ['[data-city-select]', '[data-district-select]']) {
         form.querySelector(selector)?.addEventListener('change', () => {
             registrationAddressEdited();
@@ -2091,32 +2124,43 @@ function initRegistrationMap() {
     }
 }
 
-async function searchRegistrationAddress() {
+async function searchRegistrationAddress(forceRefresh = false) {
     const form = document.querySelector('.form-stack[data-account-type="business"]');
     if (!form) return;
     const address = form.querySelector('[data-registration-address]')?.value.trim();
     const cityId = form.querySelector('[data-city-select]')?.value;
     const districtId = form.querySelector('[data-district-select]')?.value;
-    if (!address || !cityId || !districtId || registrationManualKey === registrationAddressKey()) return;
-    const version = ++registrationLookupVersion;
-    const key = registrationAddressKey();
     const message = document.getElementById('registration-location-message');
-    if (message) message.textContent = 'Adres haritada aranıyor...';
+    if (!address || !cityId || !districtId) {
+        if (forceRefresh && message) message.textContent = 'Adresi tekrar bulmak için açık adres, il ve ilçe girin.';
+        return;
+    }
+    if (!forceRefresh && registrationManualKey === registrationAddressKey()) return;
+    const key = registrationAddressKey();
+    if (registrationLookupKey === key && registrationLookupPromise) return registrationLookupPromise;
+    const version = ++registrationLookupVersion;
+    const manualPinVersion = registrationManualPinVersion;
+    const retryButton = form.querySelector('[data-registration-retry-address]');
+    if (retryButton) retryButton.disabled = true;
+    if (message) message.textContent = 'Adres aranıyor…';
     const params = new URLSearchParams({ address, cityId, districtId });
+    if (forceRefresh) params.set('refresh', 'true');
     const lookup = (async () => {
         try {
-            const response = await fetch(`/api/businesses/geocode-preview?${params}`);
+            const response = await fetch(`/api/businesses/geocode-preview?${params}`, { cache: 'no-store' });
             const result = await response.json();
             if (version !== registrationLookupVersion || key !== registrationAddressKey() ||
-                registrationManualKey === key) return;
+                manualPinVersion !== registrationManualPinVersion) return;
             if (!response.ok) throw new Error(result.message || 'Adres aranamadı.');
             if (!result.location) {
-                if (message) message.textContent = geocodeFailureText(result.failure);
+                if (message) message.textContent = geocodeFailureText(result.failure) +
+                    (registrationMarker ? ' Mevcut pin korunuyor.' : '');
                 return;
             }
             const { latitude, longitude } = result.location;
             focusAddressPreview(registrationMap, result);
             registrationPlacePin(latitude, longitude, false, result.canSavePin);
+            registrationPinProof = result.canSavePin ? result.pinProof || null : null;
             registrationPinPrecision = result.precision;
             if (message) message.textContent = result.precision === 'building'
                 ? 'Adres konumu bulundu. Pini gerekirse işletmenizin tam konumuna taşıyabilirsiniz.'
@@ -2126,13 +2170,50 @@ async function searchRegistrationAddress() {
                         ? 'Sokak bulunamadı; yalnızca mahalle bulundu. Haritada işletmenizin tam noktasını seçin.'
                         : 'Sokak ve mahalle bulunamadı; yalnızca ilçe bulundu. Haritada işletmenizin tam noktasını seçin.';
         } catch (error) {
-            if (version === registrationLookupVersion && key === registrationAddressKey() && message)
-                message.textContent = error.message || 'Adres aranamadı. Haritadan pin seçin.';
+            if (version === registrationLookupVersion && key === registrationAddressKey() &&
+                manualPinVersion === registrationManualPinVersion && message)
+                message.textContent = (error.message || 'Adres aranamadı. Haritadan pin seçin.') +
+                    (registrationMarker ? ' Mevcut pin korunuyor.' : '');
         }
     })();
+    registrationLookupKey = key;
     registrationLookupPromise = lookup;
     await lookup;
-    if (registrationLookupPromise === lookup) registrationLookupPromise = null;
+    if (version === registrationLookupVersion && key === registrationAddressKey())
+        registrationResolvedKey = key;
+    if (registrationLookupPromise === lookup) {
+        registrationLookupPromise = null;
+        registrationLookupKey = null;
+        if (retryButton?.isConnected) retryButton.disabled = false;
+    }
+}
+
+async function prepareRegistrationPin() {
+    const key = registrationAddressKey();
+    const message = document.getElementById('registration-location-message');
+    if (registrationLookupKey === key && registrationLookupPromise) {
+        if (message) message.textContent = 'Adres araması tamamlanıyor; lütfen bekleyin...';
+        await registrationLookupPromise;
+    }
+    if (registrationManualKey === key && registrationPin) return;
+    if (!registrationPin && registrationResolvedKey !== key) {
+        if (message) message.textContent = 'Adres araması tamamlanıyor; lütfen bekleyin...';
+        await searchRegistrationAddress();
+    } else if (registrationPin && !registrationPinProof) {
+        if (message) message.textContent = 'Pin konumu doğrulanıyor; lütfen bekleyin...';
+        await searchRegistrationAddress();
+    }
+    if (key !== registrationAddressKey())
+        throw new Error('Adres arama sırasında değişti. Son adresi yeniden kaydedin.');
+    if (registrationPinPrecision === 'neighborhood' || registrationPinPrecision === 'district')
+        throw new Error('Yalnızca bölge bulundu. Kaydetmek için haritada işletmenizin tam noktasını seçin.');
+    if (registrationPin && !registrationPinProof)
+        throw new Error('Haritada görünen pin doğrulanamadı. Adresi yeniden arayın veya pini elle seçin.');
+    if (!registrationPin && message) {
+        const reason = message.textContent && !message.textContent.includes('tamamlanıyor')
+            ? message.textContent + ' ' : '';
+        message.textContent = reason + 'Hesap açılabilir; haritada görünmek için adresi düzeltin veya pin seçin.';
+    }
 }
 
 function collectRegistrationData() {
@@ -2141,15 +2222,24 @@ function collectRegistrationData() {
 
     const formAccountType = form.dataset.accountType;
     const accountType = formAccountType || "individual";
+    const visiblePin = accountType === 'business' && registrationPin && registrationMarker
+        ? registrationMarker.getLngLat() : null;
+    const markerMoved = visiblePin && registrationPin &&
+        (Math.abs(visiblePin.lat - registrationPin.latitude) > 0.0000001 ||
+            Math.abs(visiblePin.lng - registrationPin.longitude) > 0.0000001);
+    const manuallyPlaced = accountType === 'business' && !!registrationPin &&
+        (registrationManualKey === registrationAddressKey() || markerMoved);
 
     return {
         accountType: accountType,
         fullName: form.querySelector('[data-registration-fullname]')?.value,
         businessName: accountType === "business" ? form.querySelector('[data-registration-business-name]')?.value : null,
         address: accountType === "business" ? form.querySelector('[data-registration-address]')?.value : null,
-        latitude: accountType === "business" ? registrationPin?.latitude ?? null : null,
-        longitude: accountType === "business" ? registrationPin?.longitude ?? null : null,
-        manualPinSelected: accountType === "business" && registrationManualKey === registrationAddressKey() && !!registrationPin,
+        latitude: visiblePin?.lat ?? null,
+        longitude: visiblePin?.lng ?? null,
+        manualPinSelected: manuallyPlaced,
+        pinProof: accountType === "business" && !manuallyPlaced
+            ? registrationPinProof : null,
         categoryId: accountType === "business" ? (form.querySelector("[data-category-select]")?.value ? parseInt(form.querySelector("[data-category-select]").value) : null) : null,
         email: form.querySelector('input[type="email"]')?.value,
         password: form.querySelector('input[type="password"]')?.value,
@@ -2322,9 +2412,7 @@ function bindLoginButtons() {
                     });
                 } else {
                     if (document.querySelector('.form-stack')?.dataset.accountType === 'business') {
-                        if (registrationLookupPromise) await registrationLookupPromise;
-                        if (registrationPinPrecision === 'neighborhood' || registrationPinPrecision === 'district')
-                            throw new Error('Yalnızca bölge bulundu. Kaydetmek için haritada işletmenizin tam noktasını seçin.');
+                        await prepareRegistrationPin();
                     }
                     if (button.dataset.validateStep === "profile") {
                         window.registrationData = collectRegistrationData();
@@ -5300,6 +5388,7 @@ function bpPlacePin(lat, lng, manual, saveable = true) {
     document.getElementById('bp-lat').value = saveable ? lat : '';
     document.getElementById('bp-lng').value = saveable ? lng : '';
     if (manual) {
+        bpLookupVersion++;
         bpRememberManualPin();
         bpPinPrecision = 'manual';
         const message = document.getElementById('bp-address-error');
@@ -5606,8 +5695,10 @@ function bpToggleSection(sectionId) {
         requestAnimationFrame(() => {
             const addressSection = document.getElementById('bp-sec-address');
             if (!addressSection || addressSection.style.display !== 'block' || !addressSection.getClientRects().length) return;
-            if (!bpMap) bpInitMap(window._bpInitLat, window._bpInitLng);
-            else bpMap.resize();
+            if (!bpMap) {
+                bpInitMap(window._bpInitLat, window._bpInitLng);
+                if (window._bpInitLat == null || window._bpInitLng == null) bpSearchAddress();
+            } else bpMap.resize();
         });
     }
 }
@@ -5639,7 +5730,7 @@ async function bpLoadInitialData() {
 
         if (profileRes.status === 401 || businessRes.status === 401) {
             logout();
-            return;
+            return false;
         }
 
         const profile = await profileRes.json();
@@ -5742,6 +5833,7 @@ async function bpLoadInitialData() {
         window._bpInitLat = business.latitude;
         window._bpInitLng = business.longitude;
         bpToggleSection(window.activeBusinessProfileSection);
+        return true;
 
     } catch(e) {
         console.error("Error loading business profile:", e);
@@ -5751,6 +5843,7 @@ async function bpLoadInitialData() {
         } else {
             showToast("Veriler yüklenirken hata oluştu.");
         }
+        return false;
     }
 }
 
@@ -5925,16 +6018,25 @@ async function bpSaveAll(btn) {
     btn.style.opacity = "0.7";
 
     const errors = [];
+    let locationWarning = null;
 
     try {
-        if (bpLookupPromise) await bpLookupPromise;
+        if (bpLookupPromise && bpManualPinKey !== addressKeyAtStart) await bpLookupPromise;
         if (bpPinPrecision === 'neighborhood' || bpPinPrecision === 'district')
             throw new Error('Yalnızca bölge bulundu. Kaydetmek için haritada işletmenizin tam noktasını seçin.');
         // 1. Save Business Data before other writes so its revision stays authoritative.
         if (bpAddressKey() !== addressKeyAtStart)
             throw new Error('Adres kaydetme sırasında değişti. Son adresi yeniden kaydedin.');
-        const lat = document.getElementById("bp-lat").value;
-        const lng = document.getElementById("bp-lng").value;
+        const pin = bpMarker?.getLngLat();
+        const storedLat = document.getElementById("bp-lat").value;
+        const storedLng = document.getElementById("bp-lng").value;
+        const lat = pin && storedLat !== '' && storedLng !== '' ? pin.lat : storedLat;
+        const lng = pin && storedLat !== '' && storedLng !== '' ? pin.lng : storedLng;
+        const markerMoved = pin && storedLat !== '' && storedLng !== '' &&
+            (Math.abs(pin.lat - Number(storedLat)) > 0.0000001 ||
+                Math.abs(pin.lng - Number(storedLng)) > 0.0000001);
+        const manualPinSelected = !!lat && !!lng &&
+            (bpManualPinKey === addressKeyAtStart || markerMoved);
         const businessPayload = {
             name: document.getElementById("bp-name").value || null,
             categoryId: parseInt(document.getElementById("bp-category").value) || null,
@@ -5945,7 +6047,7 @@ async function bpSaveAll(btn) {
             address: document.getElementById("bp-address").value || null,
             latitude: lat ? parseFloat(lat) : null,
             longitude: lng ? parseFloat(lng) : null,
-            manualPinSelected: bpManualPinKey === addressKeyAtStart && !!lat && !!lng,
+            manualPinSelected,
             expectedUpdatedAt: bpLoadedUpdatedAt,
             openTime: document.getElementById("bp-open").value || null,
             closeTime: document.getElementById("bp-close").value || null
@@ -5968,7 +6070,17 @@ async function bpSaveAll(btn) {
         } else {
             const saved = await bRes.json();
             bpLoadedUpdatedAt = saved.updatedAt;
+            if (manualPinSelected &&
+                (Math.abs(Number(saved.latitude) - Number(lat)) > 0.000001 ||
+                 Math.abs(Number(saved.longitude) - Number(lng)) > 0.000001))
+                throw new Error('Harita pini kaydedilemedi. İşletme konumunu yeniden yükleyip tekrar deneyin.');
+            document.getElementById('bp-lat').value = saved.latitude ?? '';
+            document.getElementById('bp-lng').value = saved.longitude ?? '';
+            window._bpInitLat = saved.latitude;
+            window._bpInitLng = saved.longitude;
+            if (window.yerbulMapState) window.yerbulMapState.categoryBusinesses = null;
             if (saved.locationWarning) {
+                locationWarning = saved.locationWarning;
                 const addressError = document.getElementById('bp-address-error');
                 if (addressError) { addressError.textContent = saved.locationWarning; addressError.style.display = 'block'; }
                 alert(uiSource(saved.locationWarning));
@@ -6040,10 +6152,16 @@ async function bpSaveAll(btn) {
             showToast('Adres kaydetme sırasında değişti. Son adresi yeniden kaydedin.');
             return;
         }
-        showToast("İşletme bilgileriniz güncellendi.");
-        
         // Reload to resync with DB
-        await bpLoadInitialData();
+        if (!await bpLoadInitialData()) {
+            showToast('İşletme kaydedildi, ancak profil yeniden yüklenemedi. Sayfayı yenileyin.');
+            return;
+        }
+        if (locationWarning) {
+            showToast(locationWarning);
+            return;
+        }
+        showToast("İşletme bilgileriniz güncellendi.");
 
     } catch (e) {
         console.error("Save error:", e);
