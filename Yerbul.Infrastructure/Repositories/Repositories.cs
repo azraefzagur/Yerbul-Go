@@ -537,9 +537,23 @@ public class CampaignRepository : ICampaignRepository {
         await conn.ExecuteAsync(sql, campaign);
     }
 
-    public async Task DeleteAsync(int id) {
+    public async Task<bool> DeleteAsync(int id, int businessId) {
         using var conn = _factory.CreateConnection();
-        await conn.ExecuteAsync("DELETE FROM Campaigns WHERE Id = @Id", new { Id = id });
+        conn.Open();
+        using var transaction = conn.BeginTransaction();
+        var target = await conn.QuerySingleOrDefaultAsync<int?>(
+            "SELECT Id FROM Campaigns WITH (UPDLOCK, HOLDLOCK) WHERE Id = @Id AND BusinessId = @BusinessId",
+            new { Id = id, BusinessId = businessId }, transaction);
+        if (target is null) return false;
+
+        await conn.ExecuteAsync("DELETE FROM Favorites WHERE CampaignId = @Id", new { Id = id }, transaction);
+        await conn.ExecuteAsync("UPDATE Notifications SET CampaignId = NULL WHERE CampaignId = @Id", new { Id = id }, transaction);
+        var deleted = await conn.ExecuteAsync(
+            "DELETE FROM Campaigns WHERE Id = @Id AND BusinessId = @BusinessId",
+            new { Id = id, BusinessId = businessId }, transaction);
+        if (deleted != 1) return false;
+        transaction.Commit();
+        return true;
     }
 }
 
