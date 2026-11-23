@@ -1,0 +1,29 @@
+{
+  "common": {
+    "save": "Save",
+    "cancel": "Cancel"
+  },
+  "language": {
+    "tr": "Turkish",
+    "en": "English",
+    "ar": "Arabic"
+  },
+  "topbar": {
+    "signIn": "Sign in",
+    "signOut": "Sign out",
+    "selectLanguage": "Choose language",
+    "languageButton": "Language: {language}",
+    "selectTheme": "Choose theme",
+    "themeTitle": {
+      "light": "Theme: Light",
+      "dark": "Theme: Dark",
+      "system": "Theme: System"
+    },
+    "theme": {
+      "light": "Light",
+      "dark": "Dark",
+      "system": "System"
+    },
+    "languageLoadError": "Could not load the language. Please try again."
+  }
+}

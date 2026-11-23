@@ -1,0 +1,25 @@
+# İşletme adresi çözümleme
+
+Uygulama varsayılan olarak Nominatim kullanır. Türkiye'deki bazı bina numaraları OSM verisinde bulunmadığından, kesin bina eşleşmesi alamadığında koordinat kaydetmez.
+
+OpenCage Geocoding API kullanılacaksa [OpenCage hesabından](https://opencagedata.com/users/sign_up) bir API anahtarı oluşturun. Yerel geliştirmede `Yerbul.Web` projesi için .NET user-secrets kullanın. Projede `UserSecretsId` tanımlıdır; `dotnet user-secrets init` komutunu yeniden çalıştırmayın.
+
+PowerShell'de, depo kökünden:
+
+```powershell
+$secret = Read-Host 'OpenCage API key' -AsSecureString
+$bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
+try {
+    $key = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
+    @{ 'Geocoding:OpenCageApiKey' = $key } | ConvertTo-Json -Compress | dotnet user-secrets set --project .\Yerbul.Web\Yerbul.Web.csproj
+} finally {
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+    Remove-Variable key, secret -ErrorAction SilentlyContinue
+}
+```
+
+Bu komut anahtarı proje dışındaki kullanıcı profiline yazar ve değeri komut geçmişine koymaz. `dotnet user-secrets list` değeri ekrana basar; doğrularken anahtarı kimseyle paylaşmayın. Uygulamayı `Development` ortamında yeniden başlatın. `WebApplication.CreateBuilder()` bu ortamda user-secrets değerlerini otomatik yükler. OpenCage etkin olduğunda kayıt akışı doğrudan bu sağlayıcıyı kullanır; aynı adresi önce Nominatim'de tekrar aramaz. Diğer ortamlar için sunucuda `Geocoding__OpenCageApiKey` ortam değişkeni kullanılabilir.
+
+OpenCage yanıtından koordinat yalnızca bina türü, tam bina numarası (ör. `2/A`, yalnızca `2` değil), sokak, mahalle, ilçe ve il eşleşirse alınır. Yol, mahalle veya şehir sonucu işletme koordinatı sayılmaz. Sağlayıcının da bina kaydı yoksa işletme adresi kaydedilir, koordinat boş kalır; isteğe bağlı pin seçimi kullanılabilir.
+
+OpenCage anahtarı gerekir. Ücretsiz plan yalnızca deneme içindir; sürekli kullanım için sağlayıcının uygun planını seçin. Sağlayıcı sonuçların kalıcı saklanmasına izin verir; dönen verinin kaynak lisanslarına ve atıf koşullarına uyun. API anahtarı olmadan bu belirli adreste OpenCage sonucunun bina düzeyinde olup olmadığı doğrulanamaz.

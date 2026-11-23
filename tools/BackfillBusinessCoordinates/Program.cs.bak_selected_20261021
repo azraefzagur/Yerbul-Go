@@ -1,0 +1,92 @@
+using Dapper;
+using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
+using Yerbul.Web.Services;
+
+var connectionString = Environment.GetEnvironmentVariable("YERBUL_BACKFILL_CONNECTION");
+if (string.IsNullOrWhiteSpace(connectionString))
+{
+    Console.Error.WriteLine("YERBUL_BACKFILL_CONNECTION is required. No changes made.");
+    return 1;
+}
+var apply = args.Contains("--apply", StringComparer.OrdinalIgnoreCase);
+await using var connection = new SqlConnection(connectionString);
+await connection.OpenAsync();
+const string pendingSql = @"
+SELECT b.Id, b.Address, b.UpdatedAt, c.Name AS City, d.Name AS District, n.Name AS Neighborhood
+FROM Businesses b
+LEFT JOIN Cities c ON c.Id = b.CityId
+LEFT JOIN Districts d ON d.Id = b.DistrictId
+LEFT JOIN Neighborhoods n ON n.Id = b.NeighborhoodId
+WHERE b.Address IS NOT NULL AND LEN(LTRIM(RTRIM(b.Address))) > 0
+  AND b.Latitude IS NULL AND b.Longitude IS NULL
+ORDER BY b.Id";
+var pending = (await connection.QueryAsync<PendingBusiness>(pendingSql)).ToList();
+var partial = await connection.ExecuteScalarAsync<int>(@"
+SELECT COUNT(*) FROM Businesses WHERE Address IS NOT NULL AND LEN(LTRIM(RTRIM(Address))) > 0
+  AND ((Latitude IS NULL AND Longitude IS NOT NULL) OR (Latitude IS NOT NULL AND Longitude IS NULL))");
+Console.WriteLine($"Missing both coordinates: {pending.Count}. Partial coordinates for manual review: {partial}.");
+Console.WriteLine("IDs (first 50): " + string.Join(", ", pending.Take(50).Select(item => item.Id)));
+if (!apply)
+{
+    Console.WriteLine("Preview only. No geocoding requests or writes were made.");
+    return 0;
+}
+var expectedText = args.FirstOrDefault(arg => arg.StartsWith("--expected-count=", StringComparison.OrdinalIgnoreCase))?
+    .Split('=', 2)[1];
+if (!int.TryParse(expectedText, out var expectedCount) || expectedCount != pending.Count)
+{
+    Console.Error.WriteLine("--apply requires --expected-count=<exact preview count>. No changes made.");
+    return 1;
+}
+var endpoint = Environment.GetEnvironmentVariable("YERBUL_GEOCODER_ENDPOINT");
+if (string.IsNullOrWhiteSpace(endpoint) || endpoint.Contains("nominatim.openstreetmap.org", StringComparison.OrdinalIgnoreCase))
+{
+    Console.Error.WriteLine("Bulk work requires YERBUL_GEOCODER_ENDPOINT pointing to an approved or self-hosted Nominatim-compatible service. No changes made.");
+    return 1;
+}
+var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+{
+    ["Geocoding:Endpoint"] = endpoint,
+    ["Geocoding:UserAgent"] = Environment.GetEnvironmentVariable("YERBUL_GEOCODER_USER_AGENT")
+}).Build();
+using var http = new HttpClient();
+using var cache = new MemoryCache(new MemoryCacheOptions());
+var geocoder = new BusinessAddressGeocoder(http, cache, configuration);
+var updated = 0;
+var skipped = 0;
+foreach (var business in pending)
+{
+    var outcome = await geocoder.GeocodeAsync(new BusinessAddress(
+        business.Address, business.City, business.District, business.Neighborhood), CancellationToken.None);
+    if (outcome.Location is null)
+    {
+        skipped++;
+        Console.WriteLine($"{business.Id}: skipped ({outcome.Failure})");
+        continue;
+    }
+    var affected = await connection.ExecuteAsync(@"
+UPDATE Businesses SET Latitude = @Latitude, Longitude = @Longitude, UpdatedAt = GETUTCDATE()
+WHERE Id = @Id AND Address = @Address AND UpdatedAt = @UpdatedAt
+  AND Latitude IS NULL AND Longitude IS NULL", new
+    {
+        business.Id, business.Address, business.UpdatedAt,
+        outcome.Location.Latitude, outcome.Location.Longitude
+    });
+    if (affected == 1) updated++;
+    else skipped++;
+    Console.WriteLine($"{business.Id}: {(affected == 1 ? "updated" : "changed since preview; skipped")}");
+}
+Console.WriteLine($"Updated: {updated}; skipped: {skipped}. Rerunning previews only remaining rows.");
+return 0;
+
+public sealed class PendingBusiness
+{
+    public int Id { get; set; }
+    public string Address { get; set; } = "";
+    public DateTime UpdatedAt { get; set; }
+    public string? City { get; set; }
+    public string? District { get; set; }
+    public string? Neighborhood { get; set; }
+}

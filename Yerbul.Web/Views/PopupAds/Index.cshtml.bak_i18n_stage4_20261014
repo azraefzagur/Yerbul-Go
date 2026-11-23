@@ -1,0 +1,12 @@
+@{
+    ViewData["Title"] = "Popup Reklam Yönetimi";
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+}
+
+<div class="admin-page-header">
+    <h1>Popup Reklam Yönetimi</h1>
+    <p>Popup reklam yönetimi bu sürümde kullanılamıyor.</p>
+</div>
+<div class="admin-card">
+    <p>Bu ekranda şu anda işlem yapılamaz.</p>
+</div>

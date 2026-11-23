@@ -1,0 +1,126 @@
+using Dapper;
+using Yerbul.Infrastructure.Data;
+
+namespace Yerbul.Infrastructure.Repositories;
+
+public interface IYeriRecommendationRepository
+{
+    Task<IReadOnlyList<YeriRecommendation>> SearchAsync(
+        string? categoryTerm, string? productTerm, bool campaignOnly, CancellationToken cancellationToken);
+}
+
+public sealed class YeriRecommendation
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public int? CategoryId { get; set; }
+    public string? Category { get; set; }
+    public string? CoverImagePath { get; set; }
+    public decimal? Latitude { get; set; }
+    public decimal? Longitude { get; set; }
+    public string? MatchedProductName { get; set; }
+    public decimal? MatchedProductPrice { get; set; }
+    public int? CampaignId { get; set; }
+    public string? CampaignTitle { get; set; }
+    public int? CampaignFixedPrice { get; set; }
+    public bool HasCampaign => CampaignId.HasValue;
+}
+
+public sealed class YeriRecommendationRepository : IYeriRecommendationRepository
+{
+    private readonly IDbConnectionFactory _factory;
+    private const int ResultLimit = 8;
+
+    public YeriRecommendationRepository(IDbConnectionFactory factory) => _factory = factory;
+
+    public async Task<IReadOnlyList<YeriRecommendation>> SearchAsync(
+        string? categoryTerm, string? productTerm, bool campaignOnly, CancellationToken cancellationToken)
+    {
+        categoryTerm = categoryTerm?.Trim();
+        productTerm = productTerm?.Trim();
+        if (string.IsNullOrEmpty(categoryTerm)) categoryTerm = null;
+        if (string.IsNullOrEmpty(productTerm)) productTerm = null;
+        if (categoryTerm is null && productTerm is null && !campaignOnly)
+            return Array.Empty<YeriRecommendation>();
+
+        // Campaign dates and HH:mm windows represent local business time in this Turkey-focused app.
+        var zone = GetCampaignTimeZone();
+        var localNow = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone);
+        var today = localNow.Date;
+        var clock = new TimeSpan(localNow.Hour, localNow.Minute, 0);
+
+        const string sql = @"
+SELECT TOP (@Limit)
+    b.Id, b.Name, b.CategoryId, cat.Name AS Category,
+    b.CoverImagePath, b.Latitude, b.Longitude,
+    item.Name AS MatchedProductName, item.Price AS MatchedProductPrice,
+    campaign.Id AS CampaignId, campaign.Title AS CampaignTitle,
+    campaign.FixedPrice AS CampaignFixedPrice
+FROM Businesses b
+LEFT JOIN Categories cat ON cat.Id = b.CategoryId AND cat.IsActive = 1
+OUTER APPLY (
+    SELECT TOP (1) mi.Name, mi.Price
+    FROM MenuItems mi
+    INNER JOIN MenuCategories mc ON mc.Id = mi.CategoryId AND mc.BusinessId = b.Id AND mc.IsActive = 1
+    WHERE @ProductTerm IS NOT NULL AND mi.BusinessId = b.Id AND mi.IsActive = 1
+      AND CHARINDEX(@ProductTerm COLLATE Turkish_100_CI_AI, mi.Name COLLATE Turkish_100_CI_AI) > 0
+    ORDER BY mi.Name, mi.Id
+) item
+OUTER APPLY (
+    SELECT TOP (1) c.Id, c.Title, c.FixedPrice
+    FROM Campaigns c
+    WHERE c.BusinessId = b.Id AND c.Status = N'published' AND c.IsActive = 1
+      AND c.StartDate <= @Today AND c.EndDate >= @Today AND c.StartDate <= c.EndDate
+      AND (c.StartTime IS NULL OR
+           (DATALENGTH(c.StartTime) = 10 AND c.StartTime COLLATE Latin1_General_BIN2 LIKE N'[0-2][0-9]:[0-5][0-9]'
+            AND TRY_CONVERT(time(0), c.StartTime) IS NOT NULL))
+      AND (c.EndTime IS NULL OR
+           (DATALENGTH(c.EndTime) = 10 AND c.EndTime COLLATE Latin1_General_BIN2 LIKE N'[0-2][0-9]:[0-5][0-9]'
+            AND TRY_CONVERT(time(0), c.EndTime) IS NOT NULL))
+      AND COALESCE(TRY_CONVERT(time(0), c.StartTime), CONVERT(time(0), '00:00'))
+          <= COALESCE(TRY_CONVERT(time(0), c.EndTime), CONVERT(time(0), '23:59'))
+      AND @Clock >= COALESCE(TRY_CONVERT(time(0), c.StartTime), CONVERT(time(0), '00:00'))
+      AND @Clock <= COALESCE(TRY_CONVERT(time(0), c.EndTime), CONVERT(time(0), '23:59'))
+    ORDER BY c.EndDate, c.Id
+) campaign
+WHERE b.IsActive = 1 AND b.IsApproved = 1
+  AND (@CategoryTerm IS NULL OR
+       CHARINDEX(@CategoryTerm COLLATE Turkish_100_CI_AI, b.Name COLLATE Turkish_100_CI_AI) > 0 OR
+       CHARINDEX(@CategoryTerm COLLATE Turkish_100_CI_AI, cat.Name COLLATE Turkish_100_CI_AI) > 0 OR
+       (@CategoryAlias IS NOT NULL AND CHARINDEX(@CategoryAlias COLLATE Turkish_100_CI_AI, cat.Name COLLATE Turkish_100_CI_AI) > 0))
+  AND (@ProductTerm IS NULL OR item.Name IS NOT NULL)
+  AND (@CampaignOnly = 0 OR campaign.Id IS NOT NULL)
+ORDER BY
+    CASE WHEN @CategoryTerm IS NOT NULL AND
+              CHARINDEX(@CategoryTerm COLLATE Turkish_100_CI_AI, b.Name COLLATE Turkish_100_CI_AI) > 0 THEN 0 ELSE 1 END,
+    b.Name, b.Id;";
+
+        using var connection = _factory.CreateConnection();
+        var rows = await connection.QueryAsync<YeriRecommendation>(new CommandDefinition(sql,
+            new
+            {
+                Limit = ResultLimit,
+                CategoryTerm = categoryTerm,
+                CategoryAlias = CategoryAlias(categoryTerm),
+                ProductTerm = productTerm,
+                CampaignOnly = campaignOnly,
+                Today = today,
+                Clock = clock
+            }, cancellationToken: cancellationToken));
+        return rows.ToList();
+    }
+
+    private static string? CategoryAlias(string? term) => term?.ToLowerInvariant() switch
+    {
+        "cafe" or "café" or "cafes" or "coffee shop" or "coffee shops" or "مقهى" or "مقاهي" => "kafe",
+        "restaurant" or "restaurants" or "مطعم" or "مطاعم" => "restoran",
+        "grocery" or "grocery store" or "supermarket" or "سوبرماركت" or "بقالة" or "متجر" => "market",
+        _ => null
+    };
+
+    private static TimeZoneInfo GetCampaignTimeZone()
+    {
+        try { return TimeZoneInfo.FindSystemTimeZoneById("Europe/Istanbul"); }
+        catch (TimeZoneNotFoundException) { return TimeZoneInfo.FindSystemTimeZoneById("Turkey Standard Time"); }
+    }
+}

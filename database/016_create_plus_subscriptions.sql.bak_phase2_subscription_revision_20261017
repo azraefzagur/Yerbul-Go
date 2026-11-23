@@ -1,0 +1,82 @@
+-- AŞAMA 2: schema only. Review and back up the real database before running.
+-- No plan or subscription rows are seeded. Existing Businesses/Payments rows are untouched.
+-- Requires dbo.Businesses(Id) and dbo.Users(Id), SQL Server filtered indexes, and CREATE TABLE permissions.
+SET XACT_ABORT ON;
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    IF OBJECT_ID(N'dbo.Businesses', N'U') IS NULL OR OBJECT_ID(N'dbo.Users', N'U') IS NULL
+        THROW 51020, 'Businesses and Users tables are required.', 1;
+
+    IF OBJECT_ID(N'dbo.SubscriptionPlans') IS NOT NULL
+       OR OBJECT_ID(N'dbo.BusinessSubscriptions') IS NOT NULL
+       OR OBJECT_ID(N'dbo.SubscriptionAudit') IS NOT NULL
+        THROW 51021, 'A subscription table already exists; inspect its schema before applying this migration.', 1;
+
+    CREATE TABLE dbo.SubscriptionPlans (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SubscriptionPlans PRIMARY KEY,
+        Code NVARCHAR(40) NOT NULL,
+        Name NVARCHAR(100) NOT NULL,
+        IsActive BIT NOT NULL CONSTRAINT DF_SubscriptionPlans_IsActive DEFAULT (1),
+        CreatedAtUtc DATETIME2(7) NOT NULL CONSTRAINT DF_SubscriptionPlans_CreatedAtUtc DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT CK_SubscriptionPlans_Code CHECK (LEN(LTRIM(RTRIM(Code))) > 0),
+        CONSTRAINT CK_SubscriptionPlans_Name CHECK (LEN(LTRIM(RTRIM(Name))) > 0)
+    );
+    CREATE UNIQUE INDEX UX_SubscriptionPlans_Code ON dbo.SubscriptionPlans(Code);
+
+    CREATE TABLE dbo.BusinessSubscriptions (
+        Id BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_BusinessSubscriptions PRIMARY KEY,
+        BusinessId INT NOT NULL,
+        PlanId INT NOT NULL,
+        Status NVARCHAR(20) NOT NULL,
+        StartsAtUtc DATETIME2(7) NOT NULL,
+        ExpiresAtUtc DATETIME2(7) NOT NULL,
+        CancelledAtUtc DATETIME2(7) NULL,
+        PaymentProvider NVARCHAR(50) NULL,
+        ExternalSubscriptionId NVARCHAR(200) NULL,
+        CreatedAtUtc DATETIME2(7) NOT NULL CONSTRAINT DF_BusinessSubscriptions_CreatedAtUtc DEFAULT SYSUTCDATETIME(),
+        UpdatedAtUtc DATETIME2(7) NOT NULL CONSTRAINT DF_BusinessSubscriptions_UpdatedAtUtc DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT FK_BusinessSubscriptions_Businesses FOREIGN KEY (BusinessId) REFERENCES dbo.Businesses(Id),
+        CONSTRAINT FK_BusinessSubscriptions_Plans FOREIGN KEY (PlanId) REFERENCES dbo.SubscriptionPlans(Id),
+        CONSTRAINT CK_BusinessSubscriptions_Status CHECK (Status IN (N'pending', N'active', N'cancelled', N'expired')),
+        CONSTRAINT CK_BusinessSubscriptions_Dates CHECK (StartsAtUtc < ExpiresAtUtc),
+        CONSTRAINT CK_BusinessSubscriptions_ProviderRef CHECK (
+            (PaymentProvider IS NULL AND ExternalSubscriptionId IS NULL) OR
+            (PaymentProvider IS NOT NULL AND ExternalSubscriptionId IS NOT NULL AND
+             LEN(LTRIM(RTRIM(PaymentProvider))) > 0 AND LEN(LTRIM(RTRIM(ExternalSubscriptionId))) > 0))
+    );
+    -- Stricter than interval overlap: at most one active row per business, including future-dated rows.
+    -- Future renewals remain pending until the old row leaves active status in one transaction.
+    CREATE UNIQUE INDEX UX_BusinessSubscriptions_OneActivePerBusiness
+        ON dbo.BusinessSubscriptions(BusinessId) WHERE Status = N'active';
+    CREATE INDEX IX_BusinessSubscriptions_BusinessHistory
+        ON dbo.BusinessSubscriptions(BusinessId, CreatedAtUtc DESC);
+    CREATE INDEX IX_BusinessSubscriptions_PlanId ON dbo.BusinessSubscriptions(PlanId);
+    CREATE UNIQUE INDEX UX_BusinessSubscriptions_ExternalReference
+        ON dbo.BusinessSubscriptions(PaymentProvider, ExternalSubscriptionId)
+        WHERE PaymentProvider IS NOT NULL AND ExternalSubscriptionId IS NOT NULL;
+
+    CREATE TABLE dbo.SubscriptionAudit (
+        Id BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_SubscriptionAudit PRIMARY KEY,
+        BusinessSubscriptionId BIGINT NOT NULL,
+        Action NVARCHAR(60) NOT NULL,
+        PerformedByUserId INT NULL,
+        Reason NVARCHAR(1000) NULL,
+        CreatedAtUtc DATETIME2(7) NOT NULL CONSTRAINT DF_SubscriptionAudit_CreatedAtUtc DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT FK_SubscriptionAudit_Subscription FOREIGN KEY (BusinessSubscriptionId)
+            REFERENCES dbo.BusinessSubscriptions(Id),
+        CONSTRAINT FK_SubscriptionAudit_User FOREIGN KEY (PerformedByUserId) REFERENCES dbo.Users(Id),
+        CONSTRAINT CK_SubscriptionAudit_Action CHECK (LEN(LTRIM(RTRIM(Action))) > 0)
+    );
+    CREATE INDEX IX_SubscriptionAudit_SubscriptionCreated
+        ON dbo.SubscriptionAudit(BusinessSubscriptionId, CreatedAtUtc DESC);
+    CREATE INDEX IX_SubscriptionAudit_PerformedByUserId
+        ON dbo.SubscriptionAudit(PerformedByUserId) WHERE PerformedByUserId IS NOT NULL;
+
+    COMMIT TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+    THROW;
+END CATCH;

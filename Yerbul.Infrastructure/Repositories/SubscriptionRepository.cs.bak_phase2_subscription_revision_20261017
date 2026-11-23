@@ -1,0 +1,42 @@
+using Dapper;
+using Yerbul.Domain.Entities;
+using Yerbul.Domain.Interfaces;
+using Yerbul.Infrastructure.Data;
+
+namespace Yerbul.Infrastructure.Repositories;
+
+public sealed class SubscriptionRepository : ISubscriptionRepository
+{
+    private readonly IDbConnectionFactory _factory;
+
+    public SubscriptionRepository(IDbConnectionFactory factory) => _factory = factory;
+
+    public async Task<BusinessSubscriptionEntitlementSnapshot?> GetEntitlementSnapshotAsync(
+        int businessId,
+        CancellationToken cancellationToken = default)
+    {
+        if (businessId <= 0) return null;
+
+        const string sql = """
+            SELECT b.Id AS BusinessId,
+                   b.IsActive AS BusinessIsActive,
+                   b.IsApproved AS BusinessIsApproved,
+                   s.Id AS BusinessSubscriptionId,
+                   s.Status AS SubscriptionStatus,
+                   s.StartsAtUtc,
+                   s.ExpiresAtUtc,
+                   s.CancelledAtUtc,
+                   p.Code AS PlanCode,
+                   p.IsActive AS PlanIsActive
+            FROM dbo.Businesses AS b
+            LEFT JOIN dbo.BusinessSubscriptions AS s
+                ON s.BusinessId = b.Id AND s.Status = N'active'
+            LEFT JOIN dbo.SubscriptionPlans AS p ON p.Id = s.PlanId
+            WHERE b.Id = @BusinessId;
+            """;
+
+        using var connection = _factory.CreateConnection();
+        return await connection.QuerySingleOrDefaultAsync<BusinessSubscriptionEntitlementSnapshot>(
+            new CommandDefinition(sql, new { BusinessId = businessId }, cancellationToken: cancellationToken));
+    }
+}

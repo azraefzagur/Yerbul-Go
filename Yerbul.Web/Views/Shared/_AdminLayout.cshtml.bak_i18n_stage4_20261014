@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] - Yerbul Yönetim Paneli</title>
+    <script>
+        (function () {
+            try {
+                const pref = localStorage.getItem('yerbul_theme') || 'system';
+                const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+                const theme = pref === 'system' ? (dark ? 'dark' : 'light') : pref;
+                document.documentElement.setAttribute('data-theme', theme);
+                document.documentElement.style.colorScheme = theme;
+            } catch (_) { document.documentElement.setAttribute('data-theme', 'light'); }
+        })();
+    </script>
+    <link rel="stylesheet" href="/css/admin-style.css" />
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+</head>
+<body class="admin-body">
+    <div class="admin-wrapper">
+        <aside class="admin-sidebar" aria-label="Yönetim menüsü">
+            <a class="admin-brand" href="/admin">YerBul<span>Go</span><small>Yönetim</small></a>
+            <nav class="admin-nav">
+                <a class="@(ViewData["AdminSection"]?.ToString() == "dashboard" ? "active" : "")" href="/admin">Genel Bakış</a>
+                <a class="@(ViewData["AdminSection"]?.ToString() == "businesses" ? "active" : "")" href="/admin/businesses">İşletme Başvuruları</a>
+            </nav>
+        </aside>
+        <div class="admin-main">
+            <header class="admin-topbar">
+                <strong>YerBulGo Yönetim Paneli</strong>
+                <div class="admin-topbar-actions">
+                    <button type="button" id="admin-theme-toggle" class="admin-ghost-button" aria-label="Temayı değiştir">Tema</button>
+                    <button type="button" id="admin-logout" class="admin-ghost-button">Çıkış Yap</button>
+                </div>
+            </header>
+            <main class="admin-content">
+                @if (TempData["SuccessMessage"] != null) { <div class="admin-alert success" role="status">@TempData["SuccessMessage"]</div> }
+                @if (TempData["ErrorMessage"] != null) { <div class="admin-alert error" role="alert">@TempData["ErrorMessage"]</div> }
+                @RenderBody()
+            </main>
+        </div>
+    </div>
+
+    <script src="/js/admin-app.js"></script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

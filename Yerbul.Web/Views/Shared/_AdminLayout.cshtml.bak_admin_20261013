@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] - Yerbul Yönetim Paneli</title>
+    <!-- Modern Admin Tema Stilleri -->
+    <link rel="stylesheet" href="~/css/admin-style.css" asp-append-version="true" />
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+</head>
+<body class="admin-body">
+    <div class="admin-wrapper">
+        
+        <!-- Kenar Çubuğu (Sidebar) -->
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <h2>Yerbul Admin</h2>
+            </div>
+            <ul class="sidebar-menu">
+                <li><a href="/Admin/Dashboard" class="active">📊 Dashboard</a></li>
+                <li><a href="/Admin/Businesses">🏢 İşletme Onayları</a></li>
+                <li><a href="/Admin/Reviews">⭐ Yorum Yönetimi</a></li>
+                <li><a href="/Admin/Campaigns">🏷 Kampanyalar</a></li>
+                <li><a href="/Admin/PopupAds">🪟 Popup Reklamlar</a></li>
+                <li><a href="/Admin/Translations">🌐 Çeviri Kuyruğu</a></li>
+                <li><a href="/Admin/Settings">⚙️ Ayarlar</a></li>
+            </ul>
+        </aside>
+
+        <!-- Ana İçerik Alanı -->
+        <div class="main-content">
+            <header class="topbar">
+                <div class="topbar-search">
+                    <input type="text" placeholder="Ara..." />
+                </div>
+                <div class="topbar-user">
+                    <span>Hoşgeldiniz, Admin</span>
+                    <a href="/api/auth/logout" class="btn-logout">Çıkış Yap</a>
+                </div>
+            </header>
+
+            <main class="content-body">
+                @if (TempData["SuccessMessage"] != null)
+                {
+                    <div class="alert alert-success">@TempData["SuccessMessage"]</div>
+                }
+                
+                @RenderBody()
+            </main>
+        </div>
+        
+    </div>
+
+    <script src="~/js/admin-app.js" asp-append-version="true"></script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>
