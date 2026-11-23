@@ -1,5 +1,6 @@
 using Dapper;
 using System.Text.Json.Serialization;
+using Yerbul.Domain;
 using Yerbul.Infrastructure.Data;
 
 namespace Yerbul.Infrastructure.Repositories;
@@ -70,7 +71,7 @@ public sealed class YeriRecommendationRepository : IYeriRecommendationRepository
         if (maxDistanceKm is <= 0 or > 100) return Array.Empty<YeriRecommendation>();
 
         // Campaign dates and HH:mm windows represent local business time in this Turkey-focused app.
-        var zone = GetCampaignTimeZone();
+        var zone = TurkeyClock.TimeZone;
         var localNow = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone);
         var today = localNow.Date;
         var clock = new TimeSpan(localNow.Hour, localNow.Minute, 0);
@@ -197,9 +198,4 @@ ORDER BY
         _ => null
     };
 
-    private static TimeZoneInfo GetCampaignTimeZone()
-    {
-        try { return TimeZoneInfo.FindSystemTimeZoneById("Europe/Istanbul"); }
-        catch (TimeZoneNotFoundException) { return TimeZoneInfo.FindSystemTimeZoneById("Turkey Standard Time"); }
-    }
 }

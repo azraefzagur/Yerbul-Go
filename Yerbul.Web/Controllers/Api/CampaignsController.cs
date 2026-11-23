@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Yerbul.Infrastructure.Data;
 using Yerbul.Domain.Interfaces;
 using Yerbul.Domain.Entities;
+using Yerbul.Domain;
 using Yerbul.Application.Services;
 using Dapper;
 
@@ -87,16 +88,14 @@ public class CampaignsController : ControllerBase
             FROM Campaigns c
             JOIN Businesses b ON c.BusinessId = b.Id
             LEFT JOIN Categories cat ON b.CategoryId = cat.Id
-            WHERE c.Status = 'published' AND c.IsActive = 1
-              AND c.StartDate <= CAST(GETUTCDATE() AS DATE)
-              AND c.EndDate >= CAST(GETUTCDATE() AS DATE)";
+            WHERE " + CampaignVisibilitySql.Predicate;
 
         if (!string.IsNullOrEmpty(category) && category != "Tümü")
         {
             sql += " AND cat.Name = @Category";
         }
 
-        var campaigns = await connection.QueryAsync<CampaignDto>(sql, new { Category = category });
+        var campaigns = await connection.QueryAsync<CampaignDto>(sql, new { Category = category, Today = TurkeyClock.Today() });
         
         return Ok(campaigns);
     }
@@ -110,7 +109,7 @@ public class CampaignsController : ControllerBase
 
         var campaigns = await _campaignRepository.GetByBusinessIdAsync(businessId.Value);
 
-        var today = DateTime.UtcNow.Date;
+        var today = TurkeyClock.Today();
         var result = campaigns.Select(c => {
             return new {
                 c.Id, c.BusinessId, c.Title, c.Description,

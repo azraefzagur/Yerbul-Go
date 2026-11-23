@@ -1,5 +1,6 @@
 using System.Data;
 using Dapper;
+using Yerbul.Domain;
 using Yerbul.Domain.Entities;
 using Yerbul.Domain.Interfaces;
 using Yerbul.Infrastructure.Data;
@@ -485,8 +486,10 @@ public class CampaignRepository : ICampaignRepository {
 
     public async Task<IEnumerable<Campaign>> GetActiveCampaignsAsync() {
         using var conn = _factory.CreateConnection();
-        var sql = "SELECT * FROM Campaigns WHERE Status = 'published' AND IsActive = 1 AND StartDate <= CAST(GETUTCDATE() AS DATE) AND EndDate >= CAST(GETUTCDATE() AS DATE) ORDER BY CreatedAt DESC";
-        return await conn.QueryAsync<Campaign>(sql);
+        var sql = @"SELECT c.* FROM Campaigns c
+                    JOIN Businesses b ON b.Id = c.BusinessId
+                    WHERE " + CampaignVisibilitySql.Predicate + " ORDER BY c.CreatedAt DESC";
+        return await conn.QueryAsync<Campaign>(sql, new { Today = TurkeyClock.Today() });
     }
 
     public async Task<int> AddAsync(Campaign campaign) {

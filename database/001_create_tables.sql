@@ -344,11 +344,11 @@ CREATE TABLE Favorites (
     BusinessId INT       NULL REFERENCES Businesses(Id),
     CampaignId INT       NULL REFERENCES Campaigns(Id),
     CreatedAt  DATETIME2 NOT NULL DEFAULT GETUTCDATE(),
-    CONSTRAINT CK_Favorites_OneTarget CHECK ((BusinessId IS NOT NULL AND CampaignId IS NULL) OR (BusinessId IS NULL AND CampaignId IS NOT NULL)),
-    CONSTRAINT UQ_Fav_Business UNIQUE (UserId, BusinessId),
-    CONSTRAINT UQ_Fav_Campaign UNIQUE (UserId, CampaignId)
+    CONSTRAINT CK_Favorites_OneTarget CHECK ((BusinessId IS NOT NULL AND CampaignId IS NULL) OR (BusinessId IS NULL AND CampaignId IS NOT NULL))
 );
 CREATE INDEX IX_Fav_User ON Favorites(UserId);
+CREATE UNIQUE INDEX UX_Fav_Business ON Favorites(UserId, BusinessId) WHERE BusinessId IS NOT NULL;
+CREATE UNIQUE INDEX UX_Fav_Campaign ON Favorites(UserId, CampaignId) WHERE CampaignId IS NOT NULL;
 
 CREATE TABLE Notifications (
     Id         INT IDENTITY(1,1) PRIMARY KEY,

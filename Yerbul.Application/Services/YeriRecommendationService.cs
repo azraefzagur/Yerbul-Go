@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Yerbul.Domain;
 using Yerbul.Domain.Interfaces;
 using Yerbul.Infrastructure.Repositories;
 
@@ -44,7 +45,7 @@ public sealed class YeriRecommendationService
         var candidates = await _repository.SearchAsync(query.CategoryTerm, query.ProductTerm,
             query.CampaignOnly, query.UserLat, query.UserLng, candidateRadius, cancellationToken);
 
-        var zone = CampaignTimeZone();
+        var zone = TurkeyClock.TimeZone;
         var localNow = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone);
         var eligible = candidates.Where(candidate =>
             (!query.BudgetAmount.HasValue || VerifiedPrice(candidate, query.ProductTerm) is { } price &&
@@ -176,9 +177,4 @@ public sealed class YeriRecommendationService
                worksOn(now.AddDays(-1).DayOfWeek) && time <= close;
     }
 
-    private static TimeZoneInfo CampaignTimeZone()
-    {
-        try { return TimeZoneInfo.FindSystemTimeZoneById("Europe/Istanbul"); }
-        catch (TimeZoneNotFoundException) { return TimeZoneInfo.FindSystemTimeZoneById("Turkey Standard Time"); }
-    }
 }
