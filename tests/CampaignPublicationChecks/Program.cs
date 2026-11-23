@@ -1,7 +1,12 @@
 using Yerbul.Application.Services;
+using Yerbul.Domain;
 using Yerbul.Domain.Entities;
 
 var today = new DateTime(2026, 11, 23);
+Check(TurkeyClock.DateAt(new DateTimeOffset(2026, 11, 22, 20, 59, 0, TimeSpan.Zero)) == today.AddDays(-1),
+    "Before Turkey midnight must use the previous calendar date.");
+Check(TurkeyClock.DateAt(new DateTimeOffset(2026, 11, 22, 21, 0, 0, TimeSpan.Zero)) == today,
+    "Turkey midnight must advance the campaign calendar date.");
 var campaign = new Campaign { StartDate = today, EndDate = today.AddDays(2), Status = "draft", IsActive = true };
 
 Check(CampaignPublication.OwnerStatus(campaign, today) == "Draft", "Legacy draft must not appear active.");

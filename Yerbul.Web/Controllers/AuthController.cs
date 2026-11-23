@@ -7,6 +7,7 @@ using Microsoft.IdentityModel.Tokens;
 using Yerbul.Infrastructure.Data;
 using Dapper;
 using Yerbul.Domain.Entities;
+using Yerbul.Domain;
 using Yerbul.Domain.Interfaces;
 using BCrypt.Net;
 using System.Data;
@@ -463,12 +464,10 @@ VALUES (@OwnerUserId, @CategoryId, @Name, @Description, @OriginalLang, @Phone, @
             JOIN Campaigns c ON f.CampaignId = c.Id
             JOIN Businesses b ON c.BusinessId = b.Id
             LEFT JOIN Categories cat ON b.CategoryId = cat.Id
-            WHERE f.UserId = @UserId AND c.Status = 'published' AND c.IsActive = 1
-              AND c.StartDate <= CAST(GETUTCDATE() AS DATE)
-              AND c.EndDate >= CAST(GETUTCDATE() AS DATE)
+            WHERE f.UserId = @UserId AND " + CampaignVisibilitySql.Predicate + @"
             ORDER BY f.CreatedAt DESC";
             
-        var campaigns = await conn.QueryAsync<CampaignDto>(sql, new { UserId = userId });
+        var campaigns = await conn.QueryAsync<CampaignDto>(sql, new { UserId = userId, Today = TurkeyClock.Today() });
         return Ok(campaigns);
     }
 
@@ -483,6 +482,14 @@ VALUES (@OwnerUserId, @CategoryId, @Name, @Description, @OriginalLang, @Phone, @
         }
 
         using var conn = _dbConnectionFactory.CreateConnection();
+        if (req.CampaignId <= 0) return BadRequest(new { Message = "Geçersiz kampanya." });
+        var visible = await conn.ExecuteScalarAsync<bool>(@"
+            SELECT CAST(CASE WHEN EXISTS (
+                SELECT 1 FROM Campaigns c
+                JOIN Businesses b ON b.Id = c.BusinessId
+                WHERE c.Id = @CampaignId AND " + CampaignVisibilitySql.Predicate + @"
+            ) THEN 1 ELSE 0 END AS bit)", new { req.CampaignId, Today = TurkeyClock.Today() });
+        if (!visible) return NotFound(new { Message = "Kampanya bulunamadı." });
         var exists = await conn.ExecuteScalarAsync<bool>("SELECT CASE WHEN EXISTS (SELECT 1 FROM Favorites WHERE UserId = @UserId AND CampaignId = @CampaignId) THEN 1 ELSE 0 END", new { UserId = userId, CampaignId = req.CampaignId });
         
         if (!exists) {
