@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
-using System.Net;
 using System.Text.Json;
 
 namespace Yerbul.Web.Middleware;
@@ -20,18 +19,19 @@ public class GlobalExceptionMiddleware {
         }
         catch (Exception ex) {
             _logger.LogError(ex, "Sistemde beklenmeyen bir hata oluştu.");
-            await HandleExceptionAsync(context, ex);
+            if (context.Response.HasStarted) throw;
+            context.Response.Clear();
+            await HandleExceptionAsync(context);
         }
     }
 
-    private static Task HandleExceptionAsync(HttpContext context, Exception exception) {
+    private static Task HandleExceptionAsync(HttpContext context) {
         context.Response.ContentType = "application/json";
-        context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
+        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
 
         var response = new {
             StatusCode = context.Response.StatusCode,
-            Message = "İşleminiz sırasında bir hata oluştu. Lütfen daha sonra tekrar deneyin.",
-            DetailedMessage = exception.Message // Sadece development ortamında gösterilmeli
+            Message = "İşleminiz sırasında bir hata oluştu. Lütfen daha sonra tekrar deneyin."
         };
 
         return context.Response.WriteAsync(JsonSerializer.Serialize(response));
