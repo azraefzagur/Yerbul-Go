@@ -15,6 +15,10 @@ namespace Yerbul.Web.Controllers.Api;
 [Route("api/[controller]")]
 public class ChatController : ControllerBase
 {
+    private const string ActiveCampaignBusinessesSql =
+        "SELECT DISTINCT BusinessId FROM Campaigns WHERE Status = 'published' AND IsActive = 1 " +
+        "AND StartDate <= CAST(GETUTCDATE() AS DATE) AND EndDate >= CAST(GETUTCDATE() AS DATE)";
+
     private readonly IAIClient _aiClient;
     private readonly IBusinessRepository _businessRepository;
     private readonly IAIScoreRepository _aiScoreRepository;
@@ -325,7 +329,7 @@ public class ChatController : ControllerBase
                 
                 var businesses = (await _businessRepository.GetAllActiveAsync(null, null, catId, null)).ToList();
                 
-                var activeCampaignBids = await conn.QueryAsync<int>("SELECT BusinessId FROM Campaigns WHERE CAST(EndDate AS DATE) >= CAST(GETDATE() AS DATE) AND Status = 'published'");
+                var activeCampaignBids = await conn.QueryAsync<int>(ActiveCampaignBusinessesSql);
                 var bidSet = activeCampaignBids.ToHashSet();
 
                 var scoredBusinesses = new List<dynamic>();
@@ -438,7 +442,7 @@ public class ChatController : ControllerBase
                 
                 var businesses = (await _businessRepository.GetAllActiveAsync(null, null, catId, null)).ToList();
                 
-                var activeCampaignBids = await conn.QueryAsync<int>("SELECT BusinessId FROM Campaigns WHERE CAST(EndDate AS DATE) >= CAST(GETDATE() AS DATE) AND Status = 'published'");
+                var activeCampaignBids = await conn.QueryAsync<int>(ActiveCampaignBusinessesSql);
                 var bidSet = activeCampaignBids.ToHashSet();
 
                 var scoredBusinesses = new List<dynamic>();
@@ -567,7 +571,7 @@ public class ChatController : ControllerBase
 
             else if (intent.Action == "plan" && intent.PlanParams != null) {
                 using var conn = _dbFactory.CreateConnection();
-                var activeCampaignBids = (await conn.QueryAsync<int>("SELECT BusinessId FROM Campaigns WHERE CAST(EndDate AS DATE) >= CAST(GETDATE() AS DATE) AND Status = 'published'")).ToHashSet();
+                var activeCampaignBids = (await conn.QueryAsync<int>(ActiveCampaignBusinessesSql)).ToHashSet();
                 var allBusinesses = (await _businessRepository.GetAllActiveAsync(null, null, null, null)).ToList();
                 
                 var planStops = new List<object>();
@@ -634,7 +638,7 @@ public class ChatController : ControllerBase
             else if (intent.Action == "discovery") {
                 using var conn = _dbFactory.CreateConnection();
                 var allBusinesses = (await _businessRepository.GetAllActiveAsync(null, null, null, null)).ToList();
-                var activeCampaignBids = (await conn.QueryAsync<int>("SELECT BusinessId FROM Campaigns WHERE CAST(EndDate AS DATE) >= CAST(GETDATE() AS DATE) AND Status = 'published'")).ToHashSet();
+                var activeCampaignBids = (await conn.QueryAsync<int>(ActiveCampaignBusinessesSql)).ToHashSet();
                 
                 var topCafe = allBusinesses.Where(b => b.CategoryId == 2).OrderBy(b => CalculateDistance(request.UserLat, request.UserLng, b.Latitude, b.Longitude) ?? 10).FirstOrDefault();
                 var topRestaurant = allBusinesses.Where(b => b.CategoryId == 1).OrderByDescending(b => activeCampaignBids.Contains(b.Id) ? 1 : 0).ThenBy(b => CalculateDistance(request.UserLat, request.UserLng, b.Latitude, b.Longitude) ?? 10).FirstOrDefault();
@@ -679,7 +683,7 @@ public class ChatController : ControllerBase
                         var prevBusinesses = (await conn.QueryAsync<Business>(query, new { Ids = request.PreviousResultIds.Take(3).ToList() })).ToList();
                         
                         var compResults = new List<dynamic>();
-                        var activeCampaignBids = (await conn.QueryAsync<int>("SELECT BusinessId FROM Campaigns WHERE CAST(EndDate AS DATE) >= CAST(GETDATE() AS DATE) AND Status = 'published'")).ToHashSet();
+                        var activeCampaignBids = (await conn.QueryAsync<int>(ActiveCampaignBusinessesSql)).ToHashSet();
                         
                         foreach(var b in prevBusinesses) {
                             var bScore = await _aiScoreRepository.GetByBusinessIdAsync(b.Id);
@@ -754,7 +758,7 @@ public class ChatController : ControllerBase
                     decimal bestScore = -1;
                     
                     using var conn = _dbFactory.CreateConnection();
-                    var activeCampaignBids = (await conn.QueryAsync<int>("SELECT BusinessId FROM Campaigns WHERE CAST(EndDate AS DATE) >= CAST(GETDATE() AS DATE) AND Status = 'published'")).ToHashSet();
+                    var activeCampaignBids = (await conn.QueryAsync<int>(ActiveCampaignBusinessesSql)).ToHashSet();
 
                     foreach(var bid in request.PreviousResultIds) {
                         var bScore = await _aiScoreRepository.GetByBusinessIdAsync(bid);
@@ -781,7 +785,7 @@ public class ChatController : ControllerBase
                         if (candidates.Any()) {
                             var alt = candidates.First();
                             using var conn = _dbFactory.CreateConnection();
-                            var activeCampaignBids = (await conn.QueryAsync<int>("SELECT BusinessId FROM Campaigns WHERE CAST(EndDate AS DATE) >= CAST(GETDATE() AS DATE) AND Status = 'published'")).ToHashSet();
+                            var activeCampaignBids = (await conn.QueryAsync<int>(ActiveCampaignBusinessesSql)).ToHashSet();
                             
                             string catName = await conn.QueryFirstOrDefaultAsync<string>("SELECT Name FROM Categories WHERE Id = @Id", new { Id = alt.CategoryId }) ?? "İşletme";
                             
@@ -808,7 +812,7 @@ public class ChatController : ControllerBase
                     
                     var allBusinesses = (await _businessRepository.GetAllActiveAsync(null, null, null, null)).ToList();
                     using var conn = _dbFactory.CreateConnection();
-                    var activeCampaignBids = (await conn.QueryAsync<int>("SELECT BusinessId FROM Campaigns WHERE CAST(EndDate AS DATE) >= CAST(GETDATE() AS DATE) AND Status = 'published'")).ToHashSet();
+                    var activeCampaignBids = (await conn.QueryAsync<int>(ActiveCampaignBusinessesSql)).ToHashSet();
                     
                     var compResults = new List<dynamic>();
                     foreach(var bid in compareIds) {
@@ -1009,7 +1013,7 @@ public class ChatController : ControllerBase
 
         using var conn = _dbFactory.CreateConnection();
         var allBusinesses = (await _businessRepository.GetAllActiveAsync(null, null, null, null)).ToList();
-        var activeCampaignBids = (await conn.QueryAsync<int>("SELECT BusinessId FROM Campaigns WHERE CAST(EndDate AS DATE) >= CAST(GETDATE() AS DATE) AND Status = 'published'")).ToHashSet();
+        var activeCampaignBids = (await conn.QueryAsync<int>(ActiveCampaignBusinessesSql)).ToHashSet();
 
         var distances = new List<dynamic>();
         foreach(var b in allBusinesses) {

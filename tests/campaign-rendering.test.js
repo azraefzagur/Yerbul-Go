@@ -41,6 +41,7 @@ function renderingContext() {
     vm.runInContext([
         section('function userLocale()', 'function topbarText('),
         section('function getRemainingTimeText(', "document.addEventListener('yerbul:languagechange'"),
+        section('function ownerCampaignStatus(', 'async function fetchMyCampaigns('),
         section('function renderCampaignCard(', 'window.focusBusinessOnMap ='),
         section('function showCampaignDetail(', 'function route()'),
         section('function openCampaignFormModal(', 'async function submitCampaignForm(')
@@ -101,4 +102,19 @@ test('business campaign edit form keeps malicious input in field values', () => 
     assert.ok(html.includes('&lt;/textarea&gt;&lt;img src=x onerror=alert(1)&gt;'));
     assert.ok(html.includes('Badge&quot; onmouseover=&quot;alert(1)'));
     assert.ok(!html.includes('</textarea>' + attack));
+});
+
+test('legacy drafts and paused campaigns are unchecked in the publication form', () => {
+    const app = renderingContext();
+    for (const [publicationStatus, isActive, expectedChecked] of [
+        ['draft', true, false],
+        ['published', false, false],
+        ['published', true, true]
+    ]) {
+        app.context.myCampaigns = [{ ...campaign, publicationStatus, isActive }];
+        app.context.openCampaignFormModal(7);
+        assert.equal(/id="isActiveCheck" checked/.test(app.getFormHtml()), expectedChecked);
+    }
+    assert.equal(app.context.ownerCampaignStatus('Draft').label, 'Taslak');
+    assert.equal(app.context.ownerCampaignStatus('Passive').label, 'Pasif');
 });
