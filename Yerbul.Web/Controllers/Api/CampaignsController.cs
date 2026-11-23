@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Yerbul.Infrastructure.Data;
 using Yerbul.Domain.Interfaces;
 using Yerbul.Domain.Entities;
+using Yerbul.Application.Services;
 using Dapper;
 
 namespace Yerbul.Web.Controllers.Api;
@@ -86,7 +87,9 @@ public class CampaignsController : ControllerBase
             FROM Campaigns c
             JOIN Businesses b ON c.BusinessId = b.Id
             LEFT JOIN Categories cat ON b.CategoryId = cat.Id
-            WHERE c.Status = 'published' AND CAST(c.EndDate AS DATE) >= CAST(GETDATE() AS DATE)";
+            WHERE c.Status = 'published' AND c.IsActive = 1
+              AND c.StartDate <= CAST(GETUTCDATE() AS DATE)
+              AND c.EndDate >= CAST(GETUTCDATE() AS DATE)";
 
         if (!string.IsNullOrEmpty(category) && category != "Tümü")
         {
@@ -109,13 +112,10 @@ public class CampaignsController : ControllerBase
 
         var today = DateTime.UtcNow.Date;
         var result = campaigns.Select(c => {
-            string status = "Active";
-            if (!c.IsActive) status = "Passive";
-            else if (c.StartDate.Date > today) status = "Upcoming";
-            else if (c.EndDate.Date < today) status = "Finished";
-
             return new {
-                c.Id, c.BusinessId, c.Title, c.Description, status, 
+                c.Id, c.BusinessId, c.Title, c.Description,
+                Status = CampaignPublication.OwnerStatus(c, today),
+                PublicationStatus = c.Status,
                 c.CampaignType, c.BadgeText, c.ImageUrl, c.StartDate, c.EndDate,
                 c.ViewCount, c.UsageCount, c.DiscountRate, c.IsActive
             };
@@ -126,17 +126,28 @@ public class CampaignsController : ControllerBase
 
     [Authorize]
     [HttpPost]
-    public async Task<IActionResult> CreateCampaign([FromForm] Campaign campaign, IFormFile? image)
+    public async Task<IActionResult> CreateCampaign([FromForm] CampaignFormRequest request, IFormFile? image)
     {
         var businessId = await GetUserBusinessIdAsync();
         if (businessId == null) return Unauthorized(new { Message = "İşletme bulunamadı." });
 
-        if (string.IsNullOrWhiteSpace(campaign.Title)) return BadRequest(new { Message = "Kampanya adı zorunludur." });
-        if (campaign.StartDate > campaign.EndDate) return BadRequest(new { Message = "Başlangıç tarihi bitiş tarihinden büyük olamaz." });
+        if (string.IsNullOrWhiteSpace(request.Title)) return BadRequest(new { Message = "Kampanya adı zorunludur." });
+        if (request.StartDate == default || request.EndDate == default || request.StartDate > request.EndDate)
+            return BadRequest(new { Message = "Geçerli bir başlangıç ve bitiş tarihi girin." });
 
-        campaign.BusinessId = businessId.Value;
-        campaign.CreatedAt = DateTime.UtcNow;
-        campaign.UpdatedAt = DateTime.UtcNow;
+        var campaign = new Campaign {
+            BusinessId = businessId.Value,
+            Title = request.Title,
+            Description = request.Description,
+            StartDate = request.StartDate,
+            EndDate = request.EndDate,
+            CampaignType = request.CampaignType,
+            BadgeText = request.BadgeText,
+            DiscountRate = request.DiscountRate,
+            CreatedAt = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        };
+        CampaignPublication.SetActive(campaign, request.IsActive);
 
         if (image != null && image.Length > 0)
         {
@@ -160,7 +171,7 @@ public class CampaignsController : ControllerBase
 
     [Authorize]
     [HttpPut("{id}")]
-    public async Task<IActionResult> UpdateCampaign(int id, [FromForm] Campaign updateDto, IFormFile? image)
+    public async Task<IActionResult> UpdateCampaign(int id, [FromForm] CampaignFormRequest request, IFormFile? image)
     {
         var businessId = await GetUserBusinessIdAsync();
         if (businessId == null) return Unauthorized(new { Message = "İşletme bulunamadı." });
@@ -168,17 +179,18 @@ public class CampaignsController : ControllerBase
         var existing = await _campaignRepository.GetByIdAsync(id);
         if (existing == null || existing.BusinessId != businessId.Value) return NotFound();
 
-        if (string.IsNullOrWhiteSpace(updateDto.Title)) return BadRequest(new { Message = "Kampanya adı zorunludur." });
-        if (updateDto.StartDate > updateDto.EndDate) return BadRequest(new { Message = "Başlangıç tarihi bitiş tarihinden büyük olamaz." });
+        if (string.IsNullOrWhiteSpace(request.Title)) return BadRequest(new { Message = "Kampanya adı zorunludur." });
+        if (request.StartDate == default || request.EndDate == default || request.StartDate > request.EndDate)
+            return BadRequest(new { Message = "Geçerli bir başlangıç ve bitiş tarihi girin." });
 
-        existing.Title = updateDto.Title;
-        existing.Description = updateDto.Description;
-        existing.StartDate = updateDto.StartDate;
-        existing.EndDate = updateDto.EndDate;
-        existing.CampaignType = updateDto.CampaignType;
-        existing.BadgeText = updateDto.BadgeText;
-        existing.DiscountRate = updateDto.DiscountRate;
-        existing.IsActive = updateDto.IsActive;
+        existing.Title = request.Title;
+        existing.Description = request.Description;
+        existing.StartDate = request.StartDate;
+        existing.EndDate = request.EndDate;
+        existing.CampaignType = request.CampaignType;
+        existing.BadgeText = request.BadgeText;
+        existing.DiscountRate = request.DiscountRate;
+        CampaignPublication.SetActive(existing, request.IsActive);
         existing.UpdatedAt = DateTime.UtcNow;
 
         if (image != null && image.Length > 0)
@@ -214,4 +226,16 @@ public class CampaignsController : ControllerBase
         await _campaignRepository.DeleteAsync(id);
         return Ok(new { Message = "Kampanya silindi." });
     }
+}
+
+public class CampaignFormRequest
+{
+    public string Title { get; set; } = string.Empty;
+    public string? Description { get; set; }
+    public DateTime StartDate { get; set; }
+    public DateTime EndDate { get; set; }
+    public string? CampaignType { get; set; }
+    public string? BadgeText { get; set; }
+    public int? DiscountRate { get; set; }
+    public bool IsActive { get; set; }
 }

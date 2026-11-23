@@ -6830,6 +6830,16 @@ window.deleteMenuItem = async function(id, modalId) {
 
 let myCampaigns = [];
 
+function ownerCampaignStatus(status) {
+    return {
+        Active: { label: 'Aktif', color: '#10b981' },
+        Upcoming: { label: 'Yakında', color: '#3b82f6' },
+        Finished: { label: 'Tamamlandı', color: '#64748b' },
+        Passive: { label: 'Pasif', color: '#f59e0b' },
+        Draft: { label: 'Taslak', color: '#8b5cf6' }
+    }[status] || { label: 'Taslak', color: '#8b5cf6' };
+}
+
 async function fetchMyCampaigns() {
     try {
         const res = await fetch('/api/campaigns/my', { headers: getAuthHeaders(), credentials: 'same-origin' });
@@ -6847,12 +6857,16 @@ async function renderBusinessCampaigns() {
     let activeCampaigns = myCampaigns.filter(c => c.status === "Active");
     let upcomingCampaigns = myCampaigns.filter(c => c.status === "Upcoming");
     let finishedCampaigns = myCampaigns.filter(c => c.status === "Finished");
+    let passiveCampaigns = myCampaigns.filter(c => c.status === "Passive");
+    let draftCampaigns = myCampaigns.filter(c => c.status === "Draft");
     let totalViews = myCampaigns.reduce((sum, c) => sum + (c.viewCount || 0), 0);
 
     let recentCampaigns = [];
     if (activeCampaigns.length > 0) recentCampaigns.push(activeCampaigns[0]);
     if (upcomingCampaigns.length > 0) recentCampaigns.push(upcomingCampaigns[0]);
     if (finishedCampaigns.length > 0) recentCampaigns.push(finishedCampaigns[0]);
+    if (recentCampaigns.length < 3 && passiveCampaigns.length > 0) recentCampaigns.push(passiveCampaigns[0]);
+    if (recentCampaigns.length < 3 && draftCampaigns.length > 0) recentCampaigns.push(draftCampaigns[0]);
     
     // If we don't have exactly 3, just take first 3 from all
     if (recentCampaigns.length < 3) {
@@ -6863,9 +6877,9 @@ async function renderBusinessCampaigns() {
         ? recentCampaigns.map(c => `
             <div class="campaign-summary-card" style="position: relative; border-radius: 12px; overflow: hidden; background: var(--surface-primary); box-shadow: 0 4px 6px var(--shadow-color, rgba(0,0,0,0.05)); border: 1px solid var(--border-primary); display: flex; flex-direction: column;">
                 <div style="height: 140px; background-image: url('${safeCampaignImageUrl(c.imageUrl)}'); background-size: cover; background-position: center; background-color: var(--surface-secondary); position: relative;">
-                    <div style="position: absolute; top: 12px; left: 12px; background: ${c.status === 'Active' ? '#10b981' : (c.status === 'Upcoming' ? '#3b82f6' : '#64748b')}; color: white; padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: 600; display: flex; align-items: center; gap: 4px;">
+                    <div style="position: absolute; top: 12px; left: 12px; background: ${ownerCampaignStatus(c.status).color}; color: white; padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: 600; display: flex; align-items: center; gap: 4px;">
                         <div style="width: 6px; height: 6px; background: white; border-radius: 50%;"></div>
-                        ${c.status === 'Active' ? 'Aktif' : (c.status === 'Upcoming' ? 'Yakında' : 'Tamamlandı')}
+                        ${ownerCampaignStatus(c.status).label}
                     </div>
                     ${c.badgeText ? `<div data-user-content style="position: absolute; top: 12px; right: 12px; background: #f43f5e; color: white; padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: 600;">${campaignText(c.badgeText)}</div>` : ''}
                 </div>
@@ -6950,7 +6964,7 @@ async function renderBusinessCampaigns() {
             </div>
 
             <!-- Status Buttons to Open Modals -->
-            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 32px;">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; margin-bottom: 32px;">
                 <button onclick="openCampaignListModal('Active')" style="background: var(--surface-primary); border: 1px solid var(--border-primary); padding: 16px; border-radius: 12px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 16px; font-weight: 600; color: var(--text-primary); transition: all 0.2s; box-shadow: 0 1px 2px var(--shadow-color, rgba(0,0,0,0.05));" onmouseover="this.style.borderColor='var(--accent-primary)'" onmouseout="this.style.borderColor='var(--border-primary)'">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon></svg>
                     Aktif Kampanyalar (${activeCampaigns.length})
@@ -6962,6 +6976,12 @@ async function renderBusinessCampaigns() {
                 <button onclick="openCampaignListModal('Finished')" style="background: var(--surface-primary); border: 1px solid var(--border-primary); padding: 16px; border-radius: 12px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 16px; font-weight: 600; color: var(--text-primary); transition: all 0.2s; box-shadow: 0 1px 2px var(--shadow-color, rgba(0,0,0,0.05));" onmouseover="this.style.borderColor='var(--accent-primary)'" onmouseout="this.style.borderColor='var(--border-primary)'">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
                     Biten Kampanyalar (${finishedCampaigns.length})
+                </button>
+                <button onclick="openCampaignListModal('Passive')" style="background: var(--surface-primary); border: 1px solid var(--border-primary); padding: 16px; border-radius: 12px; cursor: pointer; font-size: 16px; font-weight: 600; color: var(--text-primary);">
+                    Pasif Kampanyalar (${passiveCampaigns.length})
+                </button>
+                <button onclick="openCampaignListModal('Draft')" style="background: var(--surface-primary); border: 1px solid var(--border-primary); padding: 16px; border-radius: 12px; cursor: pointer; font-size: 16px; font-weight: 600; color: var(--text-primary);">
+                    Taslak Kampanyalar (${draftCampaigns.length})
                 </button>
             </div>
 
@@ -7051,6 +7071,14 @@ function openCampaignListModal(statusParam) {
         list = myCampaigns.filter(c => c.status === "Finished");
         title = "Biten Kampanyalar";
         desc = "Süresi dolmuş kampanyalarınız.";
+    } else if (statusParam === "Passive") {
+        list = myCampaigns.filter(c => c.status === "Passive");
+        title = "Pasif Kampanyalar";
+        desc = "Yayından kaldırdığınız kampanyalar.";
+    } else if (statusParam === "Draft") {
+        list = myCampaigns.filter(c => c.status === "Draft");
+        title = "Taslak Kampanyalar";
+        desc = "Henüz yayınlamadığınız kampanyalar.";
     }
 
     let contentHtml = "";
@@ -7062,7 +7090,7 @@ function openCampaignListModal(statusParam) {
                 <div style="width: 80px; height: 60px; background-color: var(--surface-secondary, #f1f5f9); background-image: url('${safeCampaignImageUrl(c.imageUrl)}'); background-size: cover; background-position: center; border-radius: 8px;"></div>
                 <div style="flex: 1;">
                     <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
-                        <span style="background: ${c.status === 'Active' ? '#10b981' : (c.status === 'Upcoming' ? '#3b82f6' : (c.status === 'Finished' ? '#64748b' : '#f59e0b'))}; color: white; padding: 2px 8px; border-radius: 12px; font-size: 10px; font-weight: 600;">${c.status === 'Active' ? 'Aktif' : (c.status === 'Upcoming' ? 'Yakında' : (c.status === 'Finished' ? 'Tamamlandı' : 'Pasif'))}</span>
+                        <span style="background: ${ownerCampaignStatus(c.status).color}; color: white; padding: 2px 8px; border-radius: 12px; font-size: 10px; font-weight: 600;">${ownerCampaignStatus(c.status).label}</span>
                         <h4 data-user-content style="margin: 0; font-size: 15px; color: var(--text-primary, #1e293b);">${campaignText(c.title)}</h4>
                     </div>
                     <div style="font-size: 12px; color: var(--text-muted, #64748b);"><span data-business-date="${escapeUiHtml(c.startDate)}"></span> - <span data-business-date="${escapeUiHtml(c.endDate)}"></span></div>
@@ -7132,6 +7160,7 @@ async function executeDeleteCampaign(id, btn) {
 function openCampaignFormModal(id = null) {
     const isEdit = id !== null;
     const campaign = isEdit ? myCampaigns.find(c => c.id === id) : {};
+    const isPublished = !isEdit || (campaign.publicationStatus === 'published' && campaign.isActive === true);
     
     // Format dates for input[type=date]
     let startDateStr = "";
@@ -7192,8 +7221,8 @@ function openCampaignFormModal(id = null) {
                     ${campaign.imageUrl ? `<div style="margin-top: 8px; font-size: 12px; color: var(--text-muted, #64748b);">Mevcut görsel yüklü. Değiştirmek isterseniz yeni dosya seçin.</div>` : ''}
                 </div>
                 <div style="display: flex; align-items: center; gap: 8px; margin-top: 8px;">
-                    <input type="checkbox" name="isActive" id="isActiveCheck" ${campaign.isActive === false ? '' : 'checked'} style="width: 16px; height: 16px; cursor: pointer;">
-                    <label for="isActiveCheck" style="font-size: 14px; font-weight: 500; color: var(--text-secondary, #334155); cursor: pointer;">Kampanya Aktif (Yayında)</label>
+                    <input type="checkbox" name="isActive" id="isActiveCheck" ${isPublished ? 'checked' : ''} style="width: 16px; height: 16px; cursor: pointer;">
+                    <label for="isActiveCheck" style="font-size: 14px; font-weight: 500; color: var(--text-secondary, #334155); cursor: pointer;">Kampanyayı yayınla</label>
                 </div>
             </div>
             <div style="display: flex; gap: 12px; justify-content: flex-end; margin-top: 32px; border-top: 1px solid var(--border-primary, #e2e8f0); padding-top: 16px;">

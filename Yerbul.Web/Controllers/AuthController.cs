@@ -463,7 +463,9 @@ VALUES (@OwnerUserId, @CategoryId, @Name, @Description, @OriginalLang, @Phone, @
             JOIN Campaigns c ON f.CampaignId = c.Id
             JOIN Businesses b ON c.BusinessId = b.Id
             LEFT JOIN Categories cat ON b.CategoryId = cat.Id
-            WHERE f.UserId = @UserId AND c.Status = 'published'
+            WHERE f.UserId = @UserId AND c.Status = 'published' AND c.IsActive = 1
+              AND c.StartDate <= CAST(GETUTCDATE() AS DATE)
+              AND c.EndDate >= CAST(GETUTCDATE() AS DATE)
             ORDER BY f.CreatedAt DESC";
             
         var campaigns = await conn.QueryAsync<CampaignDto>(sql, new { UserId = userId });

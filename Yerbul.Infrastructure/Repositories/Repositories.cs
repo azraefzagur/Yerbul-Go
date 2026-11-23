@@ -485,7 +485,7 @@ public class CampaignRepository : ICampaignRepository {
 
     public async Task<IEnumerable<Campaign>> GetActiveCampaignsAsync() {
         using var conn = _factory.CreateConnection();
-        var sql = "SELECT * FROM Campaigns WHERE IsActive = 1 AND StartDate <= CAST(GETUTCDATE() AS DATE) AND EndDate >= CAST(GETUTCDATE() AS DATE) ORDER BY CreatedAt DESC";
+        var sql = "SELECT * FROM Campaigns WHERE Status = 'published' AND IsActive = 1 AND StartDate <= CAST(GETUTCDATE() AS DATE) AND EndDate >= CAST(GETUTCDATE() AS DATE) ORDER BY CreatedAt DESC";
         return await conn.QueryAsync<Campaign>(sql);
     }
 
