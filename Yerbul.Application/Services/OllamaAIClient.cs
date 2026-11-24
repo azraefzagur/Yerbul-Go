@@ -35,11 +35,14 @@ public sealed class OllamaAIClient : IYeriIntentClient
 {
     private readonly HttpClient _httpClient;
     private readonly string _model;
+    private readonly object _keepAlive;
 
     public OllamaAIClient(HttpClient httpClient, IConfiguration configuration)
     {
         _httpClient = httpClient;
         _model = configuration["Ollama:Model"] ?? "qwen3:4b";
+        var keepAlive = configuration["Ollama:KeepAlive"] ?? "-1";
+        _keepAlive = long.TryParse(keepAlive, out var seconds) ? seconds : keepAlive;
     }
 
     public async Task<string> ChatAsync(string userMessage, CancellationToken cancellationToken = default, string? language = null)
@@ -288,6 +291,7 @@ public sealed class OllamaAIClient : IYeriIntentClient
                 model = _model,
                 messages = new[] { new { role = "system", content = system }, new { role = "user", content = user } },
                 stream = false,
+                keep_alive = _keepAlive,
                 think = false,
                 format = schema,
                 options = new { temperature = 0.2 }

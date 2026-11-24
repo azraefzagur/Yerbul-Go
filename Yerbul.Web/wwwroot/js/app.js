@@ -47,7 +47,7 @@ function rememberYeriBusinesses(businesses) {
         if (business && business.id != null) cache[String(business.id)] = business;
     });
 }
-window.yeriLocationState = { position: null, shareWithYeri: false };
+window.yeriLocationState = { position: null };
 
 function yeriDistanceLabel(value) {
     const distance = value == null ? NaN : Number(value);
@@ -84,7 +84,7 @@ function clearYeriDistanceDisplay() {
 
 function currentYeriLocation() {
     const location = window.yeriLocationState.position;
-    if (!window.yeriLocationState.shareWithYeri || !location) return null;
+    if (!location) return null;
     const fresh = Number.isFinite(location.obtainedAt) &&
         location.obtainedAt <= Date.now() + 60000 && Date.now() - location.obtainedAt <= 300000;
     const valid = Number.isFinite(location.lat) && Number.isFinite(location.lng) &&
@@ -92,11 +92,20 @@ function currentYeriLocation() {
         Number.isFinite(location.accuracy) && location.accuracy >= 0 && location.accuracy <= 1000;
     if (fresh && valid) return location;
     window.yeriLocationState.position = null;
-    window.yeriLocationState.shareWithYeri = false;
-    const share = document.querySelector('[data-yeri-share-location]');
-    if (share) { share.checked = false; share.disabled = true; }
     clearYeriDistanceDisplay();
     return null;
+}
+
+async function ensureYeriLocation(signal) {
+    const existing = currentYeriLocation();
+    if (existing) return existing;
+    if (!navigator.geolocation) return null;
+    return new Promise(resolve => {
+        navigator.geolocation.getCurrentPosition(pos => {
+            if (signal.aborted || !useHomeMapLocation(pos)) return resolve(null);
+            resolve(currentYeriLocation());
+        }, () => resolve(null), { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
+    });
 }
 
 window.yerbulMapState = {
@@ -275,8 +284,6 @@ document.addEventListener('yerbul:languagechange', () => {
     document.querySelectorAll('[data-yeri-stale-location]').forEach(note => {
         note.textContent = uiSource("Konum değişti. Güncel mesafe için yeniden ara.");
     });
-    const label = document.querySelector('[data-yeri-share-label]');
-    if (label) label.textContent = uiSource("Konumumu Yeri ile paylaş");
     const locateButton = document.querySelector('.locate-me-btn');
     if (locateButton && !locateButton.querySelector('.spinner'))
         locateButton.innerHTML = `${icons.target} ${escapeUiHtml(uiSource("Konumumu Bul"))}`;
@@ -284,9 +291,6 @@ document.addEventListener('yerbul:languagechange', () => {
         const distance = Number(distanceLabel.dataset.yeriDistanceValue);
         if (Number.isFinite(distance))
             distanceLabel.textContent = `${distance.toLocaleString(userLocale(), { maximumFractionDigits: 2 })} ${uiSource("km kuş uçuşu")}`;
-    });
-    document.querySelectorAll('[data-yeri-general-search]').forEach(button => {
-        button.textContent = uiSource("Konum olmadan genel arama yap");
     });
     document.querySelectorAll('[data-yeri-expand-radius]').forEach(button => {
         button.textContent = uiText('yeriRadius.expand', `${button.dataset.yeriExpandRadius} km'ye kadar ara`,
@@ -791,9 +795,7 @@ function useHomeMapLocation(pos, automatic = false) {
     const state = window.yerbulMapState;
     window.yeriLocationState.position = { lat, lng, accuracy, obtainedAt };
     clearYeriDistanceDisplay();
-    const shareLocation = document.querySelector('[data-yeri-share-location]');
-    if (shareLocation) shareLocation.disabled = false;
-    if (window.yeriLocationState.shareWithYeri) fetchNearbyInsights();
+    fetchNearbyInsights();
     if (window.mapInstance) {
         if (state.userMarker) state.userMarker.setLngLat([lng, lat]);
         else {
@@ -1550,10 +1552,6 @@ async function renderHome(active = "home") {
                         <input type="text" placeholder="Yeri'ye bir şey sor..." aria-label="Yeri'ye sor">
                         <button type="submit" class="send-btn" aria-label="Gönder">${icons.send}</button>
                     </form>
-                    <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer; margin-top:6px;" dir="auto">
-                        <input type="checkbox" data-yeri-share-location disabled>
-                        <span data-yeri-share-label>${escapeUiHtml(uiSource("Konumumu Yeri ile paylaş"))}</span>
-                    </label>
                 </div>
             </section>
             <section class="map-section">
@@ -2579,6 +2577,25 @@ function renderYeriScore(score) {
     </details>`;
 }
 
+async function waitForYeriModel(signal, showWaiting) {
+    const deadline = Date.now() + 120000;
+    while (Date.now() < deadline) {
+        const response = await fetch('/api/yeri/status', { signal, cache: 'no-store' });
+        if (!response.ok) return; // Keep the chat usable against an older server.
+        const state = await response.json();
+        if (state.status === 'ready') return;
+        if (state.status === 'unavailable') {
+            const error = new Error('YERI_MODEL_UNAVAILABLE');
+            error.code = state.errorCode;
+            throw error;
+        }
+        showWaiting();
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+    }
+    throw new Error('YERI_MODEL_WARMUP_TIMEOUT');
+}
+
 function bindGlobalActions() {
     const searchForm = document.querySelector(".chat-form") || document.querySelector("[data-yeri-search]");
     if (searchForm) {
@@ -2619,10 +2636,16 @@ function bindGlobalActions() {
             window.addEventListener("pagehide", cancelOnPageHide, { once: true });
 
             try {
-                const sharedLocation = currentYeriLocation();
+                if (!currentYeriLocation()) {
+                    aiMsg.querySelector('.msg-content [data-user-content]').textContent = uiSource("Konumun alınıyor...");
+                }
+                await ensureYeriLocation(requestController.signal);
+                await waitForYeriModel(requestController.signal, () => {
+                    aiMsg.querySelector('.msg-content [data-user-content]').textContent = uiSource("Yeri'nin modeli hazırlanıyor, lütfen bekle...");
+                });
+                aiMsg.querySelector('.msg-content [data-user-content]').textContent = uiSource("Yeri düşünüyor...");
+                const location = currentYeriLocation();
                 const locationVersion = window.yeriLocationState.version || 0;
-                const searchWithoutLocation = window.yeriChatState?.searchWithoutLocationNext === true;
-                if (window.yeriChatState) window.yeriChatState.searchWithoutLocationNext = false;
                 const pendingExpansion = window.yeriChatState?.pendingRadiusExpansion || null;
                 if (window.yeriChatState) window.yeriChatState.pendingRadiusExpansion = null;
                 const res = await fetch("/api/chat", {
@@ -2634,9 +2657,8 @@ function bindGlobalActions() {
                         language: window.yerbulI18n?.language || 'tr',
                         previousResultIds: window.yeriChatState?.lastResultIds,
                         conversationToken: window.yeriChatState?.conversationToken || null,
-                        userLat: searchWithoutLocation ? null : (sharedLocation?.lat ?? null),
-                        userLng: searchWithoutLocation ? null : (sharedLocation?.lng ?? null),
-                        searchWithoutLocation,
+                        userLat: location?.lat ?? null,
+                        userLng: location?.lng ?? null,
                         searchContextToken: pendingExpansion?.token || window.yeriChatState?.radiusContextToken || null,
                         expandToKm: pendingExpansion?.radiusKm ?? null
                     })
@@ -2660,6 +2682,8 @@ function bindGlobalActions() {
                     data.action = 'chat';
                     data.message = uiSource("Bu aramayı işleyemedim. Lütfen yeniden dene.");
                 }
+                if (data.locationRequired === true && !navigator.geolocation)
+                    data.message = uiSource("Tarayıcı konuma erişemiyor. HTTPS veya localhost üzerinden açıp tekrar dene.");
                 if (data.action === 'search') {
                     window.yeriChatState.currentPlan = null;
                     window.yeriChatState.lastResultIds = [];
@@ -2894,9 +2918,9 @@ function bindGlobalActions() {
                     } else {
                         html = "Önce sana bir rota oluşturalım.";
                     }
-                } else if (data.action === "search" && data.locationRequired === true && data.generalSearchAvailable === true) {
+                } else if (data.action === "search" && data.locationRequired === true) {
                     window.yeriChatState.lastResultIds = [];
-                    html += `<div style="margin-top:12px;"><button type="button" class="outline-button" data-yeri-general-search dir="auto">${escapeUiHtml(uiSource("Konum olmadan genel arama yap"))}</button></div>`;
+                    html += `<div style="margin-top:12px;"><button type="button" class="outline-button" data-yeri-retry-location dir="auto">${escapeUiHtml(uiSource("Konumu tekrar dene"))}</button></div>`;
                 } else if (data.action === "search" && data.searchReady === true && Array.isArray(data.results) && data.results.length === 0) {
                     if (!window.yeriChatState) window.yeriChatState = {};
                     window.yeriChatState.lastResultIds = [];
@@ -2913,9 +2937,7 @@ function bindGlobalActions() {
 
                 const wasNearBottom = (chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight) <= 120;
                 aiMsg.querySelector(".msg-content").innerHTML = `${html}<span class="msg-time">${time}</span>`;
-                aiMsg.querySelector('[data-yeri-general-search]')?.addEventListener('click', () => {
-                    if (!window.yeriChatState) window.yeriChatState = {};
-                    window.yeriChatState.searchWithoutLocationNext = true;
+                aiMsg.querySelector('[data-yeri-retry-location]')?.addEventListener('click', () => {
                     input.value = message;
                     searchForm.dispatchEvent(new Event('submit', { cancelable: true }));
                 });
@@ -2953,7 +2975,14 @@ function bindGlobalActions() {
                 }
                 console.error("Yeri request failed");
                 const wasNearBottom = (chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight) <= 120;
-                aiMsg.querySelector(".msg-content").innerHTML = `<span data-user-content>${escapeUiHtml(uiSource("Yeri şu anda sana cevap veremiyor. Daha sonra tekrar dener misin?"))}</span><span class="msg-time">${time}</span>`;
+                const errorText = err.message === 'YERI_MODEL_UNAVAILABLE'
+                    ? err.code === 'ModelMissing'
+                        ? uiSource("Yeri'nin modeli kurulu değil. Ollama modelini kontrol edip tekrar dene.")
+                        : uiSource("Yeri'nin modeli hazırlanamadı. Ollama'yı kontrol edip tekrar dene.")
+                    : err.message === 'YERI_MODEL_WARMUP_TIMEOUT'
+                        ? uiSource("Yeri'nin modeli beklenenden uzun sürede hazırlanıyor. Biraz sonra tekrar dene.")
+                        : uiSource("Yeri şu anda sana cevap veremiyor. Daha sonra tekrar dener misin?");
+                aiMsg.querySelector(".msg-content").innerHTML = `<span data-user-content>${escapeUiHtml(errorText)}</span><span class="msg-time">${time}</span>`;
                 if (wasNearBottom) {
                     requestAnimationFrame(() => {
                         chatScroll.scrollTop = chatScroll.scrollHeight;
@@ -3001,16 +3030,6 @@ function bindGlobalActions() {
     // --- Map Controls: Locate Me ---
     const locateBtn = document.querySelector('.locate-me-btn');
     if (locateBtn) {
-        const shareLocation = document.querySelector('[data-yeri-share-location]');
-        if (shareLocation) {
-            shareLocation.disabled = !window.yeriLocationState.position;
-            shareLocation.checked = window.yeriLocationState.shareWithYeri;
-            shareLocation.addEventListener('change', () => {
-                window.yeriLocationState.shareWithYeri = shareLocation.checked;
-                if (!shareLocation.checked) clearYeriDistanceDisplay();
-                else fetchNearbyInsights();
-            });
-        }
         const newLocateBtn = locateBtn.cloneNode(true);
         locateBtn.parentNode.replaceChild(newLocateBtn, locateBtn);
         newLocateBtn.addEventListener('click', () => {
@@ -3025,8 +3044,6 @@ function bindGlobalActions() {
             navigator.geolocation.getCurrentPosition((pos) => {
                 if (!useHomeMapLocation(pos)) {
                     window.yeriLocationState.position = null;
-                    window.yeriLocationState.shareWithYeri = false;
-                    if (shareLocation) { shareLocation.checked = false; shareLocation.disabled = true; }
                     clearYeriDistanceDisplay();
                     newLocateBtn.innerHTML = `${icons.target} ${escapeUiHtml(uiSource("Konumumu Bul"))}`;
                     alert(uiSource("Konum alınamadı veya yeterince güncel değil. Lütfen tekrar dene."));
@@ -3036,11 +3053,9 @@ function bindGlobalActions() {
                 setTimeout(() => { newLocateBtn.innerHTML = `${icons.target} ${escapeUiHtml(uiSource("Konumumu Bul"))}`; }, 3000);
             }, (err) => {
                 window.yeriLocationState.position = null;
-                window.yeriLocationState.shareWithYeri = false;
-                if (shareLocation) { shareLocation.checked = false; shareLocation.disabled = true; }
                 clearYeriDistanceDisplay();
                 newLocateBtn.innerHTML = `${icons.target} ${escapeUiHtml(uiSource("Konumumu Bul"))}`;
-                alert(uiSource("Konum alınamadı veya izin verilmedi. Konumsuz genel arama yapabilirsin."));
+                alert(uiSource("Konum alınamadı veya izin verilmedi. Tarayıcı iznini kontrol edip tekrar dene."));
             }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
         });
     }
@@ -3401,19 +3416,10 @@ async function renderBusiness() {
             console.error('Failed to fetch campaigns', e);
         }
 
-        const ratingNum = parseFloat(business.rating || '8.7');
-        const isHighlyRated = ratingNum >= 8.0;
-        
-        let insightText = "";
-        if (isHighlyRated && hasCampaign) {
-            insightText = 'Yüksek puanı ve aktif kampanyasıyla şu an en iyi seçeneklerden biri.';
-        } else if (isHighlyRated) {
-            insightText = 'Yakınlığı ve yüksek puanıyla güçlü seçeneklerden biri.';
-        } else if (hasCampaign) {
-            insightText = 'Şu anda aktif bir kampanyası da bulunuyor, değerlendirmelisin.';
-        } else {
-            insightText = 'Konumuna yakın, değerlendirebileceğin seçeneklerden biri.';
-        }
+        const rawRating = business.rating;
+        const parsedRating = rawRating == null || rawRating === '' ? NaN : Number(rawRating);
+        const ratingNum = Number.isFinite(parsedRating) && parsedRating > 0 && parsedRating <= 10
+            ? parsedRating : null;
 
         const isFav = isFavorite(business.id);
         const favIcon = isFav ? icons.heartFilled : icons.heart;
@@ -3445,14 +3451,12 @@ async function renderBusiness() {
                                     <h1 data-user-content style="margin: 0 0 8px 0; font-size: 24px; color: var(--text);">${business.name}</h1>
                                     ${followInfo ? `<div class="follow-count" data-follow-count="${business.id}">${Number(followInfo.followerCount) || 0} takipçi</div>` : ''}
                                     <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--muted);">
-                                        <span class="business-detail-near" style="display: flex; align-items: center; gap: 4px; background: #f1f5f9; padding: 4px 8px; border-radius: 6px; font-weight: 500; color: #475569;">${icons.target} Yakınında</span>
-                                        ${isHighlyRated ? `<span class="business-detail-high" style="display: flex; align-items: center; gap: 4px; background: #f0fdf4; padding: 4px 8px; border-radius: 6px; font-weight: 500; color: #166534;">${icons.spark} Yüksek puan</span>` : ''}
                                         ${hasCampaign ? `<span class="business-detail-promo" style="display: flex; align-items: center; gap: 4px; background: #fff7ed; padding: 4px 8px; border-radius: 6px; font-weight: 500; color: #ea580c;">${icons.ticket} Kampanyalı</span>` : ''}
                                     </div>
                                 </div>
                                 <div style="text-align: center; background: var(--surface-secondary); padding: 8px 16px; border-radius: 12px; border: 1px solid var(--border-primary); flex-shrink: 0;">
-                                    <span style="display: block; font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase;">YeriAI Skoru</span>
-                                    <strong style="font-size: 20px; color: var(--accent-primary);">${ratingNum.toFixed(1)}</strong>
+                                    <span style="display: block; font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase;">${escapeUiHtml(uiSource("İşletme puanı"))}</span>
+                                    <strong style="font-size: ${ratingNum == null ? 13 : 20}px; color: var(--accent-primary);">${ratingNum == null ? escapeUiHtml(uiSource("Henüz puan yok")) : ratingNum.toFixed(1)}</strong>
                                 </div>
                             </div>
 
@@ -3484,17 +3488,6 @@ async function renderBusiness() {
                                     ${icons.phone} Ara
                                 </button>` : ''}
                             </div>
-                        </div>
-                    </div>
-
-                    <!-- Yeri'nin Yorumu -->
-                    <div class="business-detail-insight" style="background: linear-gradient(to right, #f0f9ff, #e0f2fe); border-radius: 16px; padding: 20px; display: flex; gap: 16px; align-items: center; margin-bottom: 24px; border: 1px solid #bae6fd;">
-                        <div style="width: 48px; height: 48px; background: var(--blue); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; flex-shrink: 0; box-shadow: 0 4px 12px rgba(2,132,199,0.2);">
-                            ${icons.spark}
-                        </div>
-                        <div>
-                            <h3 style="margin: 0 0 4px 0; font-size: 15px; color: var(--primary-dark);">Yeri'nin Yorumu</h3>
-                            <p style="margin: 0; font-size: 14px; color: #0369a1; line-height: 1.5;">${insightText}</p>
                         </div>
                     </div>
 
@@ -3544,8 +3537,6 @@ async function renderProfile() {
             let imageUrl = f.coverImagePath;
             if (imageUrl && !imageUrl.startsWith('http')) imageUrl = 'http://localhost:5000' + imageUrl;
             
-            const ratingNum = f.rating || 4.5;
-            
             return `
             <div class="favorite-item" style="border: 1px solid var(--border-primary); border-radius: 12px; overflow: hidden; background: var(--surface-primary); margin-bottom: 16px;">
                 <div style="display: flex; cursor: pointer;" onclick="window.openBusinessDetail(${f.id});">
@@ -3553,10 +3544,6 @@ async function renderProfile() {
                     <div style="padding: 12px; display: flex; flex-direction: column; justify-content: center;">
                         <span style="font-size: 11px; font-weight: 600; color: #f59e0b; text-transform: uppercase; letter-spacing: 0.5px;">${catName}</span>
                         <h3 style="margin: 4px 0 8px 0; font-size: 16px; color: var(--text-primary);">${f.name}</h3>
-                        <div style="display: flex; gap: 8px;">
-                            <span class="favorite-badge-near" style="background: var(--surface-secondary); color: var(--text-secondary); padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 500;">Yakınında</span>
-                            <span style="background: var(--soft); color: var(--primary-dark); padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 700;">★ ${ratingNum.toFixed(1)}</span>
-                        </div>
                     </div>
                 </div>
                 <div class="favorite-item-footer" style="padding: 12px; background: var(--surface-secondary); border-top: 1px solid var(--border-primary); display: flex; gap: 8px;">

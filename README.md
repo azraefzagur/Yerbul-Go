@@ -48,3 +48,11 @@ Terminalinizi (Komut İstemcisi veya PowerShell) açın ve aşağıdaki adımlar
 `Yerbul.Web/appsettings.json` ve diğer yerel `appsettings` varyantları Git'e alınmaz. Yeni bir geliştirme ortamı hazırlarken `Yerbul.Web/appsettings.example.json` dosyasını `Yerbul.Web/appsettings.json` adıyla kopyalayın ve yalnızca yerel kopyadaki placeholder değerleri kendi SQL Server, JWT ve Gemini ayarlarınızla değiştirin.
 
 Gerçek API anahtarlarını, JWT secret değerlerini, parolaları veya bağlantı bilgilerini README'ye ya da izlenen dosyalara yazmayın. İstenirse bu değerler `appsettings.json` yerine .NET User Secrets veya `GeminiSettings__ApiKey`, `JwtSettings__Secret` ve `ConnectionStrings__DefaultConnection` ortam değişkenleri üzerinden de sağlanabilir.
+
+## Yerel Yeri modeli
+
+`AI:Provider` değeri `Ollama` olduğunda uygulama açılırken `Ollama:Model` modelini arka planda yükler. Sohbet, model hazırlanırken bekleme durumunu gösterir. `GET /api/yeri/status` hazır olma durumunu (`warming`, `ready`, `unavailable`) döndürür. Hazırlık ve normal sohbet istekleri modelin bellekte kalması için varsayılan olarak `keep_alive: -1` gönderir. Bu ayarda model, Ollama yeniden başlatılana veya elle boşaltılana kadar bellekte kalabilir.
+
+Yerel yapılandırmada `Ollama:KeepAlive` değerini örneğin `30m` yaparak bellekte kalma süresini değiştirebilirsiniz. `Ollama:WarmupTimeoutSeconds` varsayılan olarak 120, `Ollama:TimeoutSeconds` ise normal istekler için 60 saniyedir. Aynı ayarlar `Ollama__KeepAlive`, `Ollama__WarmupTimeoutSeconds` ve `Ollama__TimeoutSeconds` ortam değişkenleriyle de verilebilir. Hazırlık başarısız olursa uygulama 15 saniyede bir yeniden dener; başarılı olduğunda her 5 dakikada bir modeli kontrol edip gerekirse yeniden yükler.
+
+Yeri her mesaj öncesinde tarayıcının verdiği güncel konumu kullanır. İşletme araması ve rota önerisi için konum gereklidir; tarayıcı konum izni vermezse sonuç üretmek yerine izin isteme mesajı gösterilir. Tarayıcı konum API'si güvenli bağlantı veya `localhost` gerektirir.

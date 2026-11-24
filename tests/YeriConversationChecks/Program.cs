@@ -48,8 +48,8 @@ static JsonElement Json(IActionResult result) =>
 var cache = new MemoryCache(new MemoryCacheOptions());
 var store = new YeriConversationStore(cache);
 var rows = new List<YeriRecommendation> {
-    new() { Id = 19, Name = "Cafe A", CategoryId = 2, Latitude = 39, Longitude = 32 },
-    new() { Id = 24, Name = "Cafe B", CategoryId = 2 }
+    new() { Id = 19, Name = "Cafe A", CategoryId = 2, Latitude = 39, Longitude = 32, DistanceKm = 1 },
+    new() { Id = 24, Name = "Cafe B", CategoryId = 2, DistanceKm = 2 }
 };
 var repo = Stub<IYeriRecommendationRepository>.Make((_, _) =>
     Task.FromResult<IReadOnlyList<YeriRecommendation>>(rows));
@@ -59,16 +59,36 @@ bool visible = true;
 var businesses = Stub<IBusinessRepository>.Make((_, args) =>
     Task.FromResult<Business?>(new Business { Id = (int)args![0]!, IsActive = visible, IsApproved = true,
         Latitude = (int)args[0]! == 19 ? 39 : null, Longitude = (int)args[0]! == 19 ? 32 : null }));
-var ai = new OllamaAIClient(new HttpClient(new IntentHandler()) { BaseAddress = new Uri("http://test/") },
+var intentHandler = new IntentHandler();
+var ai = new OllamaAIClient(new HttpClient(intentHandler) { BaseAddress = new Uri("http://test/") },
     new ConfigurationBuilder().Build());
 var controller = new ChatController(ai, businesses, null!, null!,
     new YeriRecommendationService(repo, profiles, visits, new YeriRankingService(new SmartRecommendationScoringService())), new YeriRadiusSearchContextStore(cache), store);
 controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
 async Task<JsonElement> Send(string message, string? token = null, List<int>? forgedIds = null) =>
     Json(await controller.SendMessage(new ChatRequest { Message = message, Language = "en",
-        ConversationToken = token, PreviousResultIds = forgedIds, SearchWithoutLocation = true }, visits));
+        ConversationToken = token, PreviousResultIds = forgedIds, UserLat = 39, UserLng = 32 }, visits));
+
+var withoutLocation = Json(await controller.SendMessage(new ChatRequest {
+    Message = "Nearby market", Language = "en"
+}, visits));
+Check(withoutLocation.GetProperty("locationRequired").GetBoolean() &&
+    withoutLocation.GetProperty("results").GetArrayLength() == 0,
+    "Nearby request without coordinates cannot silently return general results");
+var genericWithoutLocation = Json(await controller.SendMessage(new ChatRequest {
+    Message = "Find a cafe", Language = "en"
+}, visits));
+Check(genericWithoutLocation.GetProperty("locationRequired").GetBoolean(),
+    "Generic business search also requires location");
+var routeWithoutLocation = Json(await controller.SendMessage(new ChatRequest {
+    Message = "Önce kafe sonra market için rota oluştur", Language = "en"
+}, visits));
+Check(routeWithoutLocation.GetProperty("locationRequired").GetBoolean(),
+    "Route planning also requires location");
 
 var first = await Send("Find a quiet cafe");
+Check(JsonDocument.Parse(intentHandler.LastBody!).RootElement.GetProperty("keep_alive").GetInt64() == -1,
+    "Ollama chat sends numeric keep_alive instead of an invalid string");
 Check(first.GetProperty("results").GetArrayLength() == 2, "Verified search returns candidates");
 Check(first.GetProperty("message").GetString()!.Contains("not verified"), "Unverified qualities are explicitly disclosed");
 Check(!first.GetProperty("message").GetString()!.Contains("[list]"), "No generated list placeholder");
@@ -90,8 +110,15 @@ var missing = await Send("Show the first one on the map", null, new() { 19 });
 Check(missing.GetProperty("type").GetString() == "needs_search", "Result IDs alone cannot establish conversation");
 var comparison = await Send("Compare them", token);
 Check(comparison.GetProperty("message").GetString()!.Contains("Cafe B"), "Comparison uses previous results");
-var closer = await Send("Show closer ones", token);
-Check(closer.GetProperty("action").GetString() == "chat", "Distance followup asks for location instead of guessing");
+var closer = Json(await controller.SendMessage(new ChatRequest {
+    Message = "Show closer ones", Language = "en", ConversationToken = token
+}, visits));
+Check(closer.GetProperty("locationRequired").GetBoolean(), "Distance followup asks for location instead of guessing");
+var otherWithoutLocation = Json(await controller.SendMessage(new ChatRequest {
+    Message = "Show other places", Language = "en", ConversationToken = token
+}, visits));
+Check(otherWithoutLocation.GetProperty("locationRequired").GetBoolean(),
+    "Followup search cannot fall back to location-free results");
 var other = await Send("Show other places", token);
 Check(other.GetProperty("results").GetArrayLength() == 0, "Other places excludes already displayed businesses");
 visible = false;
@@ -126,7 +153,7 @@ var geminiController = new ChatController(gemini, businesses, null!, null!,
     ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
 };
 var geminiSearch = Json(await geminiController.SendMessage(new ChatRequest {
-    Message = "Find a cafe", Language = "en", SearchWithoutLocation = true
+    Message = "Find a cafe", Language = "en", UserLat = 39, UserLng = 32
 }, visits));
 Check(geminiSearch.GetProperty("results").GetArrayLength() == 2 &&
     geminiSearch.GetProperty("conversationToken").GetString()!.Length == 64,
@@ -147,6 +174,23 @@ try {
     throw new Exception("Invalid provider field accepted");
 } catch (OllamaAIException) { Console.WriteLine("PASS Invalid provider fields rejected"); }
 
+var warmupHandler = new WarmupHandler();
+var warmupClient = new HttpClient(warmupHandler) { BaseAddress = new Uri("http://test/") };
+var clientFactory = Stub<IHttpClientFactory>.Make((_, _) => warmupClient);
+var modelStatus = new YeriModelStatus();
+var warmupService = new YeriModelWarmupService(clientFactory, new ConfigurationBuilder().Build(),
+    modelStatus, NullLogger<YeriModelWarmupService>.Instance);
+await warmupService.StartAsync(default);
+for (var attempt = 0; attempt < 100 && modelStatus.State != "ready"; attempt++)
+    await Task.Delay(10);
+await warmupService.StopAsync(default);
+Check(modelStatus.State == "ready" && warmupHandler.LastBody is not null,
+    "Ollama model becomes ready after background warmup");
+using (var payload = JsonDocument.Parse(warmupHandler.LastBody!))
+    Check(payload.RootElement.GetProperty("keep_alive").GetInt64() == -1 &&
+          payload.RootElement.GetProperty("prompt").GetString() == "",
+        "Warmup sends an empty prompt and numeric keep_alive");
+
 public class Stub<T> : DispatchProxy where T : class
 {
     public Func<MethodInfo?, object?[]?, object?> Handler = null!;
@@ -159,12 +203,25 @@ public class Stub<T> : DispatchProxy where T : class
 }
 public class IntentHandler : HttpMessageHandler
 {
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-        Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
+    public string? LastBody { get; private set; }
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
+        LastBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+        return new HttpResponseMessage(HttpStatusCode.OK) {
             Content = new StringContent(JsonSerializer.Serialize(new {
                 message = new { content = """{"kind":"search","categoryTerm":"cafe"}""" }
             }), Encoding.UTF8, "application/json")
-        });
+        };
+    }
+}
+public class WarmupHandler : HttpMessageHandler
+{
+    public string? LastBody { get; private set; }
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
+        LastBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+        return new HttpResponseMessage(HttpStatusCode.OK) {
+            Content = new StringContent("{\"done\":true}", Encoding.UTF8, "application/json")
+        };
+    }
 }
 public class GeminiIntentHandler : HttpMessageHandler
 {

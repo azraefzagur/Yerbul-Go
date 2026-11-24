@@ -98,18 +98,17 @@ public class ChatController : ControllerBase
                     var explicitProximity = proximityWords || radiusMatch.Success;
                     var plainGeneralSearch = clearSearch && !explicitProximity;
                     var maxDistanceKm = explicitRadius ?? (plainGeneralSearch ? null : proximityWords ? 5m : yeriIntent.MaxDistanceKm);
-                    var locationRequested = explicitProximity ||
-                        (!plainGeneralSearch && (yeriIntent.LocationRequested || yeriIntent.NearestFirst || maxDistanceKm.HasValue));
                     var hasUserLocation = ValidCoordinates(request.UserLat, request.UserLng);
-                    if (hasUserLocation && !request.SearchWithoutLocation && !maxDistanceKm.HasValue)
+                    if (!hasUserLocation)
+                        return Ok(new { action = "search", message = Stage23aMessage("locationRequired", language),
+                            results = Array.Empty<object>(), searchReady = false, locationRequired = true });
+                    if (!maxDistanceKm.HasValue)
                         maxDistanceKm = 5m;
-                    if (locationRequested && !maxDistanceKm.HasValue) maxDistanceKm = 5m;
-                    var canExpand = hasUserLocation && explicitRadius is null && maxDistanceKm == 5m &&
-                        !request.SearchWithoutLocation;
+                    var canExpand = explicitRadius is null && maxDistanceKm == 5m;
                     try
                     {
-                        var userLat = hasUserLocation && !request.SearchWithoutLocation ? request.UserLat : null;
-                        var userLng = hasUserLocation && !request.SearchWithoutLocation ? request.UserLng : null;
+                        var userLat = request.UserLat;
+                        var userLng = request.UserLng;
                         var query = new YeriRecommendationQuery(
                             categoryTerm, yeriIntent.ProductTerm, yeriIntent.CampaignOnly,
                             userLat, userLng, userLat.HasValue ? maxDistanceKm : null,
@@ -125,10 +124,6 @@ public class ChatController : ControllerBase
                                 : Stage22Message(results.Count == 0 ? "empty" : "found", language);
                         // The backend owns both ordering and factual explanations.
                         if (query.UnverifiedCriteria) message += " " + YeriFollowup.CriteriaNotice(language);
-                        if (!userLat.HasValue && locationRequested)
-                            message = (yeriIntent.NearestFirst
-                                ? NearestWithoutLocationMessage(language)
-                                : Stage23aMessage("generalResults", language)) + " " + message;
                         return Ok(new
                         {
                             action = "search",
@@ -313,6 +308,11 @@ public class ChatController : ControllerBase
                 return Ok(new { action = "chat", message = "Rota istemediysen aradığın işletme türünü söyleyebilirsin." });
             intent = new ChatIntent { Action = "search", SearchParams = new SearchParams { Category = category, Query = request.Message } };
         }
+
+        if (intent.Action is "search" or "plan" or "decision" or "discovery" &&
+            !ValidCoordinates(request.UserLat, request.UserLng))
+            return Ok(new { action = "search", message = Stage23aMessage("locationRequired", request.Language),
+                results = Array.Empty<object>(), searchReady = false, locationRequired = true });
 
         try {
 
@@ -583,11 +583,10 @@ public class ChatController : ControllerBase
                     else if (prefLower.Contains("shopping") || prefLower.Contains("market") || prefLower.Contains("alışveriş")) expectedCatName = "Market";
                     
                     if (!string.IsNullOrEmpty(expectedCatName)) {
-                        var hasLocation = !request.SearchWithoutLocation && ValidCoordinates(request.UserLat, request.UserLng);
                         var search = await _recommendationService.SearchAsync(new YeriRecommendationQuery(
                             expectedCatName, null, false,
-                            hasLocation ? request.UserLat : null, hasLocation ? request.UserLng : null,
-                            hasLocation ? 25m : null, null, null, false, false, userId,
+                            request.UserLat, request.UserLng,
+                            25m, null, null, false, false, userId,
                             ExcludedIds: usedBusinessIds.ToArray()), HttpContext.RequestAborted);
                         var best = search.Results.FirstOrDefault(b => ValidCoordinates(b.Latitude, b.Longitude));
                         if (best is not null) {
@@ -603,10 +602,9 @@ public class ChatController : ControllerBase
                     if (planStops.Count < prefs.Count) {
                         respMsg = "Bu planın tamamını mevcut verilerimle oluşturamadım ama sana uygun duraklar hazırladım.";
                     }
-                    var hasSharedLocation = !request.SearchWithoutLocation && ValidCoordinates(request.UserLat, request.UserLng);
                     var planQuery = new YeriRecommendationQuery(null, null, false,
-                        hasSharedLocation ? request.UserLat : null, hasSharedLocation ? request.UserLng : null,
-                        hasSharedLocation ? 25m : null, null, null, false, false, userId);
+                        request.UserLat, request.UserLng,
+                        25m, null, null, false, false, userId);
                     return Ok(new { action = "plan", results = planStops, message = respMsg,
                         conversationToken = _conversations.Save(userId, planQuery, planStops) });
                 } else {
@@ -889,17 +887,17 @@ public class ChatController : ControllerBase
                     : text("Seçtiğin işletmeyi açıyorum.", "Opening your selected business.", "جارٍ فتح المكان المختار.") });
         }
 
-        var location = !request.SearchWithoutLocation && ValidCoordinates(request.UserLat, request.UserLng);
+        if (!ValidCoordinates(request.UserLat, request.UserLng))
+            return Ok(new { action = "search", message = Stage23aMessage("locationRequired", language),
+                results = Array.Empty<object>(), searchReady = false, locationRequired = true });
         var query = context.Query with {
-            UserLat = location ? request.UserLat : null,
-            UserLng = location ? request.UserLng : null,
-            MaxDistanceKm = location ? context.Query.MaxDistanceKm : null,
+            UserLat = request.UserLat,
+            UserLng = request.UserLng,
+            MaxDistanceKm = context.Query.MaxDistanceKm,
             ExpandNearby = false
         };
         if (action is "closer" or "farther")
         {
-            if (!location)
-                return Ok(new { action = "chat", message = text("Mesafeye göre aramak için konumunu Yeri ile paylaş.", "Share your location with Yeri to search by distance.", "شارك موقعك للبحث حسب المسافة.") });
             query = query with { NearestFirst = true };
             if (action == "farther")
                 query = query with { MaxDistanceKm = Math.Min((query.MaxDistanceKm ?? 5m) + 5m, 100m) };
@@ -916,7 +914,7 @@ public class ChatController : ControllerBase
                 var business = await _businessRepository.GetByIdAsync(result.Id);
                 if (business is { IsActive: true, IsApproved: true }) visible.Add(result);
             }
-            var sameLocation = location && query.UserLat == context.Query.UserLat && query.UserLng == context.Query.UserLng;
+            var sameLocation = query.UserLat == context.Query.UserLat && query.UserLng == context.Query.UserLng;
             if (visible.Count == 0)
                 return Ok(new { action = "chat", message = text("Önceki sonuçlar artık yayında değil. Yeniden arayalım.",
                     "The previous results are no longer available. Please search again.", "النتائج السابقة لم تعد متاحة. ابحث مجدداً.") });
@@ -1226,27 +1224,18 @@ public class ChatController : ControllerBase
         _ => "Listelenen fiyatları yalnızca TL olarak doğrulayabiliyorum. Lütfen bütçeni TL cinsinden belirt."
     };
 
-    private static string NearestWithoutLocationMessage(string? language) => language switch
-    {
-        "en" => "I can't verify which business is nearest without your location; here are matches from the available information.",
-        "ar" => "لا يمكنني تحديد الأقرب دون موقعك؛ إليك نتائج مطابقة وفق المعلومات المتاحة.",
-        _ => "Konumun olmadan en yakını doğrulayamıyorum; mevcut bilgilere göre eşleşenleri gösteriyorum."
-    };
-
     private static string Stage23aMessage(string kind, string? language) => (kind, language) switch
     {
-        ("locationRequired", "en") => "To search nearby, locate yourself on the map and choose to share that location with Yeri. You can also search without location.",
-        ("locationRequired", "ar") => "للبحث عن أماكن قريبة، حدّد موقعك على الخريطة واختر مشاركته مع يري. يمكنك أيضًا البحث دون موقع.",
-        ("locationRequired", _) => "Yakındaki yerleri aramak için haritadan konumunu bulup Yeri ile paylaşmayı seç. İstersen konumsuz genel arama da yapabilirsin.",
+        ("locationRequired", "en") => "I need your location to search for businesses. Allow browser location access and try again.",
+        ("locationRequired", "ar") => "أحتاج إلى موقعك للبحث عن الأنشطة التجارية. اسمح للمتصفح بالوصول إلى الموقع ثم حاول مجددًا.",
+        ("locationRequired", _) => "İşletme aramak için konumuna ihtiyacım var. Tarayıcı konum iznini açıp tekrar dene.",
         ("locationEmpty", "en") => "I couldn't find a matching business with verified coordinates in that area.",
         ("locationEmpty", "ar") => "لم أجد نشاطًا تجاريًا مطابقًا بإحداثيات موثوقة في هذه المنطقة.",
         ("locationEmpty", _) => "Bu bölgede doğrulanmış koordinatları olan eşleşen bir işletme bulamadım.",
         ("distanceInvalid", "en") => "I couldn't use that distance limit. Please enter a distance between 0 and 100 km.",
         ("distanceInvalid", "ar") => "تعذّر استخدام حد المسافة. يُرجى إدخال مسافة أكبر من صفر ولا تتجاوز 100 كم.",
         ("distanceInvalid", _) => "Bu mesafe sınırını kullanamadım. Lütfen 0 ile 100 km arasında bir mesafe yaz.",
-        ("generalResults", "en") => "Searching without location.",
-        ("generalResults", "ar") => "أبحث دون استخدام الموقع.",
-        _ => "Konum kullanmadan arıyorum."
+        _ => "İsteğini işleyemedim."
     };
 
     private static string StageRadiusMessage(decimal radiusKm, decimal? nextRadiusKm, string? language)
@@ -1309,7 +1298,6 @@ public class ChatRequest
     public List<int>? PreviousResultIds { get; set; }
     public decimal? UserLat { get; set; }
     public decimal? UserLng { get; set; }
-    public bool SearchWithoutLocation { get; set; }
     public string? SearchContextToken { get; set; }
     public decimal? ExpandToKm { get; set; }
 }
