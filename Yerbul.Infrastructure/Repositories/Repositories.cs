@@ -585,10 +585,11 @@ public class UserBusinessVisitRepository : IUserBusinessVisitRepository {
     public async Task<IEnumerable<dynamic>> GetFrequentVisitsAsync(int userId, int limit = 10) {
         using var conn = _factory.CreateConnection();
         return await conn.QueryAsync(
-            @"SELECT TOP (@Limit) BusinessId, COUNT(*) as VisitCount, MAX(VisitedAt) as LastVisit
-              FROM UserBusinessVisits
-              WHERE UserId = @UserId
-              GROUP BY BusinessId
+            @"SELECT TOP (@Limit) v.BusinessId, b.CategoryId, COUNT(*) as VisitCount, MAX(v.VisitedAt) as LastVisit
+              FROM UserBusinessVisits v
+              INNER JOIN Businesses b ON b.Id = v.BusinessId
+              WHERE v.UserId = @UserId
+              GROUP BY v.BusinessId, b.CategoryId
               ORDER BY VisitCount DESC, LastVisit DESC",
             new { UserId = userId, Limit = limit });
     }

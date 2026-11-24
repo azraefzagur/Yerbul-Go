@@ -10,7 +10,8 @@ public sealed record YeriRecommendationQuery(
     string? CategoryTerm, string? ProductTerm, bool CampaignOnly,
     decimal? UserLat, decimal? UserLng, decimal? MaxDistanceKm,
     decimal? BudgetAmount, string? BudgetCurrency, bool OpenNow,
-    bool NearestFirst, int UserId, bool ExpandNearby = false);
+    bool NearestFirst, int UserId, bool ExpandNearby = false,
+    IReadOnlyList<int>? ExcludedIds = null, bool UnverifiedCriteria = false);
 
 public sealed record YeriRecommendationSearchResult(
     IReadOnlyList<YeriRecommendation> Results, decimal? SearchedRadiusKm,
@@ -22,13 +23,15 @@ public sealed class YeriRecommendationService
     private readonly IYeriRecommendationRepository _repository;
     private readonly IProfileRepository _profiles;
     private readonly IUserBusinessVisitRepository _visits;
+    private readonly YeriRankingService _ranking;
 
     public YeriRecommendationService(IYeriRecommendationRepository repository,
-        IProfileRepository profiles, IUserBusinessVisitRepository visits)
+        IProfileRepository profiles, IUserBusinessVisitRepository visits, YeriRankingService ranking)
     {
         _repository = repository;
         _profiles = profiles;
         _visits = visits;
+        _ranking = ranking;
     }
 
     public async Task<YeriRecommendationSearchResult> SearchAsync(
@@ -48,6 +51,7 @@ public sealed class YeriRecommendationService
         var zone = TurkeyClock.TimeZone;
         var localNow = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone);
         var eligible = candidates.Where(candidate =>
+            (query.ExcludedIds is null || !query.ExcludedIds.Contains(candidate.Id)) &&
             (!query.BudgetAmount.HasValue || VerifiedPrice(candidate, query.ProductTerm) is { } price &&
                 price <= query.BudgetAmount.Value) &&
             (!query.OpenNow || IsOpenNow(candidate, localNow))).ToList();
@@ -67,29 +71,28 @@ public sealed class YeriRecommendationService
         }
 
         var preferredCategories = new HashSet<int>();
-        var visitedBusinesses = new HashSet<int>();
+        var businessVisits = new Dictionary<int, int>();
+        var categoryVisits = new Dictionary<int, int>();
         if (query.UserId > 0)
         {
             var profile = await _profiles.GetByUserIdAsync(query.UserId);
             preferredCategories = PreferredCategoryIds(profile?.Preferences);
             var visits = await _visits.GetFrequentVisitsAsync(query.UserId, 50);
             foreach (var visit in visits)
-                visitedBusinesses.Add(Convert.ToInt32(visit.BusinessId, CultureInfo.InvariantCulture));
+            {
+                int businessId = Convert.ToInt32(visit.BusinessId, CultureInfo.InvariantCulture);
+                int count = Math.Max(0, Convert.ToInt32(visit.VisitCount, CultureInfo.InvariantCulture));
+                businessVisits[businessId] = count;
+                if (visit.CategoryId is not null)
+                {
+                    int categoryId = Convert.ToInt32(visit.CategoryId, CultureInfo.InvariantCulture);
+                    categoryVisits[categoryId] = categoryVisits.GetValueOrDefault(categoryId) + count;
+                }
+            }
         }
-        var visitedCategories = candidates.Where(candidate => visitedBusinesses.Contains(candidate.Id) &&
-            candidate.CategoryId.HasValue).Select(candidate => candidate.CategoryId!.Value).ToHashSet();
-        var distanceScaleKm = (double)(searchedRadius ?? 25m);
-        foreach (var candidate in nearby)
-            candidate.ScoreBreakdown = Score(candidate, preferredCategories, visitedBusinesses,
-                visitedCategories, distanceScaleKm);
-
-        var ranked = query.NearestFirst && query.UserLat.HasValue && query.UserLng.HasValue
-            ? nearby.OrderBy(candidate => candidate.DistanceKm ?? double.MaxValue)
-                .ThenByDescending(candidate => candidate.ScoreBreakdown!.Total)
-                .ThenBy(candidate => candidate.Id)
-            : nearby.OrderByDescending(candidate => candidate.ScoreBreakdown!.Total)
-                .ThenBy(candidate => candidate.DistanceKm ?? double.MaxValue)
-                .ThenBy(candidate => candidate.Id);
+        var ranked = _ranking.Rank(nearby,
+            new YeriPreferenceHistory(preferredCategories, businessVisits, categoryVisits),
+            searchedRadius ?? 25m, query.NearestFirst && query.UserLat.HasValue && query.UserLng.HasValue);
 
         return new(ranked.Take(ResultLimit).ToList(), searchedRadius,
             searchedRadius > query.MaxDistanceKm, false);
@@ -100,47 +103,6 @@ public sealed class YeriRecommendationService
         if (!string.IsNullOrWhiteSpace(productTerm)) return candidate.MatchedProductPrice;
         var prices = new decimal?[] { candidate.LowestMenuPrice, candidate.CampaignFixedPrice };
         return prices.Where(price => price.HasValue).Min();
-    }
-
-    private static YeriRecommendationScore Score(YeriRecommendation candidate,
-        HashSet<int> preferredCategories, HashSet<int> visitedBusinesses,
-        HashSet<int> visitedCategories, double distanceScaleKm)
-    {
-        var campaign = candidate.HasCampaign ? 100d : 0d;
-        var distance = candidate.DistanceKm is { } km ? DistanceScore(km, distanceScaleKm) : (double?)null;
-        var preference = PreferenceScore(candidate, preferredCategories, visitedBusinesses, visitedCategories);
-        var availableWeight = 0.40d + (distance.HasValue ? 0.30d : 0d) + (preference.HasValue ? 0.30d : 0d);
-        var campaignWeight = 0.40d / availableWeight;
-        var distanceWeight = distance.HasValue ? 0.30d / availableWeight : 0d;
-        var preferenceWeight = preference.HasValue ? 0.30d / availableWeight : 0d;
-        var total = campaign * campaignWeight + (distance ?? 0d) * distanceWeight +
-            (preference ?? 0d) * preferenceWeight;
-        return new(campaign, distance, preference, total,
-            campaignWeight, distanceWeight, preferenceWeight);
-    }
-
-    private static double? PreferenceScore(YeriRecommendation candidate,
-        HashSet<int> preferredCategories, HashSet<int> visitedBusinesses,
-        HashSet<int> visitedCategories)
-    {
-        if (preferredCategories.Count == 0 && visitedBusinesses.Count == 0) return null;
-        if (visitedBusinesses.Contains(candidate.Id)) return 100d;
-        if (candidate.CategoryId is { } categoryId)
-        {
-            if (preferredCategories.Contains(categoryId)) return 100d;
-            if (visitedCategories.Contains(categoryId)) return 75d;
-            if (preferredCategories.Count > 0 || visitedCategories.Count > 0) return 0d;
-        }
-        // A known business ID can also be compared with a nonempty visit history.
-        // No visit match is a measured mismatch, even if its category is unavailable.
-        if (visitedBusinesses.Count > 0 && candidate.Id > 0) return 0d;
-        return null;
-    }
-
-    private static double DistanceScore(double distanceKm, double distanceScaleKm)
-    {
-        // 0 km => 100; the searched radius (5/10/25 km, or an explicit radius) => 0.
-        return 100d * (1d - Math.Clamp(distanceKm / distanceScaleKm, 0d, 1d));
     }
 
     private static HashSet<int> PreferredCategoryIds(string? json)

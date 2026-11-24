@@ -13,10 +13,12 @@ public interface IYeriRecommendationRepository
         CancellationToken cancellationToken);
 }
 
-// Kept out of API JSON; available on each candidate while inspecting backend ranking.
+// Public explanation of the server calculation. An incomplete total is never a definitive score.
+public sealed record YeriRecommendationCriterion(string Criterion, int WeightPercent,
+    decimal? Subscore, decimal? Contribution);
 public sealed record YeriRecommendationScore(
-    double Campaign, double? Distance, double? Preference, double Total,
-    double CampaignWeight, double DistanceWeight, double PreferenceWeight);
+    decimal? Total, decimal LowerBound, decimal UpperBound, int CoveragePercent,
+    IReadOnlyList<YeriRecommendationCriterion> Criteria);
 
 public sealed class YeriRecommendation
 {
@@ -41,8 +43,11 @@ public sealed class YeriRecommendation
     public string? CampaignTitle { get; set; }
     public int? CampaignFixedPrice { get; set; }
     public bool HasCampaign => CampaignId.HasValue;
-    [JsonIgnore]
     public YeriRecommendationScore? ScoreBreakdown { get; set; }
+    [JsonIgnore]
+    public decimal? VerifiedReviewRating { get; set; }
+    [JsonIgnore]
+    public int VerifiedReviewCount { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? DistanceKm { get; set; }
 }
@@ -83,9 +88,28 @@ SELECT
     item.Name AS MatchedProductName, item.Price AS MatchedProductPrice,
     lowest.Price AS LowestMenuPrice,
     campaign.Id AS CampaignId, campaign.Title AS CampaignTitle,
-    campaign.FixedPrice AS CampaignFixedPrice
+    campaign.FixedPrice AS CampaignFixedPrice,
+    CASE WHEN reviews.ReviewCount >= 3 THEN reviews.Rating END AS VerifiedReviewRating,
+    COALESCE(reviews.ReviewCount, 0) AS VerifiedReviewCount
 FROM Businesses b
 LEFT JOIN Categories cat ON cat.Id = b.CategoryId AND cat.IsActive = 1
+OUTER APPLY (
+    SELECT COUNT(*) AS ReviewCount, AVG(perReview.Score) AS Rating
+    FROM Reviews r
+    CROSS APPLY (
+        SELECT TOP (1) a.ServiceScore, a.CleanlinessScore, a.PriceScore, a.AmbianceScore, a.FoodScore
+        FROM ReviewSentimentAnalysis a
+        WHERE a.ReviewId = r.Id AND NULLIF(LTRIM(RTRIM(a.RawAIResponse)), '') IS NOT NULL
+        ORDER BY a.AnalyzedAt DESC, a.Id DESC
+    ) analysis
+    CROSS APPLY (
+        SELECT AVG(value.Score) AS Score
+        FROM (VALUES (analysis.ServiceScore), (analysis.CleanlinessScore),
+            (analysis.PriceScore), (analysis.AmbianceScore), (analysis.FoodScore)) value(Score)
+        WHERE value.Score BETWEEN 0 AND 10
+    ) perReview
+    WHERE r.BusinessId = b.Id AND r.IsApproved = 1 AND perReview.Score IS NOT NULL
+) reviews
 OUTER APPLY (
     SELECT TOP (1) mi.Name, mi.Price
     FROM MenuItems mi

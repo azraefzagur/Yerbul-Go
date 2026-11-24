@@ -26,7 +26,12 @@ public sealed record YeriIntent(
     bool LocationRequested,
     bool NearestFirst);
 
-public sealed class OllamaAIClient : IAIClient
+public interface IYeriIntentClient : IAIClient
+{
+    Task<YeriIntent> ExtractYeriIntentAsync(string message, CancellationToken cancellationToken = default);
+}
+
+public sealed class OllamaAIClient : IYeriIntentClient
 {
     private readonly HttpClient _httpClient;
     private readonly string _model;
@@ -156,6 +161,11 @@ public sealed class OllamaAIClient : IAIClient
             "Extract only explicit constraints. Optional fields may be omitted; use null for unknown terms, distance and budget. Never invent values. " +
             "Do not answer the user in this step. No earlier verified search results are available.",
             message, schema, cancellationToken);
+        return ParseYeriIntent(content);
+    }
+
+    public static YeriIntent ParseYeriIntent(string content)
+    {
         JsonDocument json;
         try { json = JsonDocument.Parse(content); }
         catch (JsonException) { throw new OllamaAIException(OllamaFailure.IntentMalformedJson); }

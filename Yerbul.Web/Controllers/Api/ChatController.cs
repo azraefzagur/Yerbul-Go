@@ -22,6 +22,7 @@ public class ChatController : ControllerBase
     private readonly IDbConnectionFactory _dbFactory;
     private readonly YeriRecommendationService _recommendationService;
     private readonly YeriRadiusSearchContextStore _radiusContexts;
+    private readonly YeriConversationStore _conversations;
 
     public ChatController(
         IAIClient aiClient, 
@@ -29,7 +30,8 @@ public class ChatController : ControllerBase
         IAIScoreRepository aiScoreRepository,
         IDbConnectionFactory dbFactory,
         YeriRecommendationService recommendationService,
-        YeriRadiusSearchContextStore radiusContexts)
+        YeriRadiusSearchContextStore radiusContexts,
+        YeriConversationStore conversations)
     {
         _aiClient = aiClient;
         _businessRepository = businessRepository;
@@ -37,6 +39,7 @@ public class ChatController : ControllerBase
         _dbFactory = dbFactory;
         _recommendationService = recommendationService;
         _radiusContexts = radiusContexts;
+        _conversations = conversations;
     }
 
     [HttpPost]
@@ -45,8 +48,11 @@ public class ChatController : ControllerBase
         if (string.IsNullOrWhiteSpace(request.Message))
             return BadRequest(new { error = "Message cannot be empty." });
 
-        // Ollama extracts intent; the backend alone retrieves verified recommendation data.
-        if (_aiClient is OllamaAIClient ollama && !IsExplicitRouteRequest(request.Message))
+        if (!IsExplicitRouteRequest(request.Message) && YeriFollowup.Parse(request.Message) is { } followup)
+            return await HandleConversationAsync(request, followup.Action, followup.Index);
+
+        // Both providers extract intent; the backend owns verified search and ordering.
+        if (_aiClient is IYeriIntentClient ollama && !IsExplicitRouteRequest(request.Message))
         {
             var language = request.Language is "tr" or "en" or "ar" ? request.Language : null;
             var searchUserId = AuthenticatedUserId();
@@ -104,31 +110,21 @@ public class ChatController : ControllerBase
                     {
                         var userLat = hasUserLocation && !request.SearchWithoutLocation ? request.UserLat : null;
                         var userLng = hasUserLocation && !request.SearchWithoutLocation ? request.UserLng : null;
-                        var search = await _recommendationService.SearchAsync(new YeriRecommendationQuery(
+                        var query = new YeriRecommendationQuery(
                             categoryTerm, yeriIntent.ProductTerm, yeriIntent.CampaignOnly,
                             userLat, userLng, userLat.HasValue ? maxDistanceKm : null,
                             yeriIntent.BudgetAmount, yeriIntent.BudgetCurrency, yeriIntent.OpenNow,
-                            yeriIntent.NearestFirst, searchUserId, canExpand), HttpContext.RequestAborted);
+                            yeriIntent.NearestFirst, searchUserId, canExpand,
+                            UnverifiedCriteria: YeriFollowup.HasUnverifiedCriteria(request.Message));
+                        var search = await _recommendationService.SearchAsync(query, HttpContext.RequestAborted);
                         var results = search.Results;
                         var message = search.UnsupportedBudgetCurrency
                             ? UnsupportedBudgetCurrencyMessage(language)
                             : search.Expanded
                                 ? StageRadiusExpandedMessage(search.SearchedRadiusKm!.Value, results.Count > 0, language)
                                 : Stage22Message(results.Count == 0 ? "empty" : "found", language);
-                        if (results.Count > 0)
-                        {
-                            try
-                            {
-                                var explanation = await ollama.ExplainOrderedRecommendationsAsync(
-                                    results.Any(result => result.HasCampaign),
-                                    results.Any(result => result.DistanceKm.HasValue),
-                                    language, HttpContext.RequestAborted);
-                                message = search.Expanded
-                                    ? StageRadiusExpandedMessage(search.SearchedRadiusKm!.Value, true, language) + " " + explanation
-                                    : explanation;
-                            }
-                            catch (OllamaAIException) { /* Verified results still remain available. */ }
-                        }
+                        // The backend owns both ordering and factual explanations.
+                        if (query.UnverifiedCriteria) message += " " + YeriFollowup.CriteriaNotice(language);
                         if (!userLat.HasValue && locationRequested)
                             message = (yeriIntent.NearestFirst
                                 ? NearestWithoutLocationMessage(language)
@@ -138,6 +134,8 @@ public class ChatController : ControllerBase
                             action = "search",
                             message,
                             results,
+                            conversationToken = _conversations.Save(searchUserId,
+                                query with { MaxDistanceKm = search.SearchedRadiusKm, ExpandNearby = false }, results),
                             searchReady = true,
                             showSearchFilters = false,
                             searchContextToken = (string?)null,
@@ -151,6 +149,8 @@ public class ChatController : ControllerBase
                 }
                 if (yeriIntent.Kind == "followup")
                 {
+                    if (yeriIntent.FollowupAction is "closer" or "other" or "campaign" or "farther")
+                        return await HandleConversationAsync(request, yeriIntent.FollowupAction, 0);
                     if (yeriIntent.FollowupAction == "farther" || IsFartherFollowup(request.Message))
                     {
                         var nextRadius = _radiusContexts.GetNextRadius(searchUserId, request.SearchContextToken,
@@ -567,11 +567,7 @@ public class ChatController : ControllerBase
             }
 
             else if (intent.Action == "plan" && intent.PlanParams != null) {
-                using var conn = _dbFactory.CreateConnection();
-                var activeCampaignBids = (await conn.QueryAsync<int>(CampaignVisibilitySql.BusinessIdsQuery, new { Today = TurkeyClock.Today() })).ToHashSet();
-                var allBusinesses = (await _businessRepository.GetAllActiveAsync(null, null, null, null)).ToList();
-                
-                var planStops = new List<object>();
+                var planStops = new List<YeriRecommendation>();
                 var usedBusinessIds = new HashSet<int>();
                 
                 int index = 0;
@@ -580,43 +576,23 @@ public class ChatController : ControllerBase
                     if (index >= 4) break; // max 4 stops
                     
                     string prefLower = pref.ToLower();
-                    int? mappedCatId = null;
                     string expectedCatName = "";
                     
-                    if (prefLower.Contains("coffee") || prefLower.Contains("kafe") || prefLower.Contains("kahve")) { mappedCatId = 2; expectedCatName = "Kafe"; }
-                    else if (prefLower.Contains("food") || prefLower.Contains("yemek") || prefLower.Contains("restoran") || prefLower.Contains("restaurant")) { mappedCatId = 1; expectedCatName = "Restoran"; }
-                    else if (prefLower.Contains("shopping") || prefLower.Contains("market") || prefLower.Contains("alışveriş")) { mappedCatId = 7; expectedCatName = "Market"; }
+                    if (prefLower.Contains("coffee") || prefLower.Contains("kafe") || prefLower.Contains("kahve")) expectedCatName = "Kafe";
+                    else if (prefLower.Contains("food") || prefLower.Contains("yemek") || prefLower.Contains("restoran") || prefLower.Contains("restaurant")) expectedCatName = "Restoran";
+                    else if (prefLower.Contains("shopping") || prefLower.Contains("market") || prefLower.Contains("alışveriş")) expectedCatName = "Market";
                     
-                    else if (prefLower.Contains("sightseeing") || prefLower.Contains("gezmek")) {
-                        // Attempt fallback to Kafe or Restoran for sightseeing since we have no tourist spots in DB
-                        mappedCatId = index % 2 == 0 ? 2 : 1; 
-                        expectedCatName = mappedCatId == 2 ? "Kafe" : "Restoran";
-                    }
-                    
-                    if (mappedCatId.HasValue) {
-                        var candidates = allBusinesses.Where(b => b.CategoryId == mappedCatId.Value && !usedBusinessIds.Contains(b.Id)).ToList();
-                        if (candidates.Any()) {
-                            var best = candidates.OrderByDescending(b => {
-                                decimal score = 5m;
-                                if (activeCampaignBids.Contains(b.Id)) score += 3m;
-                                return score;
-                            }).First();
-                            
+                    if (!string.IsNullOrEmpty(expectedCatName)) {
+                        var hasLocation = !request.SearchWithoutLocation && ValidCoordinates(request.UserLat, request.UserLng);
+                        var search = await _recommendationService.SearchAsync(new YeriRecommendationQuery(
+                            expectedCatName, null, false,
+                            hasLocation ? request.UserLat : null, hasLocation ? request.UserLng : null,
+                            hasLocation ? 25m : null, null, null, false, false, userId,
+                            ExcludedIds: usedBusinessIds.ToArray()), HttpContext.RequestAborted);
+                        var best = search.Results.FirstOrDefault(b => ValidCoordinates(b.Latitude, b.Longitude));
+                        if (best is not null) {
                             usedBusinessIds.Add(best.Id);
-                            
-                            planStops.Add(new {
-                                id = best.Id,
-                                name = best.Name,
-                                category = expectedCatName,
-                                hasCampaign = activeCampaignBids.Contains(best.Id),
-                                openTime = best.OpenTime?.ToString(@"hh\:mm"),
-                                closeTime = best.CloseTime?.ToString(@"hh\:mm"),
-                                coverImagePath = best.CoverImagePath,
-                                address = best.Address ?? best.Description,
-                                latitude = best.Latitude,
-                                longitude = best.Longitude,
-                                recommendationReason = $"Rota için harika bir {expectedCatName.ToLower()} durağı."
-                            });
+                            planStops.Add(best);
                             index++;
                         }
                     }
@@ -627,7 +603,12 @@ public class ChatController : ControllerBase
                     if (planStops.Count < prefs.Count) {
                         respMsg = "Bu planın tamamını mevcut verilerimle oluşturamadım ama sana uygun duraklar hazırladım.";
                     }
-                    return Ok(new { action = "plan", results = planStops, message = respMsg });
+                    var hasSharedLocation = !request.SearchWithoutLocation && ValidCoordinates(request.UserLat, request.UserLng);
+                    var planQuery = new YeriRecommendationQuery(null, null, false,
+                        hasSharedLocation ? request.UserLat : null, hasSharedLocation ? request.UserLng : null,
+                        hasSharedLocation ? 25m : null, null, null, false, false, userId);
+                    return Ok(new { action = "plan", results = planStops, message = respMsg,
+                        conversationToken = _conversations.Save(userId, planQuery, planStops) });
                 } else {
                     return Ok(new { action = "chat", message = "Maalesef bu kriterlere uygun bir rota oluşturamadım. Farklı bir şey denemeye ne dersin?" });
                 }
@@ -880,6 +861,96 @@ public class ChatController : ControllerBase
                     ?? User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value
                     ?? User.FindFirst("sub")?.Value;
         return int.TryParse(value, out var userId) && userId > 0 ? userId : 0;
+    }
+
+    private async Task<IActionResult> HandleConversationAsync(ChatRequest request, string action, int index)
+    {
+        var language = request.Language;
+        string text(string tr, string en, string ar) => language == "en" ? en : language == "ar" ? ar : tr;
+        var userId = AuthenticatedUserId();
+        var context = _conversations.Get(userId, request.ConversationToken);
+        if (context is null)
+            return Ok(new { action = "followup", type = "needs_search", message = Stage21Message("followup", language) });
+
+        // Revalidate visibility: an approval may have been revoked since the search.
+        if (action is "map_focus" or "open_detail" or "favorite")
+        {
+            if (index < 0 || index >= context.Results.Count)
+                return Ok(new { action = "chat", message = text("Sonuçlarda bu sırada bir işletme yok.", "There is no business at that position.", "لا يوجد مكان بهذا الترتيب.") });
+            var result = context.Results[index];
+            var business = await _businessRepository.GetByIdAsync(result.Id);
+            if (business is null || !business.IsActive || !business.IsApproved)
+                return Ok(new { action = "chat", message = text("Bu işletme artık yayında değil. Yeniden arayalım.", "This business is no longer available. Please search again.", "هذا المكان لم يعد متاحاً. ابحث مجدداً.") });
+            if (action == "map_focus" && !ValidCoordinates(business.Latitude, business.Longitude))
+                return Ok(new { action = "chat", message = text("Bu işletmenin doğrulanmış harita konumu yok.", "This business has no verified map location.", "لا يوجد موقع مؤكد لهذا المكان.") });
+            return Ok(new { action, businessId = result.Id, business = result,
+                message = action == "favorite"
+                    ? text("İşletmeyi kaydediyorum.", "Saving the business.", "جارٍ حفظ المكان.")
+                    : text("Seçtiğin işletmeyi açıyorum.", "Opening your selected business.", "جارٍ فتح المكان المختار.") });
+        }
+
+        var location = !request.SearchWithoutLocation && ValidCoordinates(request.UserLat, request.UserLng);
+        var query = context.Query with {
+            UserLat = location ? request.UserLat : null,
+            UserLng = location ? request.UserLng : null,
+            MaxDistanceKm = location ? context.Query.MaxDistanceKm : null,
+            ExpandNearby = false
+        };
+        if (action is "closer" or "farther")
+        {
+            if (!location)
+                return Ok(new { action = "chat", message = text("Mesafeye göre aramak için konumunu Yeri ile paylaş.", "Share your location with Yeri to search by distance.", "شارك موقعك للبحث حسب المسافة.") });
+            query = query with { NearestFirst = true };
+            if (action == "farther")
+                query = query with { MaxDistanceKm = Math.Min((query.MaxDistanceKm ?? 5m) + 5m, 100m) };
+        }
+        if (action is "campaign" or "all") query = query with { CampaignOnly = action == "campaign" };
+        if (action == "other") query = query with {
+            ExcludedIds = (query.ExcludedIds ?? Array.Empty<int>()).Concat(context.Results.Select(r => r.Id)).Distinct().ToArray()
+        };
+        if (action == "compare")
+        {
+            var visible = new List<YeriRecommendation>();
+            foreach (var result in context.Results)
+            {
+                var business = await _businessRepository.GetByIdAsync(result.Id);
+                if (business is { IsActive: true, IsApproved: true }) visible.Add(result);
+            }
+            var sameLocation = location && query.UserLat == context.Query.UserLat && query.UserLng == context.Query.UserLng;
+            if (visible.Count == 0)
+                return Ok(new { action = "chat", message = text("Önceki sonuçlar artık yayında değil. Yeniden arayalım.",
+                    "The previous results are no longer available. Please search again.", "النتائج السابقة لم تعد متاحة. ابحث مجدداً.") });
+            var nearestRequested = System.Text.RegularExpressions.Regex.IsMatch(request.Message,
+                "en yakın|en yakını|closest|nearest|الأقرب", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (nearestRequested)
+            {
+                if (!sameLocation)
+                    return Ok(new { action = "chat", message = text("En yakını karşılaştırmak için güncel konumunla yeniden ara.",
+                        "Search again with your current location to compare the nearest places.", "ابحث مجدداً بموقعك الحالي لمقارنة أقرب الأماكن.") });
+                visible = visible.Where(r => r.DistanceKm.HasValue).OrderBy(r => r.DistanceKm).ToList();
+                if (visible.Count == 0)
+                    return Ok(new { action = "chat", message = text("Bu sonuçlarda doğrulanmış mesafe yok.",
+                        "These results have no verified distances.", "لا توجد مسافات مؤكدة لهذه النتائج.") });
+            }
+            var message = string.Join("\n", visible.Select((r, i) =>
+                $"{i + 1}. {r.Name}" +
+                (sameLocation && r.DistanceKm.HasValue ? $" — {r.DistanceKm.Value.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} km" : "") +
+                (r.MatchedProductPrice.HasValue ? $" — {r.MatchedProductPrice} TRY" : "") +
+                (r.ScoreBreakdown is { Total: { } score } ? $" — Model B: {score:0.#}/100" :
+                    $" — {text("Veri kapsamı", "Data coverage", "تغطية البيانات")}: %{r.ScoreBreakdown?.CoveragePercent ?? 0}")));
+            return Ok(new { action = "chat", message = message + "\n" +
+                (nearestRequested
+                    ? text("Liste doğrulanmış mesafeye göre sıralandı.", "Ordered by verified distance.", "مرتبة حسب المسافة المؤكدة.")
+                    : text("Liste önceki aramanın Model B sırasındadır. Eksik veride kesin puan verilmez.",
+                        "This is the Model B order from your search. Missing data does not produce a definitive score.",
+                        "هذا ترتيب نموذج B من بحثك. لا تُعطى درجة نهائية عند نقص البيانات.")) });
+        }
+        var search = await _recommendationService.SearchAsync(query, HttpContext.RequestAborted);
+        var responseMessage = Stage22Message(search.Results.Count == 0 ? "empty" : "found", language);
+        if (query.UnverifiedCriteria) responseMessage += " " + YeriFollowup.CriteriaNotice(language);
+        return Ok(new { action = "search", message = responseMessage, results = search.Results,
+            searchReady = true, showSearchFilters = false,
+            conversationToken = _conversations.Save(userId, query, search.Results) });
     }
 
     private async Task<IActionResult> ExpandRadiusAsync(ChatRequest request, int userId, string? language, decimal nextRadiusKm)
@@ -1232,6 +1303,7 @@ public class ChatController : ControllerBase
 
 public class ChatRequest
 {
+    public string? ConversationToken { get; set; }
     public string Message { get; set; } = string.Empty;
     public string? Language { get; set; }
     public List<int>? PreviousResultIds { get; set; }

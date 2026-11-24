@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Yerbul.Application.Services;
 
-public class GeminiAIClient : IAIClient
+public class GeminiAIClient : IYeriIntentClient
 {
     private readonly HttpClient _httpClient;
     private readonly string _apiKey;
@@ -26,8 +26,33 @@ public class GeminiAIClient : IAIClient
 
     public async Task<string> ChatAsync(string userMessage, CancellationToken cancellationToken = default, string? language = null)
     {
-        var systemPrompt = "Sen 'Yeri' adında sevimli, enerjik ve çok yardımcı bir mavi kuş asistanısın. Görevin kullanıcılara etraflarındaki kafeleri, restoranları ve marketleri bulmalarında yardımcı olmak. Çok kısa, neşeli ve samimi cevaplar ver. Kullanıcı sana bir şey soruyor:\n\nKullanıcı: " + userMessage;
+        var replyLanguage = language == "en" ? "English" : language == "ar" ? "Arabic" : "Turkish";
+        var systemPrompt = $"You are Yeri, a friendly local discovery assistant. Reply briefly in {replyLanguage}. Do not invent businesses, prices, offers, ratings, distances or verified amenities. User: " + userMessage;
         return await CallGeminiApiAsync(systemPrompt, cancellationToken);
+    }
+
+    public async Task<YeriIntent> ExtractYeriIntentAsync(string message, CancellationToken cancellationToken = default)
+    {
+        var prompt = """
+            Classify a local business discovery request. Return ONLY one JSON object without markdown.
+            Allowed fields:
+            kind: "chat", "search" or "followup" (required).
+            categoryTerm: requested business category or name, or null.
+            productTerm: explicitly named menu product, or null.
+            maxDistanceKm: explicit positive radius up to 100, or null.
+            budget: {"amount": positive number, "currency": "TRY"|"USD"|"EUR"|null}, or null.
+            campaignOnly: true only if offers are required, not merely preferred.
+            openNow: true only if explicitly requested.
+            locationRequested: true for explicit nearby/nearest/radius requests.
+            nearestFirst: true only for explicit nearest ordering.
+            followupAction: "closer", "other", "campaign", "farther", or null.
+            Use search for standalone business/product/offer searches, chat for conversation,
+            followup for references to previous results. Do not infer amenities or review ratings.
+            Do not invent constraints. Optional fields can be omitted. No additional fields.
+            User message:
+            """;
+        var content = await CallGeminiApiAsync(prompt + message, cancellationToken);
+        return OllamaAIClient.ParseYeriIntent(content.Replace("```json", "").Replace("```", "").Trim());
     }
 
     public async Task<string> ExtractIntentAsync(string message, CancellationToken cancellationToken = default)
