@@ -3416,19 +3416,10 @@ async function renderBusiness() {
             console.error('Failed to fetch campaigns', e);
         }
 
-        const ratingNum = parseFloat(business.rating || '8.7');
-        const isHighlyRated = ratingNum >= 8.0;
-        
-        let insightText = "";
-        if (isHighlyRated && hasCampaign) {
-            insightText = 'Yüksek puanı ve aktif kampanyasıyla şu an en iyi seçeneklerden biri.';
-        } else if (isHighlyRated) {
-            insightText = 'Yakınlığı ve yüksek puanıyla güçlü seçeneklerden biri.';
-        } else if (hasCampaign) {
-            insightText = 'Şu anda aktif bir kampanyası da bulunuyor, değerlendirmelisin.';
-        } else {
-            insightText = 'Konumuna yakın, değerlendirebileceğin seçeneklerden biri.';
-        }
+        const rawRating = business.rating;
+        const parsedRating = rawRating == null || rawRating === '' ? NaN : Number(rawRating);
+        const ratingNum = Number.isFinite(parsedRating) && parsedRating > 0 && parsedRating <= 10
+            ? parsedRating : null;
 
         const isFav = isFavorite(business.id);
         const favIcon = isFav ? icons.heartFilled : icons.heart;
@@ -3460,14 +3451,12 @@ async function renderBusiness() {
                                     <h1 data-user-content style="margin: 0 0 8px 0; font-size: 24px; color: var(--text);">${business.name}</h1>
                                     ${followInfo ? `<div class="follow-count" data-follow-count="${business.id}">${Number(followInfo.followerCount) || 0} takipçi</div>` : ''}
                                     <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--muted);">
-                                        <span class="business-detail-near" style="display: flex; align-items: center; gap: 4px; background: #f1f5f9; padding: 4px 8px; border-radius: 6px; font-weight: 500; color: #475569;">${icons.target} Yakınında</span>
-                                        ${isHighlyRated ? `<span class="business-detail-high" style="display: flex; align-items: center; gap: 4px; background: #f0fdf4; padding: 4px 8px; border-radius: 6px; font-weight: 500; color: #166534;">${icons.spark} Yüksek puan</span>` : ''}
                                         ${hasCampaign ? `<span class="business-detail-promo" style="display: flex; align-items: center; gap: 4px; background: #fff7ed; padding: 4px 8px; border-radius: 6px; font-weight: 500; color: #ea580c;">${icons.ticket} Kampanyalı</span>` : ''}
                                     </div>
                                 </div>
                                 <div style="text-align: center; background: var(--surface-secondary); padding: 8px 16px; border-radius: 12px; border: 1px solid var(--border-primary); flex-shrink: 0;">
-                                    <span style="display: block; font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase;">YeriAI Skoru</span>
-                                    <strong style="font-size: 20px; color: var(--accent-primary);">${ratingNum.toFixed(1)}</strong>
+                                    <span style="display: block; font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase;">${escapeUiHtml(uiSource("İşletme puanı"))}</span>
+                                    <strong style="font-size: ${ratingNum == null ? 13 : 20}px; color: var(--accent-primary);">${ratingNum == null ? escapeUiHtml(uiSource("Henüz puan yok")) : ratingNum.toFixed(1)}</strong>
                                 </div>
                             </div>
 
@@ -3499,17 +3488,6 @@ async function renderBusiness() {
                                     ${icons.phone} Ara
                                 </button>` : ''}
                             </div>
-                        </div>
-                    </div>
-
-                    <!-- Yeri'nin Yorumu -->
-                    <div class="business-detail-insight" style="background: linear-gradient(to right, #f0f9ff, #e0f2fe); border-radius: 16px; padding: 20px; display: flex; gap: 16px; align-items: center; margin-bottom: 24px; border: 1px solid #bae6fd;">
-                        <div style="width: 48px; height: 48px; background: var(--blue); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; flex-shrink: 0; box-shadow: 0 4px 12px rgba(2,132,199,0.2);">
-                            ${icons.spark}
-                        </div>
-                        <div>
-                            <h3 style="margin: 0 0 4px 0; font-size: 15px; color: var(--primary-dark);">Yeri'nin Yorumu</h3>
-                            <p style="margin: 0; font-size: 14px; color: #0369a1; line-height: 1.5;">${insightText}</p>
                         </div>
                     </div>
 
@@ -3559,8 +3537,6 @@ async function renderProfile() {
             let imageUrl = f.coverImagePath;
             if (imageUrl && !imageUrl.startsWith('http')) imageUrl = 'http://localhost:5000' + imageUrl;
             
-            const ratingNum = f.rating || 4.5;
-            
             return `
             <div class="favorite-item" style="border: 1px solid var(--border-primary); border-radius: 12px; overflow: hidden; background: var(--surface-primary); margin-bottom: 16px;">
                 <div style="display: flex; cursor: pointer;" onclick="window.openBusinessDetail(${f.id});">
@@ -3568,10 +3544,6 @@ async function renderProfile() {
                     <div style="padding: 12px; display: flex; flex-direction: column; justify-content: center;">
                         <span style="font-size: 11px; font-weight: 600; color: #f59e0b; text-transform: uppercase; letter-spacing: 0.5px;">${catName}</span>
                         <h3 style="margin: 4px 0 8px 0; font-size: 16px; color: var(--text-primary);">${f.name}</h3>
-                        <div style="display: flex; gap: 8px;">
-                            <span class="favorite-badge-near" style="background: var(--surface-secondary); color: var(--text-secondary); padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 500;">Yakınında</span>
-                            <span style="background: var(--soft); color: var(--primary-dark); padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 700;">★ ${ratingNum.toFixed(1)}</span>
-                        </div>
                     </div>
                 </div>
                 <div class="favorite-item-footer" style="padding: 12px; background: var(--surface-secondary); border-top: 1px solid var(--border-primary); display: flex; gap: 8px;">
