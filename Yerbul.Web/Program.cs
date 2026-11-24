@@ -60,14 +60,22 @@ builder.Services.AddSingleton<SmartRecommendationScoringService>();
 builder.Services.AddSingleton<YeriRankingService>();
 builder.Services.AddHttpClient<BusinessAddressGeocoder>();
 builder.Services.AddHttpClient<GeminiAIClient>();
+builder.Services.AddSingleton<YeriModelStatus>();
 if (builder.Configuration["AI:Provider"]?.Equals("Ollama", StringComparison.OrdinalIgnoreCase) == true)
 {
-    builder.Services.AddHttpClient<IAIClient, OllamaAIClient>(client =>
+    void ConfigureOllama(HttpClient client)
     {
         var endpoint = builder.Configuration["Ollama:Endpoint"] ?? "http://localhost:11434";
         client.BaseAddress = new Uri(endpoint.TrimEnd('/') + "/");
         client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue("Ollama:TimeoutSeconds", 60));
+    }
+    builder.Services.AddHttpClient<IAIClient, OllamaAIClient>(ConfigureOllama);
+    builder.Services.AddHttpClient("YeriOllamaWarmup", client =>
+    {
+        ConfigureOllama(client);
+        client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue("Ollama:WarmupTimeoutSeconds", 120));
     });
+    builder.Services.AddHostedService<YeriModelWarmupService>();
 }
 else
 {
