@@ -71,6 +71,7 @@ function clearYeriDistanceDisplay() {
         }
     });
     document.querySelectorAll('[data-yeri-distance]').forEach(label => label.remove());
+    document.querySelectorAll('[data-yeri-score]').forEach(label => label.remove());
     document.querySelectorAll('[data-yeri-insight]').forEach(insight => insight.remove());
     window.yeri_insight_shown = false;
     if (window.yeriChatState) {
@@ -2545,6 +2546,39 @@ function showStepError(message) {
     error.textContent = message;
 }
 
+function renderYeriScore(score) {
+    if (!score || !Array.isArray(score.criteria)) return "";
+    const language = window.yerbulI18n?.language || "tr";
+    const labels = ({
+        tr: { title: "Öneri uyumu", partial: "Kesin puan yok", coverage: "Veri kapsamı",
+            unknown: "Bilinmiyor", range: "Olası puan aralığı", why: "Puan nasıl hesaplandı?",
+            CampaignAdvantage: "Aktif kampanya", Distance: "Kuş uçuşu mesafe",
+            UserPreferences: "Tercih ve ziyaret geçmişi", BusinessRating: "Analiz edilmiş yorumlar" },
+        en: { title: "Recommendation match", partial: "No definitive score", coverage: "Data coverage",
+            unknown: "Unknown", range: "Possible score range", why: "How was this calculated?",
+            CampaignAdvantage: "Active campaign", Distance: "Straight-line distance",
+            UserPreferences: "Preferences and visit history", BusinessRating: "Analyzed reviews" },
+        ar: { title: "توافق التوصية", partial: "لا توجد درجة نهائية", coverage: "تغطية البيانات",
+            unknown: "غير معروف", range: "نطاق الدرجة المحتمل", why: "كيف حُسبت الدرجة؟",
+            CampaignAdvantage: "عرض نشط", Distance: "المسافة المباشرة",
+            UserPreferences: "التفضيلات وسجل الزيارات", BusinessRating: "التعليقات المحللة" }
+    })[language] || null;
+    if (!labels) return "";
+    const number = value => typeof value === "number" && Number.isFinite(value)
+        ? value.toLocaleString(userLocale(), { maximumFractionDigits: 1 }) : labels.unknown;
+    const summary = score.total != null && score.coveragePercent === 100
+        ? `${labels.title}: ${number(score.total)}/100`
+        : `${labels.partial} · ${labels.coverage}: %${number(score.coveragePercent)}`;
+    return `<details data-yeri-score style="margin-top:8px;font-size:12px;color:var(--muted);" dir="auto">
+        <summary>${escapeUiHtml(summary)}</summary>
+        <div>${escapeUiHtml(labels.why)}</div>
+        ${score.criteria.filter(c => Object.hasOwn(labels, c.criterion)).map(c =>
+            `<div>${escapeUiHtml(labels[c.criterion])} (%${number(c.weightPercent)}):
+                ${c.contribution == null ? escapeUiHtml(labels.unknown) : `${number(c.contribution)}/${number(c.weightPercent)}`}</div>`).join("")}
+        ${score.total == null ? `<div>${escapeUiHtml(labels.range)}: ${number(score.lowerBound)}–${number(score.upperBound)}</div>` : ""}
+    </details>`;
+}
+
 function bindGlobalActions() {
     const searchForm = document.querySelector(".chat-form") || document.querySelector("[data-yeri-search]");
     if (searchForm) {
@@ -2599,6 +2633,7 @@ function bindGlobalActions() {
                         message,
                         language: window.yerbulI18n?.language || 'tr',
                         previousResultIds: window.yeriChatState?.lastResultIds,
+                        conversationToken: window.yeriChatState?.conversationToken || null,
                         userLat: searchWithoutLocation ? null : (sharedLocation?.lat ?? null),
                         userLng: searchWithoutLocation ? null : (sharedLocation?.lng ?? null),
                         searchWithoutLocation,
@@ -2635,6 +2670,8 @@ function bindGlobalActions() {
                     window.renderMapMarkers({ focusResults: false });
                 }
                 if (!window.yeriChatState) window.yeriChatState = {};
+                if (['search', 'plan', 'decision', 'discovery'].includes(data.action) || data.type === 'needs_search')
+                    window.yeriChatState.conversationToken = data.conversationToken || null;
                 window.yeriChatState.radiusContextToken = data.searchContextToken || null;
                 window.yeriChatState.nextRadiusKm = Number.isFinite(Number(data.nextRadiusKm)) && data.nextRadiusKm != null
                     ? Number(data.nextRadiusKm) : null;
@@ -2679,6 +2716,7 @@ function bindGlobalActions() {
                                     ${b.matchedProductName ? `<div style="font-size:12px; color:var(--muted);"><span>${escapeUiHtml(uiSource("Ürün:"))}</span> <span data-user-content>${escapeUiHtml(b.matchedProductName)}</span>${formatRecordedPrice(productPrice)}</div>` : ''}
                                     ${b.hasCampaign && b.campaignTitle ? `<div style="font-size:12px; color:var(--muted);">${icons.spark} <span>${escapeUiHtml(uiSource("Kampanya:"))}</span> <span data-user-content>${escapeUiHtml(b.campaignTitle)}</span>${formatRecordedPrice(campaignPrice)}</div>` : ''}
                                     ${b.recommendationReason ? `<div style="font-size:12px; color:var(--blue); font-style:italic; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.3;">"${escapeUiHtml(b.recommendationReason)}"</div>` : ''}
+                                    ${renderYeriScore(b.scoreBreakdown)}
                                 </div>
                             </div>
                             <div style="margin-top:10px; display:flex; flex-wrap:wrap; gap:6px;">
@@ -2835,9 +2873,11 @@ function bindGlobalActions() {
                 } else if (data.action === "favorite" && data.businessId) {
                     setTimeout(() => {
                         if (!isFavorite(data.businessId)) {
-                            let favs = JSON.parse(localStorage.getItem('yerbul_favorites') || '[]');
-                            favs.push({ id: data.businessId, name: 'Kaydedilen İşletme', categoryId: 1, rating: 5, imageUrl: '', openTime: '', address: '' });
-                            localStorage.setItem('yerbul_favorites', JSON.stringify(favs));
+                            const business = data.business;
+                            if (!business) return;
+                            const favs = getFavorites();
+                            favs.push(business);
+                            localStorage.setItem('yerbul:favorites', JSON.stringify(favs));
                         }
                     }, 500);
                 } else if (data.action === "show_route") {
@@ -4340,23 +4380,9 @@ window.ensureProfileData = async function() {
 };
 
 function renderChat() {
-    app.innerHTML = `<div class="app-shell">
-        ${topbar()}
-        <main class="content-page">
-            <section class="chat-panel">
-                <div class="chat-head"><h1>YeriAI</h1><p>Aradığın yeri tarif et, sana uygun işletmeleri bulalım.</p></div>
-                <div class="messages">
-                    <div class="message ai">Merhaba, bugün yakınında ne arıyorsun?</div>
-                    <div class="message user">Sessiz, deniz manzaralı bir kahveci arıyorum.</div>
-                    <div class="message ai">Denizatı Kafe ve Liman Kahvecisi kriterlerine uygun görünüyor.</div>
-                </div>
-                <form class="chat-input"><input class="input-wrap" placeholder="Ne aradığını yaz..."><button class="primary-button">Gönder</button></form>
-            </section>
-        </main>
-        ${isAuthenticated() ? yeriMascot() : ""}
-        ${bottomNav()}
-    </div>`;
-    bindGlobalActions();}
+    // One functional conversation/map surface for both entry points.
+    return renderHome("home");
+}
 
 function renderUnderConstruction(activeMenu) {
     app.innerHTML = `<div class="app-shell">
@@ -4559,7 +4585,7 @@ window.focusBusinessOnMap = function(businessId) {
     if (cmpModal) cmpModal.remove();
     document.body.style.overflow = "";
 
-    if (window.location.pathname !== "/") {
+    if (window.location.pathname !== "/" && !document.querySelector(".map-section")) {
         window.history.pushState({}, "", "/");
         route();
     }
@@ -4669,7 +4695,7 @@ function renderPlanCard(stops) {
     html += `<div style="font-weight: 700; color: var(--primary-dark); display: flex; align-items: center; gap: 8px; font-size: 14px; margin-bottom: 4px;">🗺️ Yeri Rotam</div>`;
     
     stops.forEach((b, idx) => {
-        const distance = yeriDistanceLabel(b.distance);
+        const distance = yeriDistanceLabel(b.distanceKm ?? b.distance);
         const isFav = isFavorite(b.id);
         const favColor = isFav ? "var(--primary-dark)" : "var(--muted)";
         const favIcon = isFav ? icons.heartFilled : icons.heart;
@@ -4681,12 +4707,13 @@ function renderPlanCard(stops) {
             <div style="display:flex; align-items:stretch;">
                 <div style="width:28px; background:var(--primary); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:bold; font-size:13px;">${idx + 1}</div>
                 <div style="padding:8px; flex:1; display:flex; flex-direction:column; justify-content:center;">
-                    <div data-user-content style="font-weight:700; color:var(--text); font-size: 13px; display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden;">${b.name}</div>
+                    <div data-user-content style="font-weight:700; color:var(--text); font-size: 13px; display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden;">${escapeUiHtml(b.name)}</div>
                     <div style="color:var(--muted); font-size:11px; display:flex; gap:6px; margin-top:2px;">
-                        <span>${b.category}</span>
+                        <span>${escapeUiHtml(b.category || "")}</span>
                         ${distance ? '<span>•</span>' : ''}
                         ${distance}
                     </div>
+                    ${renderYeriScore(b.scoreBreakdown)}
                 </div>
             </div>
             <div style="padding: 6px 8px; background: #f8fafc; border-top: 1px solid var(--line); display: flex; gap: 6px;">
@@ -4696,7 +4723,7 @@ function renderPlanCard(stops) {
                 <button class="outline-button" onclick="window.openBusinessDetail(${b.id});" style="flex: 1; height:28px; padding: 0 4px; font-size: 11px;">
                     Detay
                 </button>
-                <button class="outline-button ${isFav ? 'saved' : ''}" onclick="window.toggleFavoriteAction(this, ${b.id}, '${bNameSafe}', ${b.categoryId || 0}, ${b.rating || 8}, '', '${b.openTime || ''}', '')" style="height:28px; padding: 0 8px; color: ${favColor};">
+                <button class="outline-button ${isFav ? 'saved' : ''}" onclick="window.toggleFavoriteAction(this, ${b.id}, '${bNameSafe}', ${b.categoryId || 0}, ${b.rating ?? 'null'}, '', '${b.openTime || ''}', '')" style="height:28px; padding: 0 8px; color: ${favColor};">
                     ${favIcon}
                 </button>
             </div>

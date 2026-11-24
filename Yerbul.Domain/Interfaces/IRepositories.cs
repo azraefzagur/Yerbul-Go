@@ -41,7 +41,7 @@ public interface ICampaignRepository {
     Task<IEnumerable<Campaign>> GetActiveCampaignsAsync();
     Task<int> AddAsync(Campaign campaign);
     Task UpdateAsync(Campaign campaign);
-    Task DeleteAsync(int id);
+    Task<bool> DeleteAsync(int id, int businessId);
 }
 
 public interface ICategoryRepository {

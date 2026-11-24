@@ -24,7 +24,7 @@ public sealed record RecommendationWeights(
 
 /// <summary>
 /// Each supplied value is an observed 0-100 subscore. Null means unknown, not zero.
-/// Deriving these values from real data belongs to a later integration phase.
+/// YeriRankingService derives these values from verified search data and user history.
 /// </summary>
 public sealed record RecommendationSubscores(
     decimal? CampaignAdvantage,

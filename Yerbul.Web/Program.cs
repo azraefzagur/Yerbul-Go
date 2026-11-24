@@ -22,6 +22,7 @@ builder.Logging.AddConsole();
 builder.Services.AddControllersWithViews();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<YeriRadiusSearchContextStore>();
+builder.Services.AddSingleton<YeriConversationStore>();
 builder.Services.AddSingleton<AdminJsonLocalizer>();
 builder.Services.AddSingleton<BusinessPinProofService>();
 builder.Services.AddDataProtection()
@@ -55,6 +56,8 @@ builder.Services.AddScoped<IUserBusinessVisitRepository, UserBusinessVisitReposi
 
 // 3. Application Services
 builder.Services.AddScoped<YeriRecommendationService>();
+builder.Services.AddSingleton<SmartRecommendationScoringService>();
+builder.Services.AddSingleton<YeriRankingService>();
 builder.Services.AddHttpClient<BusinessAddressGeocoder>();
 builder.Services.AddHttpClient<GeminiAIClient>();
 if (builder.Configuration["AI:Provider"]?.Equals("Ollama", StringComparison.OrdinalIgnoreCase) == true)
@@ -75,7 +78,7 @@ builder.Services.AddScoped<BusinessService>();
 builder.Services.AddScoped(sp => new ReviewAIScoringService(
     sp.GetRequiredService<IReviewRepository>(),
     sp.GetRequiredService<IAIScoreRepository>(),
-    sp.GetRequiredService<GeminiAIClient>(),
+    sp.GetRequiredService<IAIClient>(),
     sp.GetRequiredService<ILogger<ReviewAIScoringService>>()));
 builder.Services.AddScoped<MenuService>();
 

@@ -219,10 +219,7 @@ public class CampaignsController : ControllerBase
         var businessId = await GetUserBusinessIdAsync();
         if (businessId == null) return Unauthorized(new { Message = "İşletme bulunamadı." });
 
-        var existing = await _campaignRepository.GetByIdAsync(id);
-        if (existing == null || existing.BusinessId != businessId.Value) return NotFound();
-
-        await _campaignRepository.DeleteAsync(id);
+        if (!await _campaignRepository.DeleteAsync(id, businessId.Value)) return NotFound();
         return Ok(new { Message = "Kampanya silindi." });
     }
 }
