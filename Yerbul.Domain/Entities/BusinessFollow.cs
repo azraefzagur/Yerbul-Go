@@ -9,6 +9,7 @@ public class BusinessFollow {
 
 public class FollowedBusinessSummary {
     public int Id { get; set; }
+    public bool IsPlus { get; set; }
     public string Name { get; set; } = string.Empty;
     public string? LogoPath { get; set; }
     public string? CategoryName { get; set; }

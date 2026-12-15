@@ -2,6 +2,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Yerbul.Application.Services;
 using Yerbul.Domain.Interfaces;
 
 namespace Yerbul.Web.Controllers.Api;
@@ -13,13 +14,22 @@ public class BusinessFollowsController : ControllerBase {
     private readonly IBusinessRepository _businesses;
     private readonly IUserRepository _users;
     private readonly IProfileRepository _profiles;
+    private readonly SubscriptionEntitlementService _subscriptions;
 
     public BusinessFollowsController(IBusinessFollowRepository follows, IBusinessRepository businesses,
-        IUserRepository users, IProfileRepository profiles) {
+        IUserRepository users, IProfileRepository profiles, SubscriptionEntitlementService subscriptions) {
         _follows = follows;
         _businesses = businesses;
         _users = users;
         _profiles = profiles;
+        _subscriptions = subscriptions;
+    }
+
+    private async Task MarkPremiumAsync(IEnumerable<Yerbul.Domain.Entities.FollowedBusinessSummary> items) {
+        var summaries = items.ToArray();
+        var premiumIds = (await _subscriptions.GetActivePlusBusinessIdsAsync(
+            summaries.Select(item => item.Id).ToArray(), HttpContext.RequestAborted)).ToHashSet();
+        foreach (var item in summaries) item.IsPlus = premiumIds.Contains(item.Id);
     }
 
     private bool TryGetUserId(out int userId) => int.TryParse(
@@ -44,6 +54,7 @@ public class BusinessFollowsController : ControllerBase {
             return BadRequest(new { message = "Geçersiz arama veya sayfa bilgisi." });
         pageSize = Math.Min(pageSize, 20);
         var (items, total) = await _follows.SearchAsync(query, page, pageSize);
+        await MarkPremiumAsync(items);
         return Ok(new { items, total, page, pageSize });
     }
 
@@ -93,7 +104,9 @@ public class BusinessFollowsController : ControllerBase {
     public async Task<IActionResult> GetMyFollowing() {
         if (!TryGetUserId(out var userId)) return Unauthorized();
         if (!await IsEligibleFollowerAsync(userId)) return Forbid();
-        return Ok(await _follows.GetFollowingAsync(userId));
+        var items = (await _follows.GetFollowingAsync(userId)).ToArray();
+        await MarkPremiumAsync(items);
+        return Ok(items);
     }
 
     [Authorize(Roles = "business_owner")]

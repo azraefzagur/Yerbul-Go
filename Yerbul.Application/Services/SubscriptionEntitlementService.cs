@@ -26,6 +26,10 @@ public sealed class SubscriptionEntitlementService
         return IsPlusActive(state, _clock.GetUtcNow().UtcDateTime);
     }
 
+    public Task<IReadOnlyCollection<int>> GetActivePlusBusinessIdsAsync(
+        IReadOnlyCollection<int> businessIds, CancellationToken cancellationToken = default) =>
+        _repository.GetActivePlusBusinessIdsAsync(businessIds, _clock.GetUtcNow().UtcDateTime, cancellationToken);
+
     internal static bool IsPlusActive(BusinessSubscriptionEntitlementSnapshot? state, DateTime nowUtc)
     {
         if (state is null || !state.BusinessIsActive || !state.BusinessIsApproved ||

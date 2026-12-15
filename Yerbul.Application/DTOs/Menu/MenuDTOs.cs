@@ -8,6 +8,10 @@ public class MenuCategoryDto {
     public int ItemCount { get; set; }
 }
 
+public class ReorderMenuCategoriesRequest {
+    public List<int> CategoryIds { get; set; } = [];
+}
+
 public class CreateMenuCategoryRequest {
     public string Name { get; set; } = string.Empty;
 }

@@ -2,6 +2,12 @@ using Microsoft.AspNetCore.Mvc;
 using Yerbul.Domain.Interfaces;
 using Yerbul.Domain.Entities;
 using Yerbul.Web.Services;
+using Yerbul.Infrastructure.Data;
+using Yerbul.Application.Services;
+using Dapper;
+using System.Security.Cryptography;
+using System.Text;
+using System.Security.Claims;
 
 namespace Yerbul.Web.Controllers.Api;
 
@@ -13,18 +19,33 @@ public class BusinessesController : ControllerBase {
     private readonly ILocationRepository _locations;
     private readonly BusinessAddressGeocoder _addressGeocoder;
     private readonly BusinessPinProofService _pinProof;
+    private readonly IDbConnectionFactory _connections;
+    private readonly SubscriptionEntitlementService _subscriptions;
+    private readonly IConfiguration _configuration;
 
     public BusinessesController(IBusinessRepository businessRepository, ILocationRepository locations,
-        BusinessAddressGeocoder addressGeocoder, BusinessPinProofService pinProof) {
+        BusinessAddressGeocoder addressGeocoder, BusinessPinProofService pinProof,
+        IDbConnectionFactory connections, SubscriptionEntitlementService subscriptions, IConfiguration configuration) {
         _businessRepository = businessRepository;
         _locations = locations;
         _addressGeocoder = addressGeocoder;
         _pinProof = pinProof;
+        _connections = connections;
+        _subscriptions = subscriptions;
+        _configuration = configuration;
     }
 
     [HttpGet]
-    public async Task<IActionResult> GetActiveBusinesses([FromQuery] int? cityId, [FromQuery] int? districtId, [FromQuery] int? categoryId, [FromQuery] string? search) {
-        var businesses = await _businessRepository.GetAllActiveAsync(cityId, districtId, categoryId, search);
+    public async Task<IActionResult> GetActiveBusinesses([FromQuery] int? cityId, [FromQuery] int? districtId, [FromQuery] int? categoryId, [FromQuery] string? search,
+        [FromQuery] string? features = null) {
+        var required = features?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
+        if (required.Length > BusinessFeatures.Keys.Length || required.Any(key => !BusinessFeatures.Keys.Contains(key)))
+            return BadRequest(new { Message = "Geçersiz özellik filtresi." });
+        var businesses = (await _businessRepository.GetAllActiveAsync(cityId, districtId, categoryId, search))
+            .Where(b => BusinessFeatures.HasAll(b.Amenities, required)).ToArray();
+        var plusIds = (await _subscriptions.GetActivePlusBusinessIdsAsync(
+            businesses.Select(b => b.Id).ToArray(), HttpContext.RequestAborted)).ToHashSet();
+        foreach (var business in businesses) business.IsPlus = plusIds.Contains(business.Id);
         return Ok(businesses);
     }
 
@@ -56,7 +77,81 @@ public class BusinessesController : ControllerBase {
     public async Task<IActionResult> GetBusiness(int id) {
         var business = await _businessRepository.GetByIdAsync(id);
         if (business == null || !business.IsActive || !business.IsApproved) return NotFound();
+        business.IsPlus = await _subscriptions.HasPlusAsync(id, HttpContext.RequestAborted);
+        using var connection = _connections.CreateConnection();
+        business.Rating = await connection.ExecuteScalarAsync<decimal?>(@"
+            SELECT CASE WHEN COUNT(*) >= 3 THEN AVG(scored.Score) END
+            FROM Reviews r
+            CROSS APPLY (
+                SELECT TOP (1) a.ServiceScore, a.CleanlinessScore, a.PriceScore, a.AmbianceScore, a.FoodScore
+                FROM ReviewSentimentAnalysis a
+                WHERE a.ReviewId = r.Id AND NULLIF(LTRIM(RTRIM(a.RawAIResponse)), '') IS NOT NULL
+                ORDER BY a.AnalyzedAt DESC, a.Id DESC
+            ) analysis
+            CROSS APPLY (
+                SELECT AVG(v.Score) AS Score FROM (VALUES (analysis.ServiceScore),
+                    (analysis.CleanlinessScore), (analysis.PriceScore),
+                    (analysis.AmbianceScore), (analysis.FoodScore)) v(Score)
+                WHERE v.Score BETWEEN 0 AND 10
+            ) scored
+            WHERE r.BusinessId = @BusinessId AND r.IsApproved = 1 AND scored.Score IS NOT NULL",
+            new { BusinessId = id });
         return Ok(business);
+    }
+
+    [HttpPost("{id:int}/view")]
+    public async Task<IActionResult> RecordProfileView(int id) {
+        var business = await _businessRepository.GetByIdAsync(id);
+        if (business == null || !business.IsActive || !business.IsApproved) return NotFound();
+        var userId = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? User.FindFirstValue("sub"), out var parsed) ? parsed : (int?)null;
+        if (userId == business.OwnerUserId) return Ok(new { recorded = false });
+
+        byte[]? anonymousKey = null;
+        if (userId == null) {
+            const string cookieName = "yb_view_session";
+            var cookie = Request.Cookies[cookieName];
+            if (!Guid.TryParse(cookie, out _)) {
+                cookie = Guid.NewGuid().ToString("N");
+                Response.Cookies.Append(cookieName, cookie, new CookieOptions {
+                    HttpOnly = true, Secure = Request.IsHttps, SameSite = SameSiteMode.Lax,
+                    MaxAge = TimeSpan.FromDays(1)
+                });
+            }
+            anonymousKey = SHA256.HashData(Encoding.UTF8.GetBytes(cookie!));
+        }
+        var minutes = Math.Clamp(_configuration.GetValue("Analytics:BusinessViewDeduplicationMinutes", 30), 1, 1440);
+        using var connection = _connections.CreateConnection();
+        connection.Open();
+        using var transaction = connection.BeginTransaction(System.Data.IsolationLevel.Serializable);
+        var recorded = await connection.ExecuteAsync(@"
+            INSERT INTO dbo.BusinessViews(BusinessId, ViewerId, AnonymousViewerKey, ViewedAt)
+            SELECT @BusinessId, @ViewerId, @AnonymousViewerKey, SYSUTCDATETIME()
+            WHERE NOT EXISTS (
+                SELECT 1 FROM dbo.BusinessViews WITH (UPDLOCK, HOLDLOCK)
+                WHERE BusinessId = @BusinessId AND ViewedAt > DATEADD(MINUTE, -@Minutes, SYSUTCDATETIME())
+                  AND ((@ViewerId IS NOT NULL AND ViewerId = @ViewerId)
+                    OR (@ViewerId IS NULL AND AnonymousViewerKey = @AnonymousViewerKey)))",
+            new { BusinessId = id, ViewerId = userId, AnonymousViewerKey = anonymousKey, Minutes = minutes }, transaction);
+        transaction.Commit();
+        return Ok(new { recorded = recorded == 1 });
+    }
+
+    [Microsoft.AspNetCore.Authorization.Authorize]
+    [HttpGet("me/view-stats")]
+    public async Task<IActionResult> GetMyViewStats() {
+        if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub"), out var userId))
+            return Unauthorized();
+        var business = await _businessRepository.GetByOwnerIdAsync(userId);
+        if (business == null) return NotFound();
+        using var connection = _connections.CreateConnection();
+        var stats = await connection.QuerySingleAsync(@"
+            SELECT COUNT(*) AS totalViews,
+                   COUNT(DISTINCT ViewerId) AS knownUniqueViewers,
+                   COUNT(DISTINCT AnonymousViewerKey) AS anonymousUniqueViewers,
+                   SUM(CASE WHEN ViewedAt >= DATEADD(DAY, -1, SYSUTCDATETIME()) THEN 1 ELSE 0 END) AS last24Hours
+            FROM dbo.BusinessViews WHERE BusinessId = @BusinessId", new { BusinessId = business.Id });
+        return Ok(stats);
     }
 
     [HttpGet("{id:int}/menu")]
@@ -67,25 +162,18 @@ public class BusinessesController : ControllerBase {
         var categories = await menuRepository.GetCategoriesByBusinessIdAsync(id);
         var categoriesWithItems = new System.Collections.Generic.List<object>();
         foreach (var cat in categories) {
+            if (!cat.IsActive) continue;
             var items = await menuRepository.GetItemsByCategoryIdAsync(cat.Id, id);
             categoriesWithItems.Add(new {
                 cat.Id, cat.Name, cat.ImageUrl, cat.SortOrder,
-                Items = System.Linq.Enumerable.Select(items, i => new {
+                Items = System.Linq.Enumerable.Select(items.Where(i => i.IsActive), i => new {
                     i.Id, i.Name, i.Description, i.Price, i.ImageUrl, i.SortOrder
                 })
             });
         }
 
-        var allSources = await menuRepository.GetSourcesByBusinessIdAsync(id);
-        var sources = System.Linq.Enumerable.Select(allSources, s => new {
-            s.Id, s.Type, s.SourceUrl, s.OriginalFileName, s.Status,
-            Files = System.Linq.Enumerable.Select(s.Files, f => f.FilePath).ToList(),
-            FilePath = s.FilePath
-        });
-
         return Ok(new {
-            Categories = categoriesWithItems,
-            Sources = sources
+            Categories = categoriesWithItems
         });
     }
 
@@ -99,6 +187,20 @@ public class BusinessesController : ControllerBase {
         if (business == null) return NotFound(new { Message = "İşletme bulunamadı." });
 
         return Ok(business);
+    }
+
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "business_owner")]
+    [HttpGet("me/saved-count")]
+    public async Task<IActionResult> GetMySavedCount() {
+        var userIdStr = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+            ?? User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value;
+        if (!int.TryParse(userIdStr, out var userId)) return Unauthorized();
+        var business = await _businessRepository.GetByOwnerIdAsync(userId);
+        if (business == null) return NotFound();
+        using var connection = _connections.CreateConnection();
+        var savedCount = await connection.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM dbo.Favorites WHERE BusinessId = @BusinessId", new { BusinessId = business.Id });
+        return Ok(new { savedCount });
     }
 
     [Microsoft.AspNetCore.Authorization.Authorize]

@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 using Yerbul.Infrastructure.Data;
 using Dapper;
@@ -62,6 +63,7 @@ public class AuthController : ControllerBase {
         };
     }
 
+    [EnableRateLimiting("auth-register")]
     [HttpPost("register")]
     public async Task<IActionResult> Register([FromBody] RegisterRequest request) {
         if (request.AccountType != "individual" && request.AccountType != "business") {
@@ -231,6 +233,7 @@ VALUES (@OwnerUserId, @CategoryId, @Name, @Description, @OriginalLang, @Phone, @
         }
     }
 
+    [EnableRateLimiting("auth-login")]
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody] LoginRequest request) {
         var user = await _userRepository.GetByEmailAsync(request.Email);
@@ -349,28 +352,27 @@ VALUES (@OwnerUserId, @CategoryId, @Name, @Description, @OriginalLang, @Phone, @
         return Ok(new { Message = "Yetkili bilgileri güncellendi." });
     }
 
+    // Phase 0.3 / F-AUTH-01: direct email change is temporarily disabled until
+    // the Phase 2 email-verification pipeline ships. The endpoint still requires
+    // authentication so the response never leaks state to anonymous callers, and
+    // it refuses to mutate Users.Email, Users.EmailConfirmed, or UpdatedAt. The
+    // frontend hides the editor; this guard is the authoritative backstop.
     [Microsoft.AspNetCore.Authorization.Authorize]
     [HttpPut("me/email")]
-    public async Task<IActionResult> UpdateMyEmail([FromBody] UpdateEmailRequest request) {
-        var userIdStr = (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value);
-        if (!int.TryParse(userIdStr, out var userId)) return Unauthorized();
+    public IActionResult UpdateMyEmail([FromBody] UpdateEmailRequest _ignoredBody) {
+        _ = _ignoredBody;
+        var userIdStr = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+            ?? User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value;
+        if (!int.TryParse(userIdStr, out _)) return Unauthorized();
 
-        if (string.IsNullOrWhiteSpace(request.NewEmail)) return BadRequest(new { Message = "Geçersiz e-posta." });
-        
-        var existing = await _userRepository.GetByEmailAsync(request.NewEmail);
-        if (existing != null && existing.Id != userId) return BadRequest(new { Message = "Bu e-posta adresi kullanımda." });
-
-        var user = await _userRepository.GetByIdAsync(userId);
-        if (user == null) return NotFound();
-
-        user.Email = request.NewEmail;
-        user.UpdatedAt = DateTime.UtcNow;
-        await _userRepository.UpdateAsync(user);
-
-        return Ok(new { Message = "E-posta adresiniz güncellendi." });
+        return StatusCode(StatusCodes.Status403Forbidden, new {
+            Code = "EMAIL_VERIFICATION_REQUIRED",
+            Message = "E-posta adresi değişikliği, doğrulama sistemi tamamlanana kadar geçici olarak kullanılamıyor."
+        });
     }
 
     [Microsoft.AspNetCore.Authorization.Authorize]
+    [EnableRateLimiting("auth-password")]
     [HttpPut("me/password")]
     public async Task<IActionResult> UpdateMyPassword([FromBody] UpdatePasswordRequest request) {
         var userIdStr = (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value);
@@ -421,63 +423,33 @@ VALUES (@OwnerUserId, @CategoryId, @Name, @Description, @OriginalLang, @Phone, @
     }
     [Microsoft.AspNetCore.Authorization.Authorize]
     [HttpGet("me/favorites/campaigns")]
-    public async Task<IActionResult> GetMyFavoriteCampaigns() {
-        Console.WriteLine($"[DEBUG] GetMyFavoriteCampaigns Hit. IsAuthenticated: {User.Identity?.IsAuthenticated}");
-        foreach(var claim in User.Claims) {
-            Console.WriteLine($"[DEBUG] Claim: {claim.Type} = {claim.Value}");
-        }
-
+    public async Task<IActionResult> GetMyFavoriteCampaigns([FromQuery] double? latitude = null,
+        [FromQuery] double? longitude = null) {
+        if (latitude.HasValue != longitude.HasValue ||
+            (latitude.HasValue && !PublicCampaignData.ValidCoordinates(latitude, longitude)))
+            return BadRequest(new { Message = "Geçersiz konum." });
         var userIdStr = (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value);
-        Console.WriteLine($"[DEBUG] Parsed userIdStr: {userIdStr}");
         
         if (string.IsNullOrEmpty(userIdStr) || !int.TryParse(userIdStr, out int userId)) {
-            Console.WriteLine("[DEBUG] Unauthorized - Missing or invalid userId");
             return Unauthorized();
         }
 
         using var conn = _dbConnectionFactory.CreateConnection();
-        var sql = @"
-            SELECT 
-                c.Id, 
-                b.Id AS BusinessId,
-                b.Name AS BusinessName, 
-                c.Title, 
-                c.Description, 
-                c.Conditions AS DiscountLabel, 
-                c.Conditions,
-                cat.Name AS Category, 
-                '0.5 km' AS Distance, 
-                c.StartDate,
-                c.EndDate,
-                COALESCE(b.Address, 'İstanbul, Türkiye') AS Address,
-                b.Latitude,
-                b.Longitude,
-                CASE 
-                    WHEN cat.Name = 'Market' THEN 'https://images.unsplash.com/photo-1604719312566-8912e9227c6a?auto=format&fit=crop&w=500&q=80'
-                    WHEN cat.Name = 'Restoran' THEN 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=500&q=80'
-                    WHEN cat.Name = 'Kafe' THEN 'https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=500&q=80'
-                    WHEN cat.Name = 'Eczane' THEN 'https://images.unsplash.com/photo-1587854692152-cbe660dbde88?auto=format&fit=crop&w=500&q=80'
-                    ELSE 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=500&q=80'
-                END AS ImageUrl,
-                c.Status
-            FROM Favorites f
-            JOIN Campaigns c ON f.CampaignId = c.Id
-            JOIN Businesses b ON c.BusinessId = b.Id
-            LEFT JOIN Categories cat ON b.CategoryId = cat.Id
-            WHERE f.UserId = @UserId AND " + CampaignVisibilitySql.Predicate + @"
-            ORDER BY f.CreatedAt DESC";
+        var sql = PublicCampaignData.Select + @"
+            AND EXISTS (SELECT 1 FROM Favorites f WHERE f.UserId = @UserId AND f.CampaignId = c.Id)
+            ORDER BY c.Id DESC";
             
-        var campaigns = await conn.QueryAsync<CampaignDto>(sql, new { UserId = userId, Today = TurkeyClock.Today() });
+        var campaigns = (await conn.QueryAsync<PublicCampaignDto>(sql,
+            new { UserId = userId, Today = TurkeyClock.Today() })).ToList();
+        PublicCampaignData.SetDistances(campaigns, latitude, longitude);
         return Ok(campaigns);
     }
 
     [Microsoft.AspNetCore.Authorization.Authorize]
     [HttpPost("me/favorites/campaigns")]
     public async Task<IActionResult> AddFavoriteCampaign([FromBody] SaveCampaignRequest req) {
-        Console.WriteLine($"[DEBUG] AddFavoriteCampaign Hit. IsAuthenticated: {User.Identity?.IsAuthenticated}");
-        var userIdStr = (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value));
+        var userIdStr = (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value);
         if (string.IsNullOrEmpty(userIdStr) || !int.TryParse(userIdStr, out int userId)) {
-            Console.WriteLine($"[DEBUG] AddFavoriteCampaign Unauthorized: userIdStr={userIdStr}");
             return Unauthorized();
         }
 
@@ -490,21 +462,20 @@ VALUES (@OwnerUserId, @CategoryId, @Name, @Description, @OriginalLang, @Phone, @
                 WHERE c.Id = @CampaignId AND " + CampaignVisibilitySql.Predicate + @"
             ) THEN 1 ELSE 0 END AS bit)", new { req.CampaignId, Today = TurkeyClock.Today() });
         if (!visible) return NotFound(new { Message = "Kampanya bulunamadı." });
-        var exists = await conn.ExecuteScalarAsync<bool>("SELECT CASE WHEN EXISTS (SELECT 1 FROM Favorites WHERE UserId = @UserId AND CampaignId = @CampaignId) THEN 1 ELSE 0 END", new { UserId = userId, CampaignId = req.CampaignId });
-        
-        if (!exists) {
-            await conn.ExecuteAsync("INSERT INTO Favorites (UserId, CampaignId, CreatedAt) VALUES (@UserId, @CampaignId, GETUTCDATE())", new { UserId = userId, CampaignId = req.CampaignId });
-        }
+        await conn.ExecuteAsync(@"
+            INSERT INTO Favorites (UserId, CampaignId, CreatedAt)
+            SELECT @UserId, @CampaignId, GETUTCDATE()
+            WHERE NOT EXISTS (SELECT 1 FROM Favorites WITH (UPDLOCK, HOLDLOCK)
+                              WHERE UserId = @UserId AND CampaignId = @CampaignId)",
+            new { UserId = userId, CampaignId = req.CampaignId });
         return Ok(new { Message = "Kampanya kaydedildi." });
     }
 
     [Microsoft.AspNetCore.Authorization.Authorize]
     [HttpDelete("me/favorites/campaigns/{id}")]
     public async Task<IActionResult> RemoveFavoriteCampaign(int id) {
-        Console.WriteLine($"[DEBUG] RemoveFavoriteCampaign Hit. IsAuthenticated: {User.Identity?.IsAuthenticated}");
-        var userIdStr = (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value));
+        var userIdStr = (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value);
         if (string.IsNullOrEmpty(userIdStr) || !int.TryParse(userIdStr, out int userId)) {
-            Console.WriteLine($"[DEBUG] RemoveFavoriteCampaign Unauthorized: userIdStr={userIdStr}");
             return Unauthorized();
         }
 

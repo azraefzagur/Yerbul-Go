@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.Globalization;
 using Yerbul.Application.DTOs.Menu;
 using Yerbul.Application.Services;
 using Yerbul.Domain.Interfaces;
@@ -38,6 +39,16 @@ public class MenuController : ControllerBase {
 
         var categories = await _menuService.GetCategoriesAsync(businessId.Value);
         return Ok(categories);
+    }
+
+    [HttpPut("categories/order")]
+    public async Task<IActionResult> ReorderCategories([FromBody] ReorderMenuCategoriesRequest request) {
+        var businessId = await GetUserBusinessIdAsync();
+        if (businessId == null) return Unauthorized();
+        if (request.CategoryIds == null || request.CategoryIds.Count > 100 ||
+            !await _menuRepository.ReorderCategoriesAsync(businessId.Value, request.CategoryIds))
+            return BadRequest(new { Message = "Kategori sırası geçersiz. Listeyi yenileyip tekrar deneyin." });
+        return Ok(new { Message = "Kategori sırası kaydedildi." });
     }
 
     [HttpPost("categories")]
@@ -108,12 +119,16 @@ public class MenuController : ControllerBase {
     }
 
     [HttpPost("items")]
-    public async Task<IActionResult> CreateItem([FromForm] CreateMenuItemRequest request, [FromForm] IFormFile? image) {
+    public async Task<IActionResult> CreateItem([FromForm] CreateMenuItemRequest request, [FromForm] IFormFile? image,
+        [FromForm(Name = "price")] string? price) {
         var businessId = await GetUserBusinessIdAsync();
         if (businessId == null) return Unauthorized();
 
         if (string.IsNullOrWhiteSpace(request.Name)) return BadRequest(new { Message = "Ürün adı boş olamaz." });
-        if (request.Price <= 0) return BadRequest(new { Message = "Geçerli bir fiyat girin." });
+        if (!decimal.TryParse(price, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var parsedPrice)
+            || parsedPrice <= 0 || decimal.Round(parsedPrice, 2) != parsedPrice)
+            return BadRequest(new { Message = "Geçerli bir fiyat girin." });
+        request.Price = parsedPrice;
 
         string? publicPath = null;
         if (image != null && image.Length > 0) {
@@ -128,12 +143,16 @@ public class MenuController : ControllerBase {
     }
 
     [HttpPut("items/{id}")]
-    public async Task<IActionResult> UpdateItem(int id, [FromForm] UpdateMenuItemRequest request, [FromForm] IFormFile? image) {
+    public async Task<IActionResult> UpdateItem(int id, [FromForm] UpdateMenuItemRequest request, [FromForm] IFormFile? image,
+        [FromForm(Name = "price")] string? price) {
         var businessId = await GetUserBusinessIdAsync();
         if (businessId == null) return Unauthorized();
 
         if (string.IsNullOrWhiteSpace(request.Name)) return BadRequest(new { Message = "Ürün adı boş olamaz." });
-        if (request.Price <= 0) return BadRequest(new { Message = "Geçerli bir fiyat girin." });
+        if (!decimal.TryParse(price, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var parsedPrice)
+            || parsedPrice <= 0 || decimal.Round(parsedPrice, 2) != parsedPrice)
+            return BadRequest(new { Message = "Geçerli bir fiyat girin." });
+        request.Price = parsedPrice;
 
         string? publicPath = null;
         if (image != null && image.Length > 0) {
@@ -168,6 +187,7 @@ public class MenuController : ControllerBase {
         var response = sources.Select(s => new {
             id = s.Id,
             type = s.Type,
+            status = s.Status,
             displayName = s.OriginalFileName ?? s.SourceUrl ?? (s.Type + " Yüklemesi"),
             url = s.SourceUrl,
             files = !string.IsNullOrEmpty(s.FilePath) ? new[] {

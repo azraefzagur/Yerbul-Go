@@ -10,11 +10,13 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Yerbul.Application.Services;
 using Yerbul.Domain.Entities;
+using Yerbul.Domain;
 using Yerbul.Domain.Interfaces;
 using Yerbul.Infrastructure.Repositories;
 using Yerbul.Web.Controllers.Api;
 using Yerbul.Web.Services;
 using Yerbul.Infrastructure.Data;
+using Dapper;
 
 if (args.Contains("--live"))
 {
@@ -22,6 +24,14 @@ if (args.Contains("--live"))
         .AddJsonFile(Path.GetFullPath("Yerbul.Web/appsettings.json"))
         .AddEnvironmentVariables().Build();
     var factory = new DbConnectionFactory(configuration.GetConnectionString("DefaultConnection")!);
+    using (var connection = factory.CreateConnection())
+    {
+        var activeCampaignIds = await connection.QueryAsync<int>(CampaignVisibilitySql.BusinessIdsQuery,
+            new { Today = TurkeyClock.Today() });
+        var publicCampaigns = await connection.QueryAsync<PublicCampaignDto>(PublicCampaignData.Select,
+            new { Today = TurkeyClock.Today() });
+        Console.WriteLine($"LIVE public campaign query succeeded: {publicCampaigns.Count()} campaigns, {activeCampaignIds.Count()} businesses.");
+    }
     await new UserBusinessVisitRepository(factory).GetFrequentVisitsAsync(0);
     var service = new YeriRecommendationService(new YeriRecommendationRepository(factory),
         new ProfileRepository(factory), new UserBusinessVisitRepository(factory),
@@ -169,6 +179,42 @@ Check(YeriFollowup.Parse("اعرض الثاني على الخريطة") == ("map
 Check(YeriFollowup.Parse("Kafe bul") is null, "Standalone search is not swallowed by followups");
 Check(OllamaAIClient.ParseYeriIntent("""{"kind":"search","categoryTerm":"cafe","openNow":true}""").OpenNow,
     "Shared provider intent contract preserves filters");
+var changedAmenities = BusinessFeatures.Merge(null, new Dictionary<string, bool?> {
+    ["wifi"] = true, ["sockets"] = true, ["outdoor"] = null,
+    ["accessible"] = false, ["pets"] = null, ["vegan"] = null
+});
+Check(BusinessFeatures.HasAll(changedAmenities, ["wifi", "sockets"]) &&
+    !BusinessFeatures.HasAll(null, ["wifi"]) &&
+    !BusinessFeatures.HasAll(changedAmenities, ["wifi", "outdoor"]),
+    "Feature filters require explicit true values for every requested feature");
+Check(BusinessFeatures.RequestedByMessage("Wi-Fi ve priz olan kafe").SequenceEqual(["wifi", "sockets"]),
+    "Combined feature request retains both mandatory filters");
+rows[0].Amenities = changedAmenities;
+rows[1].Amenities = "{}";
+var featureSearch = await new YeriRecommendationService(repo, profiles, visits,
+    new YeriRankingService(new SmartRecommendationScoringService())).SearchAsync(
+        new YeriRecommendationQuery("cafe", null, false, 39, 32, null, null, null,
+            false, false, 0, RequiredFeatures: ["wifi", "sockets"]), default);
+Check(featureSearch.Results.Count == 1 && featureSearch.Results[0].Id == 19 &&
+      featureSearch.Results[0].MatchedFeatures!.SequenceEqual(["wifi", "sockets"]),
+    "Yeri applies all mandatory features before ranking");
+var distanceCampaign = new PublicCampaignDto { Latitude = 39, Longitude = 32 };
+PublicCampaignData.SetDistances([distanceCampaign], null, null);
+Check(distanceCampaign.Distance is null, "Campaign distance is absent without user coordinates");
+PublicCampaignData.SetDistances([distanceCampaign], 39, 32);
+Check(distanceCampaign.DistanceKm == 0, "Campaign distance is calculated from real coordinates");
+var routingHandler = new RoutingHandler();
+var routingClient = new HttpClient(routingHandler);
+var routingFactory = Stub<IHttpClientFactory>.Make((_, _) => routingClient);
+var disabledRouting = new OsrmRoutingProvider(routingFactory, new ConfigurationBuilder().Build());
+Check(!(await disabledRouting.GetDrivingRouteAsync([new(39, 32), new(40, 33)], default)).Available,
+    "Routing remains optional when provider is not configured");
+var enabledRouting = new OsrmRoutingProvider(routingFactory, new ConfigurationBuilder()
+    .AddInMemoryCollection(new Dictionary<string, string?> { ["Routing:OsrmBaseUrl"] = "https://routing.test" }).Build());
+var routePreview = await enabledRouting.GetDrivingRouteAsync([new(39, 32), new(40, 33)], default);
+Check(routePreview.Available && routePreview.DistanceMeters == 1200 &&
+      routePreview.DurationSeconds == 240 && routingHandler.LastUrl!.Contains("/route/v1/driving/32,39;33,40"),
+    "Routing adapter preserves stop order and uses provider distance and duration");
 try {
     OllamaAIClient.ParseYeriIntent("""{"kind":"search","inventedRating":10}""");
     throw new Exception("Invalid provider field accepted");
@@ -221,6 +267,18 @@ public class WarmupHandler : HttpMessageHandler
         return new HttpResponseMessage(HttpStatusCode.OK) {
             Content = new StringContent("{\"done\":true}", Encoding.UTF8, "application/json")
         };
+    }
+}
+public class RoutingHandler : HttpMessageHandler
+{
+    public string? LastUrl { get; private set; }
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        LastUrl = request.RequestUri?.ToString();
+        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
+            Content = new StringContent("""{"code":"Ok","routes":[{"distance":1200,"duration":240,"geometry":{"coordinates":[[32,39],[33,40]]}}]}""",
+                Encoding.UTF8, "application/json")
+        });
     }
 }
 public class GeminiIntentHandler : HttpMessageHandler

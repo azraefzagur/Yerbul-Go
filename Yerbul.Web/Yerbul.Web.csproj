@@ -17,4 +17,18 @@
     <ProjectReference Include="..\Yerbul.Infrastructure\Yerbul.Infrastructure.csproj" />
   </ItemGroup>
 
+  <!-- Phase 0.2 hygiene: keep historical *.bak_* / *.backup_* files out of
+       both the compile and publish surfaces, even if someone creates a new
+       one under wwwroot or Controllers. appsettings*.bak* is also excluded so
+       sensitive local backups cannot end up in a deployment. -->
+  <ItemGroup>
+    <Content Remove="**\*.bak;**\*.bak_*;**\*.backup;**\*.backup_*" />
+    <None Remove="**\*.bak;**\*.bak_*;**\*.backup;**\*.backup_*" />
+    <Compile Remove="**\*.bak;**\*.bak_*;**\*.backup;**\*.backup_*" />
+    <EmbeddedResource Remove="**\*.bak;**\*.bak_*;**\*.backup;**\*.backup_*" />
+    <StaticWebAsset Remove="**\*.bak;**\*.bak_*;**\*.backup;**\*.backup_*" />
+    <Content Remove="appsettings*.bak*;appsettings*.backup*" />
+    <None Remove="appsettings*.bak*;appsettings*.backup*" />
+  </ItemGroup>
+
 </Project>

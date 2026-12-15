@@ -29,19 +29,85 @@ coverage.*
 *.tmp
 *.temp
 *.bak
+*.bak_*
+*.backup
+*.backup_*
+*.orig
+*.rej
 *.swp
+*.swo
 *.pid
 *.cache
 run-error.txt
 /test*.json
 
+# Python helper / recovery scripts and caches (Phase 0.2 cleanup).
+# Narrow patterns only — never a blanket *.py at the repo root, so new
+# tooling under tools/ can still ship real Python files if needed.
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+/recovered_script_*.py
+/recovered_app.js
+/apply_backend_fixes.py
+/apply_frontend_fixes.py
+/add_css.py
+/add_user_css.py
+/business_profile_block.txt
+/extract_appjs.py
+/extract_replaces.py
+/extract_scripts.py
+/filter.py
+/filter2.py
+/fix_encoding.sql
+/fix_marker_mapping.py
+/fix_ui.py
+/fix_user_marker_final.py
+/get_all.py
+/modify.py
+/patch_app.py
+/patch_carousel.py
+/patch_menu.py
+/peek.py
+/reconstruct.py
+/reconstruct2.py
+/reconstruct3.py
+/recover_appjs.py
+/recover_vscode.py
+/replaces.json
+/replaces.txt
+/replay_appjs.py
+/scratch_menu.js
+/test_api.js
+/update_markers.py
+/update_profile.js
+/all_edits.txt
+
+# Historical per-feature build staging directories. These are not .NET
+# `bin/` outputs and therefore were not covered by the rule above.
+/.build_*/
+/.stage*
+/.archive/
+/YerBulGo_Archives/
+
+# Historical patch snapshots.
+/*.patch
+
 # ASP.NET Core Data Protection keys
 **/App_Data/Keys/
 
-# Local configuration and secrets
+# Local configuration and secrets (Phase 0.1 — F-SEC-01)
+# User Secrets live in %APPDATA%/Microsoft/UserSecrets (Windows) or
+# ~/.microsoft/usersecrets (Linux/macOS) and are *never* inside the repo.
+# See docs/SECURE_CONFIGURATION.md.
 **/appsettings*.json
 !**/appsettings.example.json
+**/appsettings*.local.json
 **/secrets.json
+**/secrets.*.json
 .env
 .env.*
 !.env.example

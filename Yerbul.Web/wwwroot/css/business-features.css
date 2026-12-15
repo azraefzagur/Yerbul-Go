@@ -1,0 +1,23 @@
+.business-feature-badges, .business-feature-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.business-feature-badges span { border: 1px solid #a7dcd6; border-radius: 999px; padding: 5px 10px; background: #ecf8f6; color: #0b665e; font-size: 12px; font-weight: 600; }
+.business-feature-badges small { flex-basis: 100%; color: var(--text-secondary, #64748b); }
+.business-feature-filters button { border: 1px solid var(--border-primary, #cbd5e1); border-radius: 999px; padding: 7px 12px; background: var(--surface-primary, #fff); color: var(--text-primary, #102a43); cursor: pointer; }
+.business-feature-filters button.selected { background: #0d9488; border-color: #0d9488; color: #fff; }
+.owner-feature-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 15px 0; }
+.owner-feature-grid label { display: grid; gap: 5px; font-weight: 600; }
+.owner-feature-grid select { min-width: 0; width: 100%; min-height: 40px; padding: 7px; border: 1px solid var(--border-primary, #cbd5e1); border-radius: 8px; background: var(--surface-primary, #fff); color: var(--text-primary, #102a43); }
+@media (max-width: 480px) { .owner-feature-grid { grid-template-columns: 1fr; } }
+@media (max-width: 480px) { .favorite-item-footer { flex-wrap: wrap; } .favorite-item-footer button { min-width: 100px; } .business-detail-campaign > div > div { flex-wrap: wrap; } }
+@media (max-width: 480px) {
+  .business-detail-page, .business-detail-page .content-wrap { min-width: 0; max-width: 100%; }
+  .business-detail-heading-row { flex-wrap: wrap; }
+  .business-detail-heading-row > div:first-child { min-width: 0; }
+  .business-detail-rating { max-width: 100%; min-width: 0; white-space: normal; }
+  .business-detail-page .content-wrap > div { max-width: 100%; }
+}
+.business-detail-menu h2 { margin: 0 0 14px; color: var(--text-primary, #102a43); }
+.business-detail-menu h3 { margin: 18px 0 8px; color: var(--text-primary, #102a43); font-size: 16px; }
+.business-menu-item { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border-primary, #e2e8f0); }
+.business-menu-item span { min-width: 0; display: grid; gap: 3px; }
+.business-menu-item small { color: var(--text-secondary, #64748b); }
+.business-menu-item b { white-space: nowrap; color: #0b665e; }

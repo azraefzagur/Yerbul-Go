@@ -27,6 +27,8 @@ public sealed class YeriRecommendation
     public int? CategoryId { get; set; }
     public string? Category { get; set; }
     public string? CoverImagePath { get; set; }
+    [JsonIgnore]
+    public string? Amenities { get; set; }
     public decimal? Latitude { get; set; }
     public decimal? Longitude { get; set; }
     public string? MatchedProductName { get; set; }
@@ -44,6 +46,8 @@ public sealed class YeriRecommendation
     public int? CampaignFixedPrice { get; set; }
     public bool HasCampaign => CampaignId.HasValue;
     public YeriRecommendationScore? ScoreBreakdown { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? MatchedFeatures { get; set; }
     [JsonIgnore]
     public decimal? VerifiedReviewRating { get; set; }
     [JsonIgnore]
@@ -84,7 +88,7 @@ public sealed class YeriRecommendationRepository : IYeriRecommendationRepository
         const string sql = @"
 SELECT
     b.Id, b.Name, b.CategoryId, cat.Name AS Category,
-    b.CoverImagePath, b.Latitude, b.Longitude, b.OpenTime, b.CloseTime, b.WorkingDays,
+    b.CoverImagePath, b.Amenities, b.Latitude, b.Longitude, b.OpenTime, b.CloseTime, b.WorkingDays,
     item.Name AS MatchedProductName, item.Price AS MatchedProductPrice,
     lowest.Price AS LowestMenuPrice,
     campaign.Id AS CampaignId, campaign.Title AS CampaignTitle,
@@ -212,6 +216,7 @@ ORDER BY
     {
         "kafe" => "kafe",
         "market" => "market",
+        "eczane" or "eczaneler" or "eczaneleri" or "pharmacy" or "pharmacies" => "eczane",
         "restoran" => "restoran",
         "kafeler" or "kafeleri" => "kafe",
         "marketler" or "marketleri" => "market",

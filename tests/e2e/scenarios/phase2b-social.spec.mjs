@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { base, fixture, launchContexts, login, sql, screenshot, evidence } from '../helpers/phase2b.mjs';
+
+const api = (page, url, options) => page.evaluate(async ({url,options}) => {
+  const r=await fetch(url,options); return {status:r.status,body:await r.json().catch(()=>null)};
+},{url,options});
+
+test('customer favorites, campaign saves, follows and visits remain isolated', async () => {
+  const { browser, contexts } = await launchContexts();
+  const log = {};
+  try {
+    const a = await login(contexts.customerA, fixture.customerA);
+    const b = await login(contexts.customerB, fixture.customerB);
+    const owner = await login(contexts.businessA, fixture.businessA);
+    const active = (await api(a,'/api/campaigns')).body.find(c=>c.title==='Phase2B Active');
+    assert.ok(active);
+    await a.goto(base+`/business-detail?id=${fixture.businessA.id}`);
+    await a.locator('[data-favorite-id]').waitFor();
+    let response = a.waitForResponse(r=>r.url().endsWith(`/api/me/favorites/businesses/${fixture.businessA.id}`)&&r.request().method()==='POST');
+    await a.locator(`[data-favorite-id="${fixture.businessA.id}"]`).click();
+    assert.equal((await response).status(),200);
+    await a.locator(`[data-favorite-id="${fixture.businessA.id}"][aria-pressed="true"]`).waitFor();
+    assert.equal(await a.locator(`[data-favorite-id="${fixture.businessA.id}"]`).getAttribute('aria-pressed'),'true');
+    assert.equal(Number(await sql(`SELECT COUNT(*) FROM dbo.Favorites WHERE BusinessId=${fixture.businessA.id} AND CampaignId IS NULL`)),1);
+    assert.equal((await api(b,'/api/me/favorites/businesses')).body.length,0);
+    response = a.waitForResponse(r=>r.url().endsWith(`/api/businesses/${fixture.businessA.id}/follow`)&&r.request().method()==='POST');
+    await a.locator(`[data-follow-business="${fixture.businessA.id}"]`).click();
+    assert.equal((await response).status(),200);
+    assert.equal(Number(await sql(`SELECT COUNT(*) FROM dbo.BusinessFollows WHERE BusinessId=${fixture.businessA.id}`)),1);
+    assert.equal((await api(owner,'/api/businesses/me/follower-count')).body.followerCount,1);
+    response = a.waitForResponse(r=>r.url().endsWith('/api/visits/record'));
+    await a.locator('#recordVisitBtn').click();
+    assert.equal((await response).status(),200);
+    assert.equal(Number(await sql(`SELECT COUNT(*) FROM dbo.UserBusinessVisits WHERE BusinessId=${fixture.businessA.id}`)),1);
+    await screenshot(a,'phase2b-social-business-detail');
+    await a.goto(base+'/campaigns');
+    await a.locator(`[data-save-campaign-id="${active.id}"]`).first().waitFor();
+    response=a.waitForResponse(r=>r.url().endsWith('/api/auth/me/favorites/campaigns')&&r.request().method()==='POST');
+    await a.locator(`[data-save-campaign-id="${active.id}"]`).first().click();
+    assert.equal((await response).status(),200);
+    await a.locator(`[data-save-campaign-id="${active.id}"][aria-pressed="true"]`).first().waitFor();
+    assert.equal(await a.locator(`[data-save-campaign-id="${active.id}"]`).first().getAttribute('aria-pressed'),'true');
+    assert.equal(Number(await sql(`SELECT COUNT(*) FROM dbo.Favorites WHERE CampaignId=${active.id}`)),1);
+    assert.equal((await api(b,'/api/auth/me/favorites/campaigns')).body.length,0);
+    await a.reload();
+    await a.locator(`[data-save-campaign-id="${active.id}"]`).first().waitFor();
+    assert.equal(await a.locator(`[data-save-campaign-id="${active.id}"]`).first().getAttribute('aria-pressed'),'true');
+    await screenshot(a,'phase2b-social-campaign-saved');
+    const second = await login(contexts.anonymous,fixture.customerA);
+    assert.equal((await api(second,'/api/me/favorites/businesses')).body.length,1);
+    assert.equal((await api(second,'/api/auth/me/favorites/campaigns')).body.length,1);
+    assert.equal((await api(second,'/api/businesses/following/me')).body.length,1);
+    log.visitHistory=(await api(second,'/api/visits/history')).body;
+    log.frequent=(await api(second,'/api/visits/frequent')).body;
+    assert.ok(log.visitHistory.length>=1 && log.frequent.length>=1);
+    assert.equal((await api(b,'/api/visits/history')).body.length,0);
+    response=b.waitForResponse(r=>r.url().endsWith(`/api/businesses/${fixture.businessA.id}/follow`)&&r.request().method()==='POST');
+    await b.goto(base+`/business-detail?id=${fixture.businessA.id}`);
+    await b.locator(`[data-follow-business="${fixture.businessA.id}"]`).click();
+    assert.equal((await response).status(),200);
+    assert.equal((await api(owner,'/api/businesses/me/follower-count')).body.followerCount,2);
+    response=a.waitForResponse(r=>r.url().endsWith(`/api/businesses/${fixture.businessA.id}/follow`)&&r.request().method()==='DELETE');
+    await a.goto(base+`/business-detail?id=${fixture.businessA.id}`);
+    await a.locator(`[data-follow-business="${fixture.businessA.id}"]`).click();
+    assert.equal((await response).status(),200);
+    assert.equal((await api(owner,'/api/businesses/me/follower-count')).body.followerCount,1);
+    log.sql=await sql(`SELECT (SELECT COUNT(*) FROM dbo.Favorites) AS Favorites,(SELECT COUNT(*) FROM dbo.BusinessFollows) AS Follows,(SELECT COUNT(*) FROM dbo.UserBusinessVisits) AS Visits`);
+  } finally { await evidence('phase2b-social',log); await browser.close(); }
+});

@@ -4,6 +4,7 @@ namespace Yerbul.Domain.Interfaces;
 
 public interface IMenuRepository {
     Task<IEnumerable<MenuCategory>> GetCategoriesByBusinessIdAsync(int businessId);
+    Task<bool> ReorderCategoriesAsync(int businessId, IReadOnlyList<int> categoryIds);
     Task<MenuCategory?> GetCategoryByIdAsync(int id, int businessId);
     Task<int> CreateCategoryAsync(MenuCategory category);
     Task UpdateCategoryAsync(MenuCategory category);

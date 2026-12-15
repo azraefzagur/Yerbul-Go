@@ -1,0 +1,46 @@
+@model IEnumerable<Yerbul.Web.Controllers.Admin.PlusAdminRequest>
+@inject Yerbul.Web.Localization.AdminJsonLocalizer L
+@{
+    ViewData["Title"] = L.Text(Context, "admin.plus.title");
+    ViewData["AdminTitleKey"] = "admin.plus.title";
+    ViewData["AdminSection"] = "plus";
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+}
+<div class="admin-page-heading">
+    <h1 data-i18n="admin.plus.title">@L.Text(Context, "admin.plus.title")</h1>
+    <p data-i18n="admin.plus.description">@L.Text(Context, "admin.plus.description")</p>
+</div>
+<section class="admin-card">
+    @if (!Model.Any()) {
+        <p class="admin-empty" data-i18n="admin.plus.empty">@L.Text(Context, "admin.plus.empty")</p>
+    } else {
+        <div class="admin-table-scroll"><table class="admin-table">
+            <thead><tr><th data-i18n="admin.plus.business">@L.Text(Context, "admin.plus.business")</th><th data-i18n="admin.plus.appliedAt">@L.Text(Context, "admin.plus.appliedAt")</th><th data-i18n="admin.plus.status">@L.Text(Context, "admin.plus.status")</th><th data-i18n="admin.plus.action">@L.Text(Context, "admin.plus.action")</th></tr></thead>
+            <tbody>
+            @foreach (var item in Model) {
+                <tr>
+                    <td><strong data-user-content>@item.BusinessName</strong><small dir="ltr">#@item.BusinessId</small></td>
+                    <td><time datetime="@item.CreatedAtUtc.ToString("O")" dir="ltr">@item.CreatedAtUtc.ToString("dd.MM.yyyy HH:mm") UTC</time></td>
+                    <td><span class="admin-status @item.Status" data-i18n="admin.plus.@item.Status">@L.Text(Context, "admin.plus." + item.Status)</span>
+                        @if (!string.IsNullOrWhiteSpace(item.AdminNote)) { <small data-user-content>@item.AdminNote</small> }</td>
+                    <td>
+                        @if (item.Status == "pending") {
+                            <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                                <form method="post" action="/admin/plus/@item.Id/approve">
+                                    @Html.AntiForgeryToken()
+                                    <button type="submit" class="admin-primary-button" data-i18n="admin.plus.activate">@L.Text(Context, "admin.plus.activate")</button>
+                                </form>
+                                <form method="post" action="/admin/plus/@item.Id/reject" style="display:flex; gap:6px;">
+                                    @Html.AntiForgeryToken()
+                                    <input name="reason" required maxlength="500" aria-label="@L.Text(Context, "admin.plus.reason")" placeholder="@L.Text(Context, "admin.plus.reason")" data-i18n-aria-label="admin.plus.reason" data-i18n-placeholder="admin.plus.reason" />
+                                    <button type="submit" class="admin-ghost-button" data-i18n="admin.plus.reject">@L.Text(Context, "admin.plus.reject")</button>
+                                </form>
+                            </div>
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table></div>
+    }
+</section>

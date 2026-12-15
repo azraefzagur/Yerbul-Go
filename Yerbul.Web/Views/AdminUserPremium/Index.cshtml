@@ -1,0 +1,78 @@
+@model Yerbul.Web.Controllers.Admin.UserPremiumAdminPage
+@inject Yerbul.Web.Localization.AdminJsonLocalizer L
+@{
+    ViewData["Title"] = L.Text(Context, "admin.userPremium.title");
+    ViewData["AdminTitleKey"] = "admin.userPremium.title";
+    ViewData["AdminSection"] = "userPremium";
+    Layout = "~/Views/Shared/_AdminLayout.cshtml";
+}
+<div class="admin-page-heading">
+    <h1 data-i18n="admin.userPremium.title">@L.Text(Context, "admin.userPremium.title")</h1>
+    <p data-i18n="admin.userPremium.description">@L.Text(Context, "admin.userPremium.description")</p>
+</div>
+<section class="admin-card">
+    <h2 data-i18n="admin.userPremium.requests">@L.Text(Context, "admin.userPremium.requests")</h2>
+    @if (!Model.Requests.Any()) {
+        <p class="admin-empty" data-i18n="admin.userPremium.empty">@L.Text(Context, "admin.userPremium.empty")</p>
+    } else {
+        <div class="admin-table-scroll"><table class="admin-table">
+            <thead><tr>
+                <th data-i18n="admin.userPremium.user">@L.Text(Context, "admin.userPremium.user")</th>
+                <th data-i18n="admin.userPremium.appliedAt">@L.Text(Context, "admin.userPremium.appliedAt")</th>
+                <th data-i18n="admin.userPremium.status">@L.Text(Context, "admin.userPremium.status")</th>
+                <th data-i18n="admin.userPremium.action">@L.Text(Context, "admin.userPremium.action")</th>
+            </tr></thead>
+            <tbody>
+            @foreach (var item in Model.Requests) {
+                <tr>
+                    <td><strong data-user-content>@(item.FullName ?? item.Email)</strong><small data-user-content>@item.Email</small></td>
+                    <td><time datetime="@DateTime.SpecifyKind(item.CreatedAtUtc, DateTimeKind.Utc).ToString("O")" dir="ltr">@item.CreatedAtUtc.ToString("dd.MM.yyyy HH:mm") UTC</time></td>
+                    <td><span class="admin-status @item.Status" data-i18n="admin.userPremium.@item.Status">@L.Text(Context, "admin.userPremium." + item.Status)</span>
+                        @if (!string.IsNullOrWhiteSpace(item.AdminNote)) { <small data-user-content>@item.AdminNote</small> }</td>
+                    <td>
+                        @if (item.Status == "pending") {
+                            <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                                <form method="post" action="/admin/user-premium/@item.Id/approve">
+                                    @Html.AntiForgeryToken()
+                                    <button type="submit" class="admin-primary-button" data-i18n="admin.userPremium.activate">@L.Text(Context, "admin.userPremium.activate")</button>
+                                </form>
+                                <form method="post" action="/admin/user-premium/@item.Id/reject" style="display:flex; gap:6px;">
+                                    @Html.AntiForgeryToken()
+                                    <input name="reason" required maxlength="500" aria-label="@L.Text(Context, "admin.userPremium.reason")" placeholder="@L.Text(Context, "admin.userPremium.reason")" data-i18n-aria-label="admin.userPremium.reason" data-i18n-placeholder="admin.userPremium.reason" />
+                                    <button type="submit" class="admin-ghost-button" data-i18n="admin.userPremium.reject">@L.Text(Context, "admin.userPremium.reject")</button>
+                                </form>
+                            </div>
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table></div>
+    }
+</section>
+<section class="admin-card" style="margin-top:16px;">
+    <h2 data-i18n="admin.userPremium.activeTitle">@L.Text(Context, "admin.userPremium.activeTitle")</h2>
+    @if (!Model.ActiveSubscriptions.Any()) {
+        <p class="admin-empty" data-i18n="admin.userPremium.noActive">@L.Text(Context, "admin.userPremium.noActive")</p>
+    } else {
+        <div class="admin-table-scroll"><table class="admin-table">
+            <thead><tr>
+                <th data-i18n="admin.userPremium.user">@L.Text(Context, "admin.userPremium.user")</th>
+                <th data-i18n="admin.userPremium.expires">@L.Text(Context, "admin.userPremium.expires")</th>
+                <th data-i18n="admin.userPremium.action">@L.Text(Context, "admin.userPremium.action")</th>
+            </tr></thead>
+            <tbody>
+            @foreach (var item in Model.ActiveSubscriptions) {
+                <tr>
+                    <td><strong data-user-content>@(item.FullName ?? item.Email)</strong><small data-user-content>@item.Email</small></td>
+                    <td><time datetime="@DateTime.SpecifyKind(item.ExpiresAtUtc, DateTimeKind.Utc).ToString("O")" dir="ltr">@item.ExpiresAtUtc.ToString("dd.MM.yyyy HH:mm") UTC</time></td>
+                    <td><form method="post" action="/admin/user-premium/subscriptions/@item.Id/revoke">
+                        @Html.AntiForgeryToken()
+                        <button type="submit" class="admin-ghost-button" data-i18n="admin.userPremium.revoke">@L.Text(Context, "admin.userPremium.revoke")</button>
+                    </form></td>
+                </tr>
+            }
+            </tbody>
+        </table></div>
+    }
+</section>

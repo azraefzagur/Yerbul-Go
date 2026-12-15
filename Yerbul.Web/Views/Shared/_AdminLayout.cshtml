@@ -30,17 +30,19 @@
             } catch (_) { document.documentElement.setAttribute('data-theme', 'light'); }
         })();
     </script>
-    <link rel="stylesheet" href="/css/admin-style.css?v=admin-controls-20261014" />
+    <link rel="stylesheet" href="/css/admin-style.css?v=wordmark-20261130" />
     <!-- Google Fonts -->
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 </head>
 <body class="admin-body" data-admin-title-key="@ViewData["AdminTitleKey"]">
     <div class="admin-wrapper">
         <aside class="admin-sidebar" aria-label="@L.Text(Context, "admin.layout.management")" data-i18n-aria-label="admin.layout.management">
-            <a class="admin-brand" href="/admin">YerBul<span>Go</span><small data-i18n="admin.layout.management">@L.Text(Context, "admin.layout.management")</small></a>
+            <a class="admin-brand" href="/admin" aria-label="YerBulGo"><img class="admin-brand-logo admin-brand-logo-light" src="/assets/yerbulgo-wordmark-light.png" alt="" aria-hidden="true" /><img class="admin-brand-logo admin-brand-logo-dark" src="/assets/yerbulgo-wordmark-dark.png" alt="" aria-hidden="true" /><small data-i18n="admin.layout.management">@L.Text(Context, "admin.layout.management")</small></a>
             <nav class="admin-nav">
                 <a class="@(ViewData["AdminSection"]?.ToString() == "dashboard" ? "active" : "")" href="/admin" data-i18n="admin.layout.overview">@L.Text(Context, "admin.layout.overview")</a>
                 <a class="@(ViewData["AdminSection"]?.ToString() == "businesses" ? "active" : "")" href="/admin/businesses" data-i18n="admin.layout.applications">@L.Text(Context, "admin.layout.applications")</a>
+                <a class="@(ViewData["AdminSection"]?.ToString() == "plus" ? "active" : "")" href="/admin/plus" data-i18n="admin.layout.plus">@L.Text(Context, "admin.layout.plus")</a>
+                <a class="@(ViewData["AdminSection"]?.ToString() == "userPremium" ? "active" : "")" href="/admin/user-premium" data-i18n="admin.layout.userPremium">@L.Text(Context, "admin.layout.userPremium")</a>
             </nav>
         </aside>
         <div class="admin-main">

@@ -46,6 +46,8 @@ public class Business {
 
     public decimal? Latitude { get; set; }
     public decimal? Longitude { get; set; }
+    public decimal? Rating { get; set; }
+    public bool IsPlus { get; set; }
 }
 
 public class BusinessGallery {

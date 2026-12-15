@@ -11,7 +11,8 @@ public sealed record YeriRecommendationQuery(
     decimal? UserLat, decimal? UserLng, decimal? MaxDistanceKm,
     decimal? BudgetAmount, string? BudgetCurrency, bool OpenNow,
     bool NearestFirst, int UserId, bool ExpandNearby = false,
-    IReadOnlyList<int>? ExcludedIds = null, bool UnverifiedCriteria = false);
+    IReadOnlyList<int>? ExcludedIds = null, bool UnverifiedCriteria = false,
+    IReadOnlyList<string>? RequiredFeatures = null);
 
 public sealed record YeriRecommendationSearchResult(
     IReadOnlyList<YeriRecommendation> Results, decimal? SearchedRadiusKm,
@@ -51,10 +52,13 @@ public sealed class YeriRecommendationService
         var zone = TurkeyClock.TimeZone;
         var localNow = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone);
         var eligible = candidates.Where(candidate =>
+            HasRequiredFeatures(candidate.Amenities, query.RequiredFeatures) &&
             (query.ExcludedIds is null || !query.ExcludedIds.Contains(candidate.Id)) &&
             (!query.BudgetAmount.HasValue || VerifiedPrice(candidate, query.ProductTerm) is { } price &&
                 price <= query.BudgetAmount.Value) &&
             (!query.OpenNow || IsOpenNow(candidate, localNow))).ToList();
+        if (query.RequiredFeatures is { Count: > 0 })
+            foreach (var candidate in eligible) candidate.MatchedFeatures = query.RequiredFeatures.ToArray();
 
         decimal? searchedRadius = query.MaxDistanceKm;
         List<YeriRecommendation> nearby = eligible;
@@ -96,6 +100,19 @@ public sealed class YeriRecommendationService
 
         return new(ranked.Take(ResultLimit).ToList(), searchedRadius,
             searchedRadius > query.MaxDistanceKm, false);
+    }
+
+    private static bool HasRequiredFeatures(string? amenities, IReadOnlyList<string>? required)
+    {
+        if (required is null || required.Count == 0) return true;
+        if (string.IsNullOrWhiteSpace(amenities)) return false;
+        try
+        {
+            using var document = JsonDocument.Parse(amenities);
+            return document.RootElement.ValueKind == JsonValueKind.Object && required.All(key =>
+                document.RootElement.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.True);
+        }
+        catch (JsonException) { return false; }
     }
 
     private static decimal? VerifiedPrice(YeriRecommendation candidate, string? productTerm)

@@ -76,11 +76,13 @@ public class ChatController : ControllerBase
                 }
                 // Client-supplied previousResultIds are not a verified server-side search context.
                 var yeriIntent = await ollama.ExtractYeriIntentAsync(request.Message, HttpContext.RequestAborted);
-                var clearSearch = IsClearStandaloneSearch(request.Message) || IsClearGeneralSearch(request.Message);
+                var clearSearch = IsClearStandaloneSearch(request.Message) || IsClearGeneralSearch(request.Message)
+                    || IsBusinessDiscoveryRequest(request.Message);
                 if (yeriIntent.Kind == "search" || clearSearch)
                 {
                     _radiusContexts.Clear(searchUserId);
-                    var categoryTerm = yeriIntent.CategoryTerm ?? (clearSearch ? ClearSearchCategoryTerm(request.Message) : null);
+                    var explicitCategory = clearSearch ? ClearSearchCategoryTerm(request.Message) : null;
+                    var categoryTerm = explicitCategory ?? yeriIntent.CategoryTerm;
                     var radiusMatch = System.Text.RegularExpressions.Regex.Match(request.Message,
                         @"(?<!\w)(\d+(?:[.,]\d+)?)\s*km\b",
                         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
@@ -93,6 +95,16 @@ public class ChatController : ControllerBase
                             parsedRadius <= 0 || parsedRadius > 100)
                             return Ok(new { action = "search", message = Stage23aMessage("distanceInvalid", language), results = Array.Empty<object>(), searchReady = false });
                         explicitRadius = parsedRadius;
+                    }
+                    else
+                    {
+                        var meters = System.Text.RegularExpressions.Regex.Match(request.Message,
+                            @"(?<!\w)(\d+(?:[.,]\d+)?)\s*(?:metre|meter|m)\b",
+                            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+                        if (meters.Success && decimal.TryParse(meters.Groups[1].Value.Replace(',', '.'),
+                            System.Globalization.NumberStyles.AllowDecimalPoint,
+                            System.Globalization.CultureInfo.InvariantCulture, out var parsedMeters) && parsedMeters > 0 && parsedMeters <= 100000)
+                            explicitRadius = parsedMeters / 1000m;
                     }
                     var proximityWords = IsExplicitProximityRequest(request.Message);
                     var explicitProximity = proximityWords || radiusMatch.Success;
@@ -109,12 +121,35 @@ public class ChatController : ControllerBase
                     {
                         var userLat = request.UserLat;
                         var userLng = request.UserLng;
+                        var requiredFeatures = BusinessFeatures.RequestedByMessage(request.Message);
+                        var productTerm = yeriIntent.ProductTerm;
+                        if (explicitCategory == "restoran" && request.Message.Contains("yemek", StringComparison.OrdinalIgnoreCase))
+                            productTerm = null; // Generic meal requests are not a named menu product.
+                        var budgetAmount = yeriIntent.BudgetAmount;
+                        var budgetCurrency = yeriIntent.BudgetCurrency;
+                        var explicitBudget = System.Text.RegularExpressions.Regex.Match(request.Message,
+                            @"(?<!\w)(\d+(?:[.,]\d+)?)\s*(?:TL|TRY|₺)\b",
+                            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+                        if (explicitBudget.Success && decimal.TryParse(explicitBudget.Groups[1].Value.Replace(',', '.'),
+                            System.Globalization.NumberStyles.AllowDecimalPoint,
+                            System.Globalization.CultureInfo.InvariantCulture, out var parsedBudget))
+                        {
+                            budgetAmount = parsedBudget;
+                            budgetCurrency = "TRY";
+                        }
+                        var openNow = yeriIntent.OpenNow ||
+                            request.Message.Contains("şu anda açık", StringComparison.OrdinalIgnoreCase) ||
+                            request.Message.Contains("şimdi açık", StringComparison.OrdinalIgnoreCase);
+                        if (requiredFeatures.Length > 0 && productTerm is not null &&
+                            BusinessFeatures.RequestedByMessage(productTerm).Length > 0)
+                            productTerm = null;
                         var query = new YeriRecommendationQuery(
-                            categoryTerm, yeriIntent.ProductTerm, yeriIntent.CampaignOnly,
+                            categoryTerm, productTerm, yeriIntent.CampaignOnly,
                             userLat, userLng, userLat.HasValue ? maxDistanceKm : null,
-                            yeriIntent.BudgetAmount, yeriIntent.BudgetCurrency, yeriIntent.OpenNow,
+                            budgetAmount, budgetCurrency, openNow,
                             yeriIntent.NearestFirst, searchUserId, canExpand,
-                            UnverifiedCriteria: YeriFollowup.HasUnverifiedCriteria(request.Message));
+                            UnverifiedCriteria: YeriFollowup.HasUnverifiedCriteria(request.Message),
+                            RequiredFeatures: requiredFeatures);
                         var search = await _recommendationService.SearchAsync(query, HttpContext.RequestAborted);
                         var results = search.Results;
                         var message = search.UnsupportedBudgetCurrency
@@ -1003,10 +1038,22 @@ public class ChatController : ControllerBase
     private static string? ClearSearchCategoryTerm(string message)
     {
         var text = message.ToLower(new System.Globalization.CultureInfo("tr-TR"));
-        if (text.Contains("kafe")) return "kafe";
+        if (text.Contains("kafe") || text.Contains("kahve")) return "kafe";
         if (text.Contains("market")) return "market";
-        if (text.Contains("restoran")) return "restoran";
+        if (text.Contains("eczane")) return "eczane";
+        if (text.Contains("restoran") || text.Contains("yemek") || text.Contains("lokanta")) return "restoran";
         return null;
+    }
+
+    private static bool IsBusinessDiscoveryRequest(string message)
+    {
+        var text = message.Trim().ToLower(new System.Globalization.CultureInfo("tr-TR"));
+        var hasCategory = text.Contains("kafe") || text.Contains("kahve") || text.Contains("market") ||
+            text.Contains("eczane") || text.Contains("restoran") || text.Contains("lokanta") || text.Contains("yemek") ||
+            text.Contains("işletme") || text.Contains("mekân") || text.Contains("mekan") || text.Contains("yer");
+        var asksForPlace = text.Contains("öner") || text.Contains("göster") || text.Contains("bul") ||
+            text.Contains("nerede") || text.Contains("var mı");
+        return hasCategory && asksForPlace;
     }
 
     private static bool IsFartherFollowup(string message) =>

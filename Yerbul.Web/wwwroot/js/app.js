@@ -108,6 +108,11 @@ async function ensureYeriLocation(signal) {
     });
 }
 
+function campaignLocationQuery() {
+    const location = currentYeriLocation();
+    return location ? new URLSearchParams({ latitude: location.lat, longitude: location.lng }) : new URLSearchParams();
+}
+
 window.yerbulMapState = {
     currentBusinesses: [],
     isPlan: false,
@@ -135,11 +140,20 @@ window.renderMapMarkers = function({ focusResults = true } = {}) {
         window.mapInstance.removeLayer('plan-route-line');
         window.mapInstance.removeSource('plan-route');
     }
+    document.querySelector('[data-plan-line-note]')?.remove();
     
     const routeBusinesses = window.yerbulMapState.routeBusinesses || [];
     if (window.yerbulMapState.isPlan && routeBusinesses.length > 1) {
-        const path = routeBusinesses.filter(b => b.latitude && b.longitude).map(b => [b.longitude, b.latitude]);
+        const validStops = routeBusinesses.every(b => b.latitude != null && b.longitude != null &&
+            Number.isFinite(Number(b.latitude)) && Number.isFinite(Number(b.longitude)) &&
+            Math.abs(Number(b.latitude)) <= 90 && Math.abs(Number(b.longitude)) <= 180);
+        const path = validStops ? routeBusinesses.map(b => [Number(b.longitude), Number(b.latitude)]) : [];
         if (path.length > 1) {
+            const note = document.createElement('div');
+            note.dataset.planLineNote = '';
+            note.textContent = 'Durak bağlantısı; yol tarifi değildir.';
+            note.style.cssText = 'position:absolute;top:12px;left:12px;z-index:10;padding:7px 10px;border-radius:8px;background:var(--surface-primary,#fff);color:var(--text-primary,#102a43);font-size:12px;';
+            document.querySelector('.map-frame')?.appendChild(note);
             window.mapInstance.addSource('plan-route', {
                 'type': 'geojson',
                 'data': {
@@ -213,7 +227,7 @@ window.renderMapMarkers = function({ focusResults = true } = {}) {
             ${badge}
             <div class="pin-marker" style="${markerStyle}">${label}</div>
             <div class="pin-card" id="popup-${b.id}">
-                <strong data-user-content>${escapeUiHtml(b.name || '')}</strong>
+                <div class="premium-name-row"><strong data-user-content>${escapeUiHtml(b.name || '')}</strong>${window.businessPlus.publicSlot(b.id, b.isPlus)}</div>
                 <div style="font-size:12px; color:var(--muted); display:flex; gap:6px; flex-wrap: wrap;">
                     <span data-user-content>${escapeUiHtml(b.categoryName || b.category || '')}</span>
                     ${distanceStr}
@@ -221,7 +235,7 @@ window.renderMapMarkers = function({ focusResults = true } = {}) {
                 </div>
                 <div style="display:flex; gap:6px; margin-top:8px;">
                     <button class="outline-button" onclick="event.stopPropagation(); window.openBusinessDetail(${b.id});" style="flex:1; height:32px; font-size:12px; padding:6px 10px;">Detay</button>
-                    <button class="outline-button" data-map-favorite-id="${b.id}" style="flex:1; height:32px; font-size:12px; padding:6px 10px;">Kaydet</button>
+                    <button class="outline-button ${isFavorite(b.id) ? 'saved' : ''}" data-map-favorite-id="${Number(b.id)}" aria-pressed="${isFavorite(b.id)}" style="flex:1; height:32px; font-size:12px; padding:6px 10px;">${isFavorite(b.id) ? 'Kaydedildi' : 'Kaydet'}</button>
                 </div>
             </div>
         `;
@@ -259,6 +273,27 @@ window.renderMapMarkers = function({ focusResults = true } = {}) {
 
 const app = document.getElementById("app");
 const AUTH_KEY = "yerbul:isAuthenticated";
+
+async function ensureAuthModules() {
+    for (const [name, file] of [
+        ['businessFavorites', 'favorites.js'],
+        ['businessPlus', 'business-plus.js']
+    ]) {
+        if (typeof window[name]?.clear === 'function') continue;
+        const existing = [...document.scripts].find(script => script.src.includes(`/js/${file}`));
+        const url = new URL(existing?.src || `/js/${file}`, window.location.origin);
+        url.searchParams.set('retry', String(Date.now()));
+        await new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = url.href;
+            script.onload = resolve;
+            script.onerror = () => reject(new Error('Uygulama bileşeni yüklenemedi. Tekrar deneyin.'));
+            document.head.appendChild(script);
+        });
+        if (typeof window[name]?.clear !== 'function')
+            throw new Error('Uygulama bileşeni yüklenemedi. Tekrar deneyin.');
+    }
+}
 
 function uiText(key, fallback, params) {
     const translated = window.yerbulI18n?.t(key, params);
@@ -354,6 +389,51 @@ async function apiCall(url, options = {}, isJson = true) {
     return await fetch(url, opts);
 }
 
+// Phase 1 (Phase 0.3 + Phase 1): generic HTTP-status handler. Keeps existing
+// callers that read `res.ok` behavior intact; adds a helper for callers that
+// want a localized, safe message without writing their own switch each time.
+// Never claims success for a non-2xx response.
+window.getApiErrorMessage = async function(response) {
+    const i18n = window.yerbulI18n;
+    const tr = (key, fallback) => (i18n?.t?.(key) && i18n.t(key) !== key) ? i18n.t(key) : fallback;
+    try {
+        const ct = response.headers.get('Content-Type') || '';
+        if (ct.includes('application/json')) {
+            const body = await response.clone().json();
+            if (body?.message) return body.message;
+        }
+    } catch (_) { /* fall through */ }
+    switch (response.status) {
+        case 401: return tr('auth.errors.unauthorized', 'Oturumun geçersiz. Lütfen tekrar giriş yap.');
+        case 403: return tr('auth.errors.forbidden',    'Bu işlem için yetkin yok.');
+        case 404: return tr('auth.errors.notFound',     'İstenen kayıt bulunamadı.');
+        case 429: return tr('auth.errors.rateLimited',  'Çok fazla istek gönderildi. Lütfen biraz sonra tekrar deneyin.');
+        case 500:
+        case 502:
+        case 503:
+        case 504: return tr('auth.errors.serverError', 'Sunucu hatası. Lütfen biraz sonra tekrar dene.');
+        default:  return tr('auth.errors.unexpected',  'Beklenmeyen bir yanıt alındı.');
+    }
+};
+
+// Callers can wrap network work with this helper to keep UI messages
+// localized and avoid false success notifications.
+window.safeApiCall = async function(url, options = {}, isJson = true) {
+    try {
+        const response = await apiCall(url, options, isJson);
+        if (!response.ok) {
+            const message = await window.getApiErrorMessage(response);
+            return { ok: false, status: response.status, message, response };
+        }
+        return { ok: true, status: response.status, response };
+    } catch (err) {
+        const i18n = window.yerbulI18n;
+        const message = (i18n?.t && i18n.t('auth.errors.network') !== 'auth.errors.network')
+            ? i18n.t('auth.errors.network') : 'Bağlantı hatası. Ağı kontrol edip tekrar dene.';
+        return { ok: false, status: 0, message, error: err };
+    }
+};
+
 const fallbackLocations = [
     { id: 1, name: "İstanbul", districts: ["Kadıköy", "Beşiktaş", "Şişli", "Üsküdar", "Bakırköy"] },
     { id: 2, name: "Ankara", districts: ["Çankaya", "Yenimahalle", "Keçiören", "Mamak", "Etimesgut"] },
@@ -375,6 +455,8 @@ async function logout() {
     }
     localStorage.removeItem(AUTH_KEY);
     try { localStorage.removeItem("yerbul:token"); } catch (_) {}
+    window.businessFavorites?.clear?.();
+    window.businessPlus?.clear?.();
     window.profileCache = null;
     window.businessCache = null;
     window.location.href = '/';
@@ -392,26 +474,30 @@ function isAuthenticated() {
 }
 
 function getFavorites() {
-    try { return JSON.parse(localStorage.getItem("yerbul:favorites")) || []; } catch { return []; }
+    return window.businessFavorites.get();
 }
 function isFavorite(id) {
-    return getFavorites().some(f => f.id === id);
+    return window.businessFavorites.has(id);
 }
-window.toggleFavoriteAction = function(btn, id, name, categoryId, rating, coverImagePath, openTime, address) {
-    let favs = getFavorites();
-    const isFav = favs.some(f => f.id === id);
-    if (isFav) {
-        favs = favs.filter(f => f.id !== id);
-        btn.innerHTML = icons.heart + ' Kaydet';
-        btn.style.color = '';
-        btn.classList.remove('saved');
-    } else {
-        favs.push({id, name, categoryId, rating, coverImagePath, openTime, address});
-        btn.innerHTML = icons.heartFilled + ' Kaydedildi';
-        btn.style.color = '#ef4444';
-        btn.classList.add('saved');
+window.toggleFavoriteAction = async function(btn, id) {
+    if (!isAuthenticated()) { openYeriLoginModal(); return; }
+    const save = !isFavorite(id);
+    btn.disabled = true;
+    try {
+        await window.businessFavorites.set(id, save);
+        const controls = document.querySelectorAll(`[data-favorite-id="${Number(id)}"], [data-yeri-favorite-id="${Number(id)}"], [data-map-favorite-id="${Number(id)}"]`);
+        const targets = controls.length ? controls : [btn];
+        targets.forEach(control => {
+            control.innerHTML = (save ? icons.heartFilled : icons.heart) + ' ' + (save ? uiSource('Kaydedildi') : uiSource('Kaydet'));
+            control.style.color = save ? '#ef4444' : '';
+            control.classList.toggle('saved', save);
+            control.setAttribute('aria-pressed', String(save));
+        });
+    } catch (error) {
+        showToast(error.message, 'error');
+    } finally {
+        btn.disabled = false;
     }
-    localStorage.setItem("yerbul:favorites", JSON.stringify(favs));
 }
 
 window.recordVisit = async function(businessId, btn) {
@@ -479,7 +565,7 @@ window.recordBusinessVisit = function(businessId) {
 };
 
 function brand(className = "brand") {
-    return `<a href="/" class="${className}"><span class="brand-mark">${icons.pin}</span><span>Yerbul<span class="go">Go</span></span></a>`;
+    return `<a href="/" class="${className}" aria-label="YerBulGo"><img class="brand-logo brand-logo-light" src="/assets/yerbulgo-wordmark-light.png" alt="" aria-hidden="true"><img class="brand-logo brand-logo-dark" src="/assets/yerbulgo-wordmark-dark.png" alt="" aria-hidden="true"></a>`;
 }
 
 // ==========================================
@@ -686,7 +772,7 @@ function topbar() {
                     </button>
                 </div>
             </div>
-            ${authenticated ? `<button class="profile-btn" id="logoutBtn">${userAvatar} ${topbarText('topbar.signOut', 'Çıkış Yap')}</button>` : `<a class="primary-button" href="/auth">${topbarText('topbar.signIn', 'Giriş Yap')}</a>`}
+            ${authenticated ? `<button class="profile-btn" id="logoutBtn" aria-label="${escapeUiHtml(uiText('topbar.signOut', 'Çıkış Yap'))}" data-i18n-aria-label="topbar.signOut"><span class="premium-avatar-row">${userAvatar}${window.businessPlus.ownerSlot(true)}</span> ${topbarText('topbar.signOut', 'Çıkış Yap')}</button>` : `<a class="primary-button" href="/auth">${topbarText('topbar.signIn', 'Giriş Yap')}</a>`}
         </div>
     </header>`;
 }
@@ -767,6 +853,12 @@ function bottomNav(active = "home", accountType = "individual") {
 function applyMapCategoryResults() {
     const state = window.yerbulMapState;
     if (!state.categoryBusinesses) return;
+    const currentById = new Map(state.categoryBusinesses.map(b => [String(b.id), b]));
+    // Keep selected and planned businesses current when their public row changes.
+    state.routeBusinesses = (state.routeBusinesses || []).map(b => currentById.get(String(b.id)) || b);
+    if (state.focusedBusiness) {
+        state.focusedBusiness = currentById.get(String(state.focusedBusiness.id)) || state.focusedBusiness;
+    }
     // Location sets the viewport only; category selection controls the business list.
     state.currentBusinesses = state.categoryBusinesses;
     window.renderMapMarkers({ focusResults: false });
@@ -840,16 +932,21 @@ window.loadMapCategory = async function(categoryId) {
 
 // An approved business can become visible while the home map remains open.
 let lastMapRefreshAt = 0;
+let mapRefreshPromise = null;
+const mapSyncIntervalMs = Math.max(5000,
+    Number(document.querySelector('meta[name="map-sync-interval-ms"]')?.content) || 15000);
 function refreshVisibleHomeMap() {
     const map = window.mapInstance;
     if (document.hidden || !map || document.getElementById('yerbul-map') !== map.getContainer()) return;
     const now = Date.now();
-    if (now - lastMapRefreshAt < 2000) return;
+    if (mapRefreshPromise || now - lastMapRefreshAt < 2000) return;
     lastMapRefreshAt = now;
-    window.loadMapCategory(window.yerbulMapState.activeCategoryId || 'all');
+    mapRefreshPromise = Promise.resolve(window.loadMapCategory(window.yerbulMapState.activeCategoryId || 'all'))
+        .finally(() => { mapRefreshPromise = null; });
 }
 window.addEventListener('focus', refreshVisibleHomeMap);
 document.addEventListener('visibilitychange', refreshVisibleHomeMap);
+window.setInterval(refreshVisibleHomeMap, mapSyncIntervalMs);
 
 window.handleMapFilterClick = function(btn, categoryId) {
     // UI Update
@@ -1232,6 +1329,8 @@ async function renderHome(active = "home") {
                 // Session expired or invalid - reset auth state
                 localStorage.removeItem(AUTH_KEY);
                 localStorage.removeItem("yerbul:token");
+                window.businessFavorites?.clear?.();
+                window.businessPlus?.clear?.();
                 window.profileCache = null;
             } else if (meRes.ok) {
                 profileData = await meRes.json();
@@ -1241,6 +1340,8 @@ async function renderHome(active = "home") {
                 }
                 window.profileCache = window.profileCache || {};
                 window.profileCache.profileData = profileData;
+                window.businessPlus.identify(profileData);
+                try { await window.businessPlus.refresh(); } catch (_) {}
                 if (profileData.preferences) {
                     try {
                         const prefs = typeof profileData.preferences === 'string' ? JSON.parse(profileData.preferences) : profileData.preferences;
@@ -1454,8 +1555,8 @@ async function renderHome(active = "home") {
                                 </div>
                                 <div>
                                     <div style="font-size: 13px; color: #0f766e; font-weight: 500; margin-bottom: 2px;">Toplam Görüntülenme</div>
-                                    <div style="font-size: 24px; font-weight: 700; color: var(--text); line-height: 1;">—</div>
-                                    <div style="font-size: 12px; color: #0f766e; opacity: 0.8; margin-top: 2px;">Henüz veri yok</div>
+                                    <div id="dashboard-profile-views" style="font-size: 24px; font-weight: 700; color: var(--text); line-height: 1;">—</div>
+                                    <div id="dashboard-profile-views-recent" style="font-size: 12px; color: #0f766e; opacity: 0.8; margin-top: 2px;">Henüz veri yok</div>
                                 </div>
                             </div>
 
@@ -1483,7 +1584,7 @@ async function renderHome(active = "home") {
                                         <div style="width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; background: #dbeafe; border-radius: 4px;">${icons.heart || icons.star || ''}</div> 
                                         <span style="font-size: 12px; font-weight: 500;">Kaydedilme</span>
                                     </div>
-                                    <div style="font-size: 20px; font-weight: 700; color: var(--text);">—</div>
+                                    <div id="dashboard-saved-count" style="font-size: 20px; font-weight: 700; color: var(--text);">—</div>
                                 </div>
                                 <div style="padding: 12px; background: #fff1f2; border-radius: 12px; border: 1px solid #ffe4e6;">
                                     <div style="display: flex; align-items: center; gap: 6px; color: #be123c; margin-bottom: 6px;">
@@ -1519,6 +1620,21 @@ async function renderHome(active = "home") {
                         label.textContent = `${Number(data.followerCount) || 0} takipçi`;
                         label.hidden = false;
                     }
+                }).catch(() => {});
+            fetch('/api/businesses/me/saved-count', { cache: 'no-store', credentials: 'same-origin', headers: getAuthHeaders() })
+                .then(res => res.ok ? res.json() : null)
+                .then(data => {
+                    const label = document.getElementById('dashboard-saved-count');
+                    if (label && data) label.textContent = String(Number(data.savedCount) || 0);
+                }).catch(() => {});
+            fetch('/api/businesses/me/view-stats', { cache: 'no-store', credentials: 'same-origin', headers: getAuthHeaders() })
+                .then(res => res.ok ? res.json() : null)
+                .then(data => {
+                    if (!data) return;
+                    const total = document.getElementById('dashboard-profile-views');
+                    const recent = document.getElementById('dashboard-profile-views-recent');
+                    if (total) total.textContent = String(Number(data.totalViews) || 0);
+                    if (recent) recent.textContent = `${Number(data.last24Hours) || 0} son 24 saatte`;
                 }).catch(() => {});
         }
     } else {
@@ -2448,11 +2564,18 @@ function bindLoginButtons() {
 
                 const authResult = await response.json();
                 localStorage.removeItem("yerbul:token");
-                localStorage.setItem(AUTH_KEY, "true");
                 if (authResult.redirectUrl === "/admin") {
+                    localStorage.setItem(AUTH_KEY, "true");
                     window.location.assign("/admin");
                     return;
                 }
+                await ensureAuthModules();
+                localStorage.setItem(AUTH_KEY, "true");
+                window.businessFavorites.clear();
+                window.businessPlus.clear();
+                window.profileCache = null;
+                window.businessCache = null;
+                try { await window.businessFavorites.load(); } catch (_) {}
                 window.history.pushState({}, "", "/");
                 renderHome("home");
                 if (authResult.locationWarning) alert(uiSource(authResult.locationWarning));
@@ -2699,6 +2822,15 @@ function bindGlobalActions() {
                 window.yeriChatState.radiusContextToken = data.searchContextToken || null;
                 window.yeriChatState.nextRadiusKm = Number.isFinite(Number(data.nextRadiusKm)) && data.nextRadiusKm != null
                     ? Number(data.nextRadiusKm) : null;
+                if (data.action === 'favorite' && data.businessId) {
+                    if (!isAuthenticated()) data.message = uiSource('Kaydetmek için giriş yapın.');
+                    else {
+                        try {
+                            if (!isFavorite(data.businessId)) await window.businessFavorites.set(data.businessId, true);
+                            data.message = uiSource('İşletme kaydedildi.');
+                        } catch (_) { data.message = uiSource('İşletme kaydedilemedi.'); }
+                    }
+                }
                 
                 let html = `<span data-user-content>${escapeUiHtml(data.message || "").replace(/\n/g, "<br>")}</span>`;
                 
@@ -2741,6 +2873,8 @@ function bindGlobalActions() {
                                     ${b.hasCampaign && b.campaignTitle ? `<div style="font-size:12px; color:var(--muted);">${icons.spark} <span>${escapeUiHtml(uiSource("Kampanya:"))}</span> <span data-user-content>${escapeUiHtml(b.campaignTitle)}</span>${formatRecordedPrice(campaignPrice)}</div>` : ''}
                                     ${b.recommendationReason ? `<div style="font-size:12px; color:var(--blue); font-style:italic; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.3;">"${escapeUiHtml(b.recommendationReason)}"</div>` : ''}
                                     ${renderYeriScore(b.scoreBreakdown)}
+                                    ${Array.isArray(b.matchedFeatures) && b.matchedFeatures.length ? window.businessFeatures.badges(
+                                        Object.fromEntries(b.matchedFeatures.filter(key => window.businessFeatures.keys.includes(key)).map(key => [key, true]))) : ''}
                                 </div>
                             </div>
                             <div style="margin-top:10px; display:flex; flex-wrap:wrap; gap:6px;">
@@ -2750,7 +2884,7 @@ function bindGlobalActions() {
                                 <button class="outline-button" onclick="window.openBusinessDetail(${b.id});" style="flex:1; height:32px; padding:0 8px; font-size:12px;">
                                     Detay
                                 </button>
-                                <button class="outline-button ${isFav ? 'saved' : ''}" data-yeri-favorite-id="${b.id}" style="height:32px; padding:0 10px; color:${favColor};">
+                                <button class="outline-button ${isFav ? 'saved' : ''}" data-yeri-favorite-id="${Number(b.id)}" aria-pressed="${isFav}" style="height:32px; padding:0 10px; color:${favColor};">
                                     ${favIcon}
                                 </button>
                             </div>
@@ -2895,15 +3029,7 @@ function bindGlobalActions() {
                         window.openBusinessDetail(data.businessId);
                     }, 500);
                 } else if (data.action === "favorite" && data.businessId) {
-                    setTimeout(() => {
-                        if (!isFavorite(data.businessId)) {
-                            const business = data.business;
-                            if (!business) return;
-                            const favs = getFavorites();
-                            favs.push(business);
-                            localStorage.setItem('yerbul:favorites', JSON.stringify(favs));
-                        }
-                    }, 500);
+                    // Persistence completed before the reply was shown.
                 } else if (data.action === "show_route") {
                     if (window.yeriChatState && window.yeriChatState.currentPlan && window.yeriChatState.currentPlan.length >= 2) {
                         rememberYeriBusinesses(window.yeriChatState.currentPlan);
@@ -2937,6 +3063,24 @@ function bindGlobalActions() {
 
                 const wasNearBottom = (chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight) <= 120;
                 aiMsg.querySelector(".msg-content").innerHTML = `${html}<span class="msg-time">${time}</span>`;
+                const recommendationIds = new Set([
+                    ...(Array.isArray(data.results) ? data.results : []),
+                    ...(Array.isArray(data.alternatives) ? data.alternatives : []),
+                    ...(data.winner ? [data.winner] : [])
+                ].map(item => Number(item.id)).filter(Number.isSafeInteger));
+                aiMsg.querySelectorAll('[data-card-id]').forEach(card => {
+                    const businessId = Number(card.dataset.cardId);
+                    if (!recommendationIds.has(businessId) || card.querySelector('[data-yeri-favorite-id], [data-favorite-id]')) return;
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = `outline-button${isFavorite(businessId) ? ' saved' : ''}`;
+                    button.dataset.yeriFavoriteId = String(businessId);
+                    button.setAttribute('aria-pressed', String(isFavorite(businessId)));
+                    button.textContent = isFavorite(businessId) ? uiSource('Kaydedildi') : uiSource('Kaydet');
+                    button.style.margin = '6px 10px';
+                    button.addEventListener('click', () => window.toggleFavoriteAction(button, businessId));
+                    card.append(button);
+                });
                 aiMsg.querySelector('[data-yeri-retry-location]')?.addEventListener('click', () => {
                     input.value = message;
                     searchForm.dispatchEvent(new Event('submit', { cancelable: true }));
@@ -2961,8 +3105,7 @@ function bindGlobalActions() {
                             business.coverImagePath || "", business.openTime || null, business.address || null));
                     });
                 }
-                
-                // Replaced inline hover logic because it's handled by bindHoverEffects internally.
+                bindHoverEffects();
                 if (wasNearBottom) {
                     requestAnimationFrame(() => {
                         chatScroll.scrollTop = chatScroll.scrollHeight;
@@ -3005,8 +3148,8 @@ function bindGlobalActions() {
     const logout = document.querySelector("[data-logout]");
     if (logout) {
         logout.addEventListener("click", () => {
-            localStorage.removeItem(AUTH_KEY);
-            renderHome("home");
+            window.businessFavorites?.clear?.();
+            window.logout();
         });
     }
 
@@ -3137,7 +3280,7 @@ document.addEventListener('click', (event) => {
 });
 
 window.highlightBusinessPin = function(id) {
-    const cards = document.querySelectorAll(".result-card, .plan-card, .recommendation-card");
+    const cards = document.querySelectorAll(".result-card, .plan-card, .recommendation-card, .compare-card");
     const pins = document.querySelectorAll(".pin");
     const mapMascot = document.querySelector(".map-mascot");
     const mapFrame = document.querySelector(".map-frame");
@@ -3235,14 +3378,29 @@ window.highlightBusinessPin = function(id) {
 };
 
 function bindHoverEffects() {
-    const cards = document.querySelectorAll(".result-card, .plan-card, .recommendation-card");
+    const cards = document.querySelectorAll(".result-card, .plan-card, .recommendation-card, .compare-card");
     const pins = document.querySelectorAll(".pin");
 
     cards.forEach(card => {
+        if (card.dataset.yeriHoverBound === 'true') return;
+        card.dataset.yeriHoverBound = 'true';
         card.addEventListener("mouseenter", () => window.highlightBusinessPin(card.dataset.id || card.dataset.cardId));
+        card.addEventListener("mouseleave", () => {
+            const id = card.dataset.id || card.dataset.cardId;
+            if (String(window.yerbulMapState.selectedBusinessId ?? '') === String(id)) return;
+            card.classList.remove('selected');
+            const pin = [...document.querySelectorAll('.pin')].find(item => item.dataset.businessId === String(id));
+            pin?.classList.remove('selected', 'hovered');
+            pin?.querySelector('.aura')?.remove();
+            const selected = [...document.querySelectorAll('.pin')].find(item =>
+                item.dataset.businessId === String(window.yerbulMapState.selectedBusinessId ?? ''));
+            selected?.classList.add('selected');
+        });
     });
     
     pins.forEach(pin => {
+        if (pin.dataset.yeriHoverBound === 'true') return;
+        pin.dataset.yeriHoverBound = 'true';
         pin.addEventListener("mouseenter", () => window.highlightBusinessPin(pin.dataset.businessId));
         pin.addEventListener("mouseleave", () => {
             if (window.yerbulMapState.selectedBusinessId !== pin.dataset.businessId) {
@@ -3336,6 +3494,32 @@ window.backFromBusinessDetail = function() {
     }
 };
 
+function businessOpenStatus(business) {
+    if (!business.openTime || !business.closeTime || !business.workingDays) return 'Çalışma saatleri belirtilmemiş';
+    const open = business.openTime.slice(0, 5);
+    const close = business.closeTime.slice(0, 5);
+    if (!/^\d\d:\d\d$/.test(open) || !/^\d\d:\d\d$/.test(close) || open >= close) return 'Açık/kapalı durumu bilinmiyor';
+    const day = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Istanbul', weekday: 'short' }).format(new Date());
+    const dayName = { Mon: 'Pzt', Tue: 'Sal', Wed: 'Çar', Thu: 'Per', Fri: 'Cum', Sat: 'Cmt', Sun: 'Paz' }[day];
+    if (!business.workingDays.split(',').map(value => value.trim()).includes(dayName)) return 'Şu an kapalı';
+    const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
+    return parts >= open && parts <= close ? 'Şu an açık' : 'Şu an kapalı';
+}
+
+function businessDetailDistance(business) {
+    const location = currentYeriLocation();
+    if (!location || business.latitude == null || business.longitude == null) return '';
+    const latitude = Number(business.latitude), longitude = Number(business.longitude);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return '';
+    const toRadians = degrees => degrees * Math.PI / 180;
+    const deltaLat = toRadians(latitude - location.lat);
+    const deltaLon = toRadians(longitude - location.lng);
+    const a = Math.sin(deltaLat / 2) ** 2 + Math.cos(toRadians(location.lat)) *
+        Math.cos(toRadians(latitude)) * Math.sin(deltaLon / 2) ** 2;
+    const km = 6371.0088 * 2 * Math.asin(Math.min(1, Math.sqrt(a)));
+    return `${km.toLocaleString(userLocale(), { maximumFractionDigits: 1 })} km kuş uçuşu`;
+}
+
 async function renderBusiness() {
     const params = new URLSearchParams(window.location.search);
     const id = parseInt(params.get("id"));
@@ -3354,6 +3538,10 @@ async function renderBusiness() {
         if (!response.ok) throw new Error("İşletme bulunamadı");
         
         const business = await response.json();
+        fetch(`/api/businesses/${id}/view`, { method: 'POST', credentials: 'same-origin', headers: getAuthHeaders() }).catch(() => {});
+        if (isAuthenticated()) {
+            try { await window.businessFavorites.load(true); } catch (_) {}
+        }
         let followInfo = null;
         try {
             const followRes = await fetch(`/api/businesses/${id}/follow`, { cache: 'no-store', credentials: 'same-origin' });
@@ -3375,13 +3563,14 @@ async function renderBusiness() {
         // Fetch campaigns for this business
         let activeCampaignHtml = '';
         let hasCampaign = false;
+        let businessCampaigns = [];
         try {
             const campRes = await fetch('/api/campaigns');
             if (campRes.ok) {
                 const allCampaigns = await campRes.json();
                 const today = new Date();
                 today.setHours(0, 0, 0, 0);
-                const businessCampaigns = allCampaigns.filter(c => {
+                businessCampaigns = allCampaigns.filter(c => {
                     const end = new Date(c.endDate);
                     end.setHours(0, 0, 0, 0);
                     return c.businessId === id && end >= today;
@@ -3396,7 +3585,9 @@ async function renderBusiness() {
                             <div style="display: flex; flex-direction: column; gap: 16px;">
                                 ${businessCampaigns.map(c => `
                                     <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px;">
+                                        ${c.imageUrl ? `<img src="${safeCampaignImageUrl(c.imageUrl)}" alt="" style="width:84px;height:70px;object-fit:cover;border-radius:8px;">` : ''}
                                         <div>
+                                            ${c.discountLabel ? `<span class="campaign-badge" style="position:static;display:inline-block;margin-bottom:6px;">${campaignText(c.discountLabel)}</span>` : ''}
                                             <h4 data-user-content style="margin: 0 0 4px 0; font-size: 16px; color: var(--text);">${campaignText(c.title)}</h4>
                                             <p data-user-content style="margin: 0 0 8px 0; font-size: 13px; color: var(--muted);">${campaignText(c.description)}</p>
                                             <span style="font-size: 12px; font-weight: 500; color: #ea580c; display: inline-flex; align-items: center; gap: 4px;">
@@ -3404,7 +3595,7 @@ async function renderBusiness() {
                                                 <span data-user-remaining="${escapeUiHtml(c.endDate)}">${getRemainingTimeText(c.endDate)}</span>
                                             </span>
                                         </div>
-                                        <button class="primary-button outline" onclick="document.querySelector('.campaigns-link').click(); setTimeout(() => document.querySelector('[data-campaign-id=\\'${Number(c.id)}\\']').click(), 500);" style="white-space: nowrap; font-size: 13px; padding: 6px 12px; border-color: #fdba74; color: #ea580c;">Kampanyayı Gör</button>
+                                        <button class="primary-button outline" data-business-campaign-id="${Number(c.id)}" style="white-space: nowrap; font-size: 13px; padding: 6px 12px; border-color: #fdba74; color: #ea580c;">Kampanyayı Gör</button>
                                     </div>
                                 `).join('')}
                             </div>
@@ -3416,6 +3607,21 @@ async function renderBusiness() {
             console.error('Failed to fetch campaigns', e);
         }
 
+        let menuHtml = '<p>Menü bilgisi yüklenemedi.</p>';
+        try {
+            const menuResponse = await fetch(`/api/businesses/${id}/menu`);
+            if (menuResponse.ok) {
+                const menu = await menuResponse.json();
+                menuHtml = menu.categories?.length ? menu.categories.map(category => `
+                    <section><h3>${escapeUiHtml(category.name)}</h3>
+                    ${category.items.length ? category.items.map(item => `<div class="business-menu-item">
+                        ${item.imageUrl ? `<img src="${safeCampaignImageUrl(item.imageUrl)}" alt="${escapeUiHtml(item.name)}" loading="lazy" style="width:48px;height:48px;object-fit:cover;border-radius:8px;flex-shrink:0;">` : ''}
+                        <span><strong>${escapeUiHtml(item.name)}</strong>${item.description ? `<small>${escapeUiHtml(item.description)}</small>` : ''}</span>
+                        <b>${item.price == null ? 'Fiyat belirtilmemiş' : `${formatMenuPrice(item.price)} ₺`}</b></div>`).join('') : '<p>Ürün bulunmuyor.</p>'}
+                    </section>`).join('') : '<p>Henüz aktif menü ürünü yok.</p>';
+            }
+        } catch (_) {}
+
         const rawRating = business.rating;
         const parsedRating = rawRating == null || rawRating === '' ? NaN : Number(rawRating);
         const ratingNum = Number.isFinite(parsedRating) && parsedRating > 0 && parsedRating <= 10
@@ -3426,9 +3632,11 @@ async function renderBusiness() {
         const favText = isFav ? 'Kaydedildi' : 'Kaydet';
         const favColor = isFav ? '#ef4444' : '';
 
-        const bizNameSafe = (business.name || '').replace(/'/g, "\\'");
-        const bizImgSafe = (imageUrl || '').replace(/'/g, "\\'");
-        const bizAddrSafe = (business.address || '').replace(/'/g, "\\'");
+        const detailDistance = businessDetailDistance(business);
+        const safeImageUrl = safeCampaignImageUrl(imageUrl);
+        const hasMapPoint = business.latitude != null && business.longitude != null &&
+            Number.isFinite(Number(business.latitude)) && Number.isFinite(Number(business.longitude)) &&
+            Math.abs(Number(business.latitude)) <= 90 && Math.abs(Number(business.longitude)) <= 180;
 
         if (window.location.href !== detailUrl) return;
         app.innerHTML = `<div class="app-shell">
@@ -3439,36 +3647,39 @@ async function renderBusiness() {
                     
                     <div style="background: var(--surface-primary); border-radius: 20px; overflow: hidden; box-shadow: 0 4px 20px rgba(0,0,0,0.06); margin-bottom: 24px;">
                         <!-- Minimal Hero Image -->
-                        <div style="width: 100%; height: 200px; background-image: url('${imageUrl}'); background-size: cover; background-position: center; position: relative;">
+                        <div style="width: 100%; height: 200px; background-image: url('${safeImageUrl}'); background-size: cover; background-position: center; position: relative;">
                             <div style="position: absolute; top: 16px; left: 16px; background: rgba(255,255,255,0.9); backdrop-filter: blur(4px); padding: 6px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--blue); display: flex; align-items: center; gap: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);">
                                 ${icons.grid} ${categoryName}
                             </div>
                         </div>
                         
                         <div style="padding: 24px;">
-                            <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px;">
+                            <div class="business-detail-heading-row" style="display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px;">
                                 <div>
-                                    <h1 data-user-content style="margin: 0 0 8px 0; font-size: 24px; color: var(--text);">${business.name}</h1>
+                                    ${business.logoPath ? `<img src="${safeCampaignImageUrl(business.logoPath)}" alt="" style="width:44px;height:44px;object-fit:contain;float:left;margin-right:10px;border-radius:8px;">` : ''}
+                                    <div class="premium-name-row"><h1 data-user-content style="margin: 0; font-size: 24px; color: var(--text);">${escapeUiHtml(business.name)}</h1>${window.businessPlus.publicSlot(business.id, business.isPlus)}</div>
                                     ${followInfo ? `<div class="follow-count" data-follow-count="${business.id}">${Number(followInfo.followerCount) || 0} takipçi</div>` : ''}
                                     <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--muted);">
                                         ${hasCampaign ? `<span class="business-detail-promo" style="display: flex; align-items: center; gap: 4px; background: #fff7ed; padding: 4px 8px; border-radius: 6px; font-weight: 500; color: #ea580c;">${icons.ticket} Kampanyalı</span>` : ''}
                                     </div>
                                 </div>
-                                <div style="text-align: center; background: var(--surface-secondary); padding: 8px 16px; border-radius: 12px; border: 1px solid var(--border-primary); flex-shrink: 0;">
+                                <div class="business-detail-rating" style="text-align: center; background: var(--surface-secondary); padding: 8px 16px; border-radius: 12px; border: 1px solid var(--border-primary); flex-shrink: 0;">
                                     <span style="display: block; font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase;">${escapeUiHtml(uiSource("İşletme puanı"))}</span>
-                                    <strong style="font-size: ${ratingNum == null ? 13 : 20}px; color: var(--accent-primary);">${ratingNum == null ? escapeUiHtml(uiSource("Henüz puan yok")) : ratingNum.toFixed(1)}</strong>
+                                    <strong style="font-size: ${ratingNum == null ? 13 : 20}px; color: var(--accent-primary);">${ratingNum == null ? escapeUiHtml(uiSource("Henüz yeterli değerlendirme yok")) : ratingNum.toFixed(1)}</strong>
                                 </div>
                             </div>
 
                             ${business.address ? `<div style="display: flex; align-items: flex-start; gap: 8px; color: var(--text-secondary); font-size: 14px; margin-bottom: 12px;">
                                 <div style="color: var(--muted); margin-top: 2px;">${icons.pin}</div>
-                                <span data-user-content style="line-height: 1.5;">${business.address}</span>
+                                <span data-user-content style="line-height: 1.5;">${escapeUiHtml(business.address)}</span>
                             </div>` : ''}
+                            ${detailDistance ? `<p>${icons.target} ${escapeUiHtml(detailDistance)}</p>` : ''}
 
-                            ${business.openTime && business.closeTime ? `<div style="display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 14px; margin-bottom: 16px;">
+                            <div style="display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 14px; margin-bottom: 16px;">
                                 <div style="color: var(--green);">${icons.check}</div>
-                                <span>Şu an açık <span style="color: var(--muted);">(${business.openTime.substring(0,5)} - ${business.closeTime.substring(0,5)})</span></span>
-                            </div>` : ''}
+                                <span>${escapeUiHtml(businessOpenStatus(business))} ${business.openTime && business.closeTime ? `<span style="color: var(--muted);">(${business.openTime.substring(0,5)} - ${business.closeTime.substring(0,5)})</span>` : ''}</span>
+                            </div>
+                            ${window.businessFeatures.badges(business.amenities)}
 
                             <!-- Action Bar -->
                             <div style="display: flex; gap: 12px; margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--line); flex-wrap: wrap;">
@@ -3477,12 +3688,14 @@ async function renderBusiness() {
                                     ${icons.check} Buraya gittim
                                 </button>
                                 
-                                <button class="primary-button" onclick="focusBusinessOnMap(${business.id})" style="flex: 1; min-width: 140px; display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 14px; padding: 10px;">
+                                ${hasMapPoint ? `<button class="primary-button" onclick="focusBusinessOnMap(${Number(business.id)})" style="flex: 1; min-width: 140px; display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 14px; padding: 10px;">
                                     ${icons.target} Haritada Göster
-                                </button>
-                                <button class="outline-button ${isFav ? 'saved' : ''}" onclick="window.toggleFavoriteAction(this, ${business.id}, '${bizNameSafe}', ${business.categoryId}, ${ratingNum}, '${bizImgSafe}', '${business.openTime || ''}', '${bizAddrSafe}')" style="flex: 1; min-width: 140px; display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 14px; padding: 10px; color: ${favColor};">
+                                </button>` : ''}
+                                <button class="outline-button ${isFav ? 'saved' : ''}" data-favorite-id="${Number(business.id)}" aria-pressed="${isFav}" onclick="window.toggleFavoriteAction(this, ${Number(business.id)})" style="flex: 1; min-width: 140px; display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 14px; padding: 10px; color: ${favColor};">
                                     ${favIcon} ${favText}
                                 </button>
+                                <button class="outline-button" onclick="window.savedRoutes.openWithBusiness(${Number(business.id)})" style="flex:1;min-width:140px;padding:10px;">Rotaya Ekle</button>
+                                ${hasMapPoint ? `<a class="outline-button" href="https://www.google.com/maps/dir/?api=1&destination=${Number(business.latitude)},${Number(business.longitude)}" target="_blank" rel="noopener noreferrer" style="flex:1;min-width:140px;padding:10px;text-align:center;">Yol Tarifi</a>` : ''}
                                 ${business.phone ? `
                                 <button class="outline-button business-detail-call" onclick="window.location.href='tel:${business.phone}'" style="flex: 1; min-width: 100px; display: flex; justify-content: center; align-items: center; gap: 8px; font-size: 14px; padding: 10px; background: #f0fdf4; border-color: #bbf7d0; color: #16a34a;">
                                     ${icons.phone} Ara
@@ -3492,11 +3705,14 @@ async function renderBusiness() {
                     </div>
 
                     ${activeCampaignHtml}
+                    <section class="panel business-detail-menu" style="background:var(--surface-primary);padding:24px;border-radius:16px;margin-top:24px;">
+                        <h2>Menü</h2>${menuHtml}
+                    </section>
 
                     ${business.description ? `
                     <div class="panel" style="background: var(--surface-primary); padding: 24px; border-radius: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.03); margin-top: 24px;">
                         <h2 style="font-size: 18px; margin: 0 0 12px 0; color: var(--primary-dark);">Hakkında</h2>
-                        <p data-user-content style="color: var(--text); line-height: 1.6; margin: 0; font-size: 15px;">${business.description}</p>
+                        <p data-user-content style="color: var(--text); line-height: 1.6; margin: 0; font-size: 15px;">${escapeUiHtml(business.description)}</p>
                     </div>` : ''}
                     
                 </div>
@@ -3504,6 +3720,10 @@ async function renderBusiness() {
             ${isAuthenticated() ? yeriMascot() : ""}
             ${bottomNav(detailSource?.active || '')}
         </div>`;
+        app.querySelectorAll('[data-business-campaign-id]').forEach(button => button.addEventListener('click', () => {
+            const campaign = businessCampaigns.find(item => item.id === Number(button.dataset.businessCampaignId));
+            if (campaign) showCampaignDetail(campaign);
+        }));
         bindGlobalActions();
     } catch (error) {
         if (window.location.href !== detailUrl) return;
@@ -3512,11 +3732,11 @@ async function renderBusiness() {
 }
 
 
-window.removeFavorite = function(id) {
-    let favs = getFavorites();
-    favs = favs.filter(f => f.id !== id);
-    localStorage.setItem("yerbul:favorites", JSON.stringify(favs));
-    renderProfile();
+window.removeFavorite = async function(id) {
+    try {
+        await window.businessFavorites.set(id, false);
+        await renderProfile();
+    } catch (error) { showToast(error.message, 'error'); }
 };
 
 window.profileCache = window.profileCache || { profileData: null, preferences: {}, favListHtml: '' };
@@ -3524,6 +3744,8 @@ window.profileCache = window.profileCache || { profileData: null, preferences: {
 async function renderProfile() {
     window.activeProfileSection = window.activeProfileSection || 'profile-info';
     window.isSavedExpanded = window.isSavedExpanded || false;
+    let favoriteLoadError = null;
+    try { await window.businessFavorites.load(true); } catch (error) { favoriteLoadError = error.message; }
     
     const favs = getFavorites();
     const categoryMap = {1: 'Restoran', 2: 'Kafe', 7: 'Market', 8: 'Eczane'};
@@ -3535,15 +3757,15 @@ async function renderProfile() {
         favListHtml = favs.map(f => {
             const catName = categoryMap[f.categoryId] || 'İşletme';
             let imageUrl = f.coverImagePath;
-            if (imageUrl && !imageUrl.startsWith('http')) imageUrl = 'http://localhost:5000' + imageUrl;
+            imageUrl = safeCampaignImageUrl(imageUrl);
             
             return `
             <div class="favorite-item" style="border: 1px solid var(--border-primary); border-radius: 12px; overflow: hidden; background: var(--surface-primary); margin-bottom: 16px;">
                 <div style="display: flex; cursor: pointer;" onclick="window.openBusinessDetail(${f.id});">
-                    <img src="${imageUrl || 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=500&q=80'}" style="width: 120px; height: 120px; object-fit: cover;">
+                    ${imageUrl ? `<img src="${imageUrl}" alt="" style="width: 120px; height: 120px; object-fit: cover;">` : `<span aria-hidden="true" style="width:120px;height:120px;display:grid;place-items:center;background:var(--surface-secondary);">${icons.building}</span>`}
                     <div style="padding: 12px; display: flex; flex-direction: column; justify-content: center;">
-                        <span style="font-size: 11px; font-weight: 600; color: #f59e0b; text-transform: uppercase; letter-spacing: 0.5px;">${catName}</span>
-                        <h3 style="margin: 4px 0 8px 0; font-size: 16px; color: var(--text-primary);">${f.name}</h3>
+                        <span style="font-size: 11px; font-weight: 600; color: #f59e0b; text-transform: uppercase; letter-spacing: 0.5px;">${escapeUiHtml(catName)}</span>
+                        <h3 style="margin: 4px 0 8px 0; font-size: 16px; color: var(--text-primary);">${escapeUiHtml(f.name)}</h3>
                     </div>
                 </div>
                 <div class="favorite-item-footer" style="padding: 12px; background: var(--surface-secondary); border-top: 1px solid var(--border-primary); display: flex; gap: 8px;">
@@ -3574,6 +3796,7 @@ async function renderProfile() {
             if (res.status === 401) {
                 localStorage.removeItem(AUTH_KEY);
                 try { localStorage.removeItem("yerbul:token"); } catch (_) {}
+                window.businessPlus?.clear?.();
                 window.profileCache = null;
                 window.location.href = '/auth';
                 return;
@@ -3581,7 +3804,9 @@ async function renderProfile() {
             if (res.ok) {
                 const profileData = await res.json();
                 window.profileCache.profileData = profileData;
-                if (profileData.accountType !== 'individual' && window.activeProfileSection === 'following') {
+                window.businessPlus.identify(profileData);
+                try { await window.businessPlus.refresh(); } catch (_) {}
+                if (profileData.accountType !== 'individual' && ['following', 'user-premium'].includes(window.activeProfileSection)) {
                     window.activeProfileSection = 'profile-info';
                 }
                 if (profileData.preferences) {
@@ -3628,8 +3853,8 @@ async function renderProfile() {
         sidebar.innerHTML = `
             <div style="display: flex; align-items: center; gap: 16px; margin-bottom: 32px; padding: 0 8px;">
                 ${avatarHtml}
-                <div>
-                    <h2 data-user-content style="font-size: 18px; margin: 0 0 4px 0; color: var(--text-primary); font-weight: 700;">${pData.fullName || uiSource('Kullanıcı')}</h2>
+                <div style="min-width:0;">
+                    <div class="premium-name-row"><h2 data-user-content style="font-size: 18px; margin: 0; color: var(--text-primary); font-weight: 700;">${pData.fullName || uiSource('Kullanıcı')}</h2>${window.businessPlus.ownerSlot(true)}</div>
                     <p style="font-size: 13px; color: var(--text-muted); margin: 0;">${pData.accountType === 'business' ? 'Kurumsal' : 'Bireysel'} Hesap</p>
                 </div>
             </div>
@@ -3644,6 +3869,7 @@ async function renderProfile() {
                     Tercihlerim
                 </button>
                 ${pData.accountType === 'individual' ? `<button class="profile-menu-btn ${active === 'following' ? 'active' : ''}" onclick="window.setProfileSection('following')">${icons.building} Takip Ettiklerim</button>` : ''}
+                ${pData.accountType === 'individual' ? `<button class="profile-menu-btn ${active === 'user-premium' ? 'active' : ''}" onclick="window.setProfileSection('user-premium')">${icons.star || icons.check} <span data-i18n="premium.user.menu">${window.yerbulI18n?.t('premium.user.menu') || 'YerBulGo Premium'}</span></button>` : ''}
                 <button class="profile-menu-btn ${(['saved-campaigns', 'saved-businesses', 'saved-routes'].includes(active) || expanded) ? 'active' : ''} ${expanded ? 'expanded' : ''}" onclick="window.setProfileSection('saved-menu-toggle')">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
                     Kaydettiklerim
@@ -3716,22 +3942,17 @@ async function renderProfile() {
                 profileError = err.message || "Profil güncellenirken hata oluştu.";
             }
 
+            // Phase 0.3 / F-AUTH-01: direct email changes are temporarily
+            // disabled until Phase 2 ships the verified email-change flow.
+            // We never silently drop the user's attempt — if they changed the
+            // email field we surface the localized "disabled" message.
             let emailError = null;
             let emailUpdated = false;
             if (emailInput !== currentEmail && !profileError) {
-                const emailRes = await fetch("/api/auth/me/email", {
-                    method: "PUT",
-                    headers: getAuthHeaders({ "Content-Type": "application/json" }),
-                    credentials: 'same-origin',
-                    body: JSON.stringify({ newEmail: emailInput })
-                });
-                
-                if (!emailRes.ok) {
-                    const err = await emailRes.json();
-                    emailError = err.message || "E-posta güncellenemedi.";
-                } else {
-                    emailUpdated = true;
-                }
+                const i18n = window.yerbulI18n;
+                emailError = (i18n?.t && i18n.t('auth.emailChangeDisabled.message') !== 'auth.emailChangeDisabled.message')
+                    ? i18n.t('auth.emailChangeDisabled.message')
+                    : "E-posta adresi değişikliği, doğrulama sistemi tamamlanana kadar geçici olarak kullanılamıyor.";
             }
 
             if (profileError) {
@@ -3758,43 +3979,15 @@ async function renderProfile() {
         }
     };
 
+    // Phase 0.3 / F-AUTH-01: email change is server-side-blocked until Phase 2.
+    // The UI disables the editor; this guard keeps the dynamic saveProfileEmail
+    // call path safe if it gets invoked by stale HTML / third-party helpers.
     window.saveProfileEmail = async function() {
-        const email = document.getElementById('pi-email')?.value;
-        if(!email || !email.includes('@')) {
-            showToast("Geçerli bir e-posta girin.");
-            return;
-        }
-        
-        const btn = document.querySelector('button[onclick="window.saveProfileEmail()"]');
-        const originalText = btn ? btn.innerText : "";
-        if (btn) {
-            btn.innerText = "Bekleyin...";
-            btn.disabled = true;
-        }
-
-        try {
-            const res = await fetch("/api/auth/me/email", {
-                method: "PUT",
-                headers: getAuthHeaders({ "Content-Type": "application/json" }),
-                credentials: 'same-origin',
-                body: JSON.stringify({ newEmail: email })
-            });
-            if (res.ok) {
-                showToast("E-posta adresiniz güncellendi.");
-                if (window.profileCache.profileData) window.profileCache.profileData.email = email;
-            } else {
-                const err = await res.json();
-                showToast(err.message || "E-posta güncellenemedi.");
-            }
-        } catch (e) {
-            console.error(e);
-            showToast("Bağlantı hatası.");
-        } finally {
-            if (btn) {
-                btn.innerText = originalText;
-                btn.disabled = false;
-            }
-        }
+        const i18n = window.yerbulI18n;
+        const msg = (i18n?.t && i18n.t('auth.emailChangeDisabled.message') !== 'auth.emailChangeDisabled.message')
+            ? i18n.t('auth.emailChangeDisabled.message')
+            : "E-posta adresi değişikliği, doğrulama sistemi tamamlanana kadar geçici olarak kullanılamıyor.";
+        showToast(msg);
     };
 
     window.saveProfilePassword = async function() {
@@ -3878,7 +4071,8 @@ async function renderProfile() {
                         </div>
                         <div class="form-group">
                             <label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px;">E-posta</label>
-                            <input type="email" id="pi-email" value="${user.email || ''}" class="profile-input" style="width: 100%; height: 42px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-primary); background: var(--surface-secondary); color: var(--text-primary);">
+                            <input type="email" id="pi-email" value="${user.email || ''}" class="profile-input" readonly aria-disabled="true" title="${window.yerbulI18n?.t?.('auth.emailChangeDisabled.message') || 'E-posta adresi değişikliği, doğrulama sistemi tamamlanana kadar geçici olarak kullanılamıyor.'}" style="width: 100%; height: 42px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-primary); background: var(--surface-secondary); color: var(--text-muted); cursor: not-allowed;">
+                            <p role="status" style="margin: 6px 2px 0; font-size: 12px; color: var(--text-muted);">${window.yerbulI18n?.t?.('auth.emailChangeDisabled.message') || 'E-posta adresi değişikliği, doğrulama sistemi tamamlanana kadar geçici olarak kullanılamıyor.'}</p>
                         </div>
                         <div class="form-group">
                             <label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px;">Telefon</label>
@@ -3906,7 +4100,7 @@ async function renderProfile() {
                     </div>
                     <div class="profile-actions" style="margin-top: 24px; display: flex; gap: 12px; flex-wrap: wrap;">
                         <button class="primary-button" onclick="window.saveProfileInfo()">Kişisel Bilgileri Kaydet</button>
-                        <button class="outline-button" onclick="window.saveProfileEmail()">E-postayı Değiştir</button>
+                        <button class="outline-button" disabled aria-disabled="true" title="${window.yerbulI18n?.t?.('auth.emailChangeDisabled.buttonDisabled') || 'E-posta değişikliği şu anda kullanılamıyor'}" style="opacity: 0.55; cursor: not-allowed;">${window.yerbulI18n?.t?.('auth.emailChangeDisabled.buttonDisabled') || 'E-posta değişikliği şu anda kullanılamıyor'}</button>
                     </div>
                 </div>
 
@@ -4200,6 +4394,10 @@ async function renderProfile() {
                 });
             }
         }
+        else if (active === 'user-premium') {
+            content.innerHTML = '<div id="user-premium-content"></div>';
+            window.businessPlus.mount(content.querySelector('#user-premium-content'));
+        }
         else if (active === 'following') {
             content.innerHTML = `<h1 style="margin-bottom: 24px; color: var(--text-primary); font-size: 26px; font-weight: 700;">Takip Ettiklerim</h1><div id="profile-following-list"></div>`;
             window.loadFollowedBusinesses();
@@ -4216,19 +4414,19 @@ async function renderProfile() {
         else if (active === 'saved-businesses') {
             content.innerHTML = `
                 <h1 style="margin-bottom: 24px; color: var(--text-primary); font-size: 26px; font-weight: 700;">Kaydettiğim İşletmeler</h1>
+                ${!favoriteLoadError ? window.businessFavorites.legacyPanel() : ''}
                 <div class="favorite-list" style="display: block;">
-                    ${window.profileCache.favListHtml}
+                    ${favoriteLoadError ? `<p role="alert">${escapeUiHtml(favoriteLoadError)}</p><button type="button" onclick="renderProfile()">Tekrar dene</button>` : window.profileCache.favListHtml}
                 </div>
             `;
+            window.businessFavorites.bindLegacyPanel(content);
         }
         else if (active === 'saved-routes') {
             content.innerHTML = `
                 <h1 style="margin-bottom: 24px; color: var(--text-primary); font-size: 26px; font-weight: 700;">Kaydettiğim Rotalar</h1>
-                <div class="saved-routes-empty" style="background: var(--surface-primary); padding: 48px 32px; border-radius: 14px; border: 1px solid var(--border-primary); text-align: center; color: var(--text-secondary);">
-                    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="margin-bottom: 16px; opacity: 0.8; display: inline-block;"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
-                    <p style="font-size: 15px; font-weight: 500; margin: 0;">Henüz kaydettiğin bir rota yok.</p>
-                </div>
+                <div id="profile-saved-routes"></div>
             `;
+            window.savedRoutes.list(content.querySelector('#profile-saved-routes'));
         }
     };
 
@@ -4259,7 +4457,8 @@ window.fetchAndRenderSavedCampaigns = async function() {
     
     container.innerHTML = `<div class="spinner"></div><p style="margin-top:8px;">Yükleniyor...</p>`;
     try {
-        const res = await fetch('/api/auth/me/favorites/campaigns', { cache: 'no-store', credentials: 'same-origin', headers: getAuthHeaders() });
+        const locationQuery = campaignLocationQuery().toString();
+        const res = await fetch(`/api/auth/me/favorites/campaigns${locationQuery ? '?' + locationQuery : ''}`, { cache: 'no-store', credentials: 'same-origin', headers: getAuthHeaders() });
         if(!res.ok) throw new Error("API hatası");
         const data = await res.json();
         
@@ -4308,15 +4507,6 @@ window.fetchAndRenderSavedCampaigns = async function() {
             btn.addEventListener('click', () => {
                 window.savedCampaignPage++;
                 window.fetchAndRenderSavedCampaigns();
-            });
-        });
-        
-        document.querySelectorAll('#profile-saved-campaigns .save-campaign-btn').forEach(btn => {
-            btn.onclick = null;
-            btn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                e.preventDefault();
-                window.removeSavedCampaignFromProfile(btn.dataset.saveCampaignId);
             });
         });
         
@@ -4450,10 +4640,17 @@ async function fetchAndRenderCampaigns(category) {
     container.innerHTML = `<div class="campaigns-loading"><div class="spinner"></div><p>Kampanyalar yükleniyor...</p></div>`;
 
     try {
-        const query = category && category !== "Tümü" ? `?category=${encodeURIComponent(category)}` : "";
-        const res = await fetch(`/api/campaigns${query}`);
+        const params = campaignLocationQuery();
+        if (category && category !== "Tümü") params.set('category', category);
+        const res = await fetch(`/api/campaigns?${params}`);
         if (!res.ok) throw new Error("API hatası");
         const campaigns = await res.json();
+        if (isAuthenticated()) {
+            const savedResponse = await fetch('/api/auth/me/favorites/campaigns', { cache: 'no-store', credentials: 'same-origin', headers: getAuthHeaders() });
+            window.savedCampaigns = new Set(savedResponse.ok ? (await savedResponse.json()).map(c => Number(c.id)) : []);
+        } else {
+            window.savedCampaigns = new Set();
+        }
         currentCampaigns = campaigns;
         
         if (campaigns.length === 0) {
@@ -4542,12 +4739,12 @@ function renderCampaignCard(campaign) {
     return `
         <div class="campaign-card-ui" style="${opacityStyle}">
             <div class="campaign-image" style="background-image: url('${safeCampaignImageUrl(campaign.imageUrl)}')">
-                <div class="campaign-badge" style="background: ${badgeBg}">${isExpired ? 'Süresi doldu' : campaignText(campaign.discountLabel)}</div>
+                ${isExpired || campaign.discountLabel ? `<div class="campaign-badge" style="background: ${badgeBg}">${isExpired ? 'Süresi doldu' : campaignText(campaign.discountLabel)}</div>` : ''}
             </div>
             <div class="campaign-info">
                 <div class="campaign-meta">
                     <span class="business-name">${campaignText(campaign.businessName)}</span>
-                    <span class="distance-badge">${icons.target} ${campaignText(campaign.distance)}</span>
+                    ${campaign.distance ? `<span class="distance-badge">${icons.target} ${campaignText(campaign.distance)}</span>` : ''}
                 </div>
                 <h3 class="campaign-title">${campaignText(campaign.title)}</h3>
                 <p class="campaign-desc">${campaignText(campaign.description)}</p>
@@ -4557,11 +4754,39 @@ function renderCampaignCard(campaign) {
                     <svg style="width: 14px; height: 14px; vertical-align: text-bottom; margin-right: 4px;" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                     <span data-user-remaining="${escapeUiHtml(campaign.endDate)}">${getRemainingTimeText(campaign.endDate)}</span>
                 </span>
-                <button class="primary-button" data-campaign-id="${Number(campaign.id)}" style="padding: 8px 16px; font-size: 14px;" ${isExpired ? 'disabled' : ''}>Detayları Gör</button>
+                <div style="display:flex;gap:8px;align-items:center;">
+                    <button type="button" class="outline-button save-campaign-btn" data-save-campaign-id="${Number(campaign.id)}" aria-pressed="${window.savedCampaigns?.has(Number(campaign.id)) ? 'true' : 'false'}" onclick="window.toggleCampaignSave(event,this,${Number(campaign.id)})">${window.savedCampaigns?.has(Number(campaign.id)) ? 'Kaydedildi' : 'Kaydet'}</button>
+                    <button class="primary-button" data-campaign-id="${Number(campaign.id)}" style="padding: 8px 16px; font-size: 14px;" ${isExpired ? 'disabled' : ''}>Detayları Gör</button>
+                </div>
             </div>
         </div>
     `;
 }
+
+window.toggleCampaignSave = async function(event, button, campaignId) {
+    event?.stopPropagation();
+    if (!isAuthenticated()) { showToast('Kampanya kaydetmek için giriş yapın.', 'error'); return; }
+    if (button.disabled) return;
+    button.disabled = true;
+    const saved = window.savedCampaigns?.has(campaignId);
+    try {
+        const response = await fetch(saved ? `/api/auth/me/favorites/campaigns/${campaignId}` : '/api/auth/me/favorites/campaigns', {
+            method: saved ? 'DELETE' : 'POST', credentials: 'same-origin',
+            headers: getAuthHeaders(saved ? {} : { 'Content-Type': 'application/json' }),
+            ...(saved ? {} : { body: JSON.stringify({ campaignId }) })
+        });
+        if (!response.ok) throw new Error('Kampanya kaydedilemedi.');
+        window.savedCampaigns ||= new Set();
+        if (saved) window.savedCampaigns.delete(campaignId); else window.savedCampaigns.add(campaignId);
+        document.querySelectorAll(`[data-save-campaign-id="${campaignId}"]`).forEach(control => {
+            control.textContent = saved ? 'Kaydet' : 'Kaydedildi';
+            control.setAttribute('aria-pressed', String(!saved));
+        });
+        if (document.querySelector('#profile-saved-campaigns') && typeof window.fetchAndRenderSavedCampaigns === 'function')
+            await window.fetchAndRenderSavedCampaigns();
+    } catch (error) { showToast(error.message, 'error'); }
+    finally { button.disabled = false; }
+};
 
 window.focusBusinessOnMap = function(businessId) {
     console.log("[MAP TEST] focusBusinessOnMap called with:", businessId);
@@ -4673,8 +4898,7 @@ window.drawRoutePolyline = function(stops) {
 
 function savePlan() {
     if (!window.yeriChatState || !window.yeriChatState.currentPlan) return;
-    localStorage.setItem("saved_yeri_plan", JSON.stringify(window.yeriChatState.currentPlan));
-    alert(uiSource("Rotanız kaydedildi! (Demo V1)"));
+    window.savedRoutes.open(window.yeriChatState.currentPlan);
 }
 
 function renderPlanCard(stops) {
@@ -4687,8 +4911,6 @@ function renderPlanCard(stops) {
         const favColor = isFav ? "var(--primary-dark)" : "var(--muted)";
         const favIcon = isFav ? icons.heartFilled : icons.heart;
 
-        const bNameSafe = (b.name||'').replace(/'/g, "\\'");
-        
         html += `
         <div class="recommendation-card plan-card" data-card-id="${b.id}" style="background:#fff; border-radius:8px; border:1px solid var(--line); display:flex; flex-direction:column; overflow:hidden; box-shadow:0 2px 8px rgba(0,0,0,0.02); font-size:12px; transition: transform 0.2s ease;">
             <div style="display:flex; align-items:stretch;">
@@ -4710,7 +4932,7 @@ function renderPlanCard(stops) {
                 <button class="outline-button" onclick="window.openBusinessDetail(${b.id});" style="flex: 1; height:28px; padding: 0 4px; font-size: 11px;">
                     Detay
                 </button>
-                <button class="outline-button ${isFav ? 'saved' : ''}" onclick="window.toggleFavoriteAction(this, ${b.id}, '${bNameSafe}', ${b.categoryId || 0}, ${b.rating ?? 'null'}, '', '${b.openTime || ''}', '')" style="height:28px; padding: 0 8px; color: ${favColor};">
+                <button class="outline-button ${isFav ? 'saved' : ''}" data-favorite-id="${Number(b.id)}" aria-pressed="${isFav}" onclick="window.toggleFavoriteAction(this, ${Number(b.id)})" style="height:28px; padding: 0 8px; color: ${favColor};">
                     ${favIcon}
                 </button>
             </div>
@@ -4746,14 +4968,14 @@ function renderCompareCard(results, winnerId) {
         const borderStyle = isWinner ? `border:2px solid #fbbf24; background: linear-gradient(145deg, #fffbeb, #fef3c7); box-shadow:0 4px 12px rgba(251,191,36,0.15);` : `border:1px solid var(--line); background:#fff;`;
         
         html += `
-        <div class="compare-card" style="border-radius:8px; ${borderStyle} display:flex; flex-direction:column; overflow:hidden; font-size:12px; transition: transform 0.2s ease;">
+        <div class="compare-card" data-card-id="${b.id}" style="border-radius:8px; ${borderStyle} display:flex; flex-direction:column; overflow:hidden; font-size:12px; transition: transform 0.2s ease;">
             ${isWinner ? `<div style="background: #f59e0b; color: white; padding: 4px 8px; font-weight: 700; font-size: 11px; display: flex; align-items: center; gap: 4px;">✨ Yeri'nin Seçimi</div>` : ''}
             <div style="padding:8px; display:flex; flex-direction:column; justify-content:center;">
                 <div data-user-content style="font-weight:700; color:var(--text); font-size: 13px; display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden;">${idx + 1}. ${b.name}</div>
                 <div style="color:var(--muted); font-size:11px; display:flex; flex-wrap:wrap; gap:4px; margin-top:4px;">
                     ${yeriDistanceLabel(b.distance)}
                     ${b.distance != null ? '<span>•</span>' : ''}
-                    <span style="color:var(--primary-dark); font-weight:600;">%${b.decisionScore || 85} Uyum</span>
+                    ${b.scoreBreakdown?.coveragePercent === 100 && b.scoreBreakdown.total != null ? `<span style="color:var(--primary-dark); font-weight:600;">%${Number(b.scoreBreakdown.total)} Uyum</span>` : ''}
                     ${b.hasCampaign ? `<span>•</span><span style="color:#b45309; font-weight:600;">Kampanya</span>` : ''}
                 </div>
             </div>
@@ -4819,9 +5041,10 @@ function showCampaignDetail(campaign) {
             ${isExpired ? `<div style="background: var(--red); color: white; padding: 8px 12px; border-radius: 6px; font-weight: 600; font-size: 13px; margin-bottom: 16px; text-align: center;">SÜRESİ DOLDU</div>` : ''}
             
             <div style="display: flex; gap: 8px; margin-bottom: 16px;">
-                <span class="badge" style="background: ${isExpired ? '#e2e8f0' : 'var(--soft)'}; color: ${isExpired ? '#64748b' : 'var(--blue)'}; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 600;">${campaignText(campaign.discountLabel)}</span>
-                <span class="badge" style="background: #f1f5f9; color: #475569; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 600;">${icons.target} ${campaignText(campaign.distance)}</span>
+                ${campaign.discountLabel ? `<span class="badge" style="background: ${isExpired ? '#e2e8f0' : 'var(--soft)'}; color: ${isExpired ? '#64748b' : 'var(--blue)'}; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 600;">${campaignText(campaign.discountLabel)}</span>` : ''}
+                ${campaign.distance ? `<span class="badge" style="background: #f1f5f9; color: #475569; padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: 600;">${icons.target} ${campaignText(campaign.distance)}</span>` : ''}
             </div>
+            ${campaign.imageUrl ? `<img src="${escapeUiHtml(campaign.imageUrl)}" alt="" style="width:100%;max-height:240px;object-fit:cover;border-radius:10px;margin-bottom:16px;">` : ''}
             
             <h3 data-user-content style="font-size: 22px; margin: 0 0 8px 0; color: var(--text); font-weight: 700; line-height: 1.3;">${campaignText(campaign.title)}</h3>
             <p data-user-content style="color: var(--text-light); line-height: 1.5; margin: 0 0 24px 0; font-size: 15px;">${campaignText(campaign.description)}</p>
@@ -4848,6 +5071,7 @@ function showCampaignDetail(campaign) {
         </div>
         
         <footer style="padding: 16px 24px; border-top: 1px solid var(--line); background: #fafafa; display: flex; gap: 12px; flex-shrink: 0; flex-wrap: wrap;">
+            <button type="button" class="outline-button save-campaign-btn" data-save-campaign-id="${Number(campaign.id)}" aria-pressed="${window.savedCampaigns?.has(Number(campaign.id)) ? 'true' : 'false'}" onclick="window.toggleCampaignSave(event,this,${Number(campaign.id)})">${window.savedCampaigns?.has(Number(campaign.id)) ? 'Kaydedildi' : 'Kaydet'}</button>
             <button class="primary-button" onclick="focusBusinessOnMap(${Number(campaign.businessId)})" style="flex: 1; display: flex; justify-content: center; align-items: center; gap: 8px; min-width: 140px; margin: 0;">
                 ${icons.target} Haritada Göster
             </button>
@@ -4898,7 +5122,12 @@ function route() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
-    Promise.resolve(window.yerbulI18n?.ready).then(route, route);
+    Promise.resolve(window.yerbulI18n?.ready).then(async () => {
+        if (isAuthenticated()) {
+            try { await window.businessFavorites.load(); } catch (_) {}
+        }
+        route();
+    }, route);
 });
 window.addEventListener('popstate', (event) => {
     const path = window.location.pathname.toLowerCase();
@@ -4926,6 +5155,22 @@ function getCategoryIcon(name) {
     if (name.includes('ATM')) return icons.pin;
     if (name.includes('Alışveriş')) return icons.ticket;
     return icons.target;
+}
+
+function getCategoryTileAppearance(name) {
+    const category = String(name || '').toLocaleLowerCase('tr-TR');
+    if (category.includes('market')) return {
+        theme: 'market',
+        icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 10 2 10h10l2-10H5Z"/><path d="m8 10 4-7 4 7M3 10h18M9 14v3m6-3v3"/></svg>'
+    };
+    if (category.includes('restoran')) return { theme: 'restaurant', icon: icons.utensils };
+    if (category.includes('kafe') || category.includes('kahve')) return { theme: 'cafe', icon: icons.coffee };
+    if (category.includes('otel') || category.includes('konaklama')) return { theme: 'hotel', icon: icons.bed };
+    if (category.includes('sağlık') || category.includes('güzellik')) return {
+        theme: 'wellness',
+        icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 5.2a5 5 0 0 0-7.1 0L12 6.9l-1.7-1.7a5 5 0 0 0-7.1 7.1L12 21l8.8-8.7a5 5 0 0 0 0-7.1Z"/><path d="M12 9v6m-3-3h6"/></svg>'
+    };
+    return { theme: 'default', icon: getCategoryIcon(name) };
 }
 
 function getCategorySubtitle(name) {
@@ -4979,18 +5224,21 @@ async function renderCategories() {
                     <section style="margin-bottom: 40px;">
                         <h2 style="font-size: 18px; color: var(--text); margin: 0 0 20px 0;">Kategoriler</h2>
                         <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 16px;">
-                            ${categories.map(c => `
-                                <a href="javascript:void(0)" onclick="window.history.pushState({}, '', '/categories?id=${c.id}'); route();" 
+                            ${categories.map(c => {
+                                const appearance = getCategoryTileAppearance(c.name);
+                                return `
+                                <a class="category-tile category-tile--${appearance.theme}" href="javascript:void(0)" onclick="window.history.pushState({}, '', '/categories?id=${c.id}'); route();"
                                    style="text-decoration: none; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #fff; padding: 24px 16px; border-radius: 16px; border: 1px solid var(--line); box-shadow: 0 4px 12px rgba(0,0,0,0.02); transition: all 0.2s; cursor: pointer;"
                                    onmouseover="this.style.borderColor='var(--primary)'; this.style.transform='translateY(-2px)';"
                                    onmouseout="this.style.borderColor='var(--line)'; this.style.transform='none';">
-                                    <div style="width: 48px; height: 48px; border-radius: 12px; background: var(--soft); color: var(--blue); display: grid; place-items: center; margin-bottom: 12px;">
-                                        ${getCategoryIcon(c.name)}
+                                    <div class="category-tile-icon" style="width: 48px; height: 48px; border-radius: 12px; background: var(--soft); color: var(--blue); display: grid; place-items: center; margin-bottom: 12px;">
+                                        ${appearance.icon}
                                     </div>
                                     <strong style="color: var(--text); font-size: 15px; text-align: center; margin-bottom: 4px;">${c.name}</strong>
                                     <span style="color: var(--muted); font-size: 11px; text-align: center; line-height: 1.3;">${getCategorySubtitle(c.name)}</span>
                                 </a>
-                            `).join('')}
+                            `;
+                            }).join('')}
                         </div>
                     </section>
 
@@ -5026,6 +5274,24 @@ async function renderCategories() {
     }
 }
 
+function mountCategoryFeatureFilters(selected) {
+    const content = document.querySelector('.content-page .content-wrap');
+    if (!content) return;
+    const filter = document.createElement('div');
+    filter.innerHTML = window.businessFeatures.filter(selected);
+    content.querySelector('h1')?.after(filter);
+    filter.querySelectorAll('[data-feature-filter]').forEach(button => button.addEventListener('click', () => {
+        const active = new Set(selected);
+        const key = button.dataset.featureFilter;
+        if (active.has(key)) active.delete(key); else active.add(key);
+        const params = new URLSearchParams(window.location.search);
+        if (active.size) params.set('features', [...active].join(',')); else params.delete('features');
+        params.delete('page');
+        window.history.pushState({}, '', `${window.location.pathname}?${params}`);
+        route();
+    }));
+}
+
 async function renderCategoryResults(categoryId, query = "") {
     app.innerHTML = `<div class="app-shell"><main class="content-page"><div class="campaigns-loading"><div class="spinner"></div><p>Sonuçlar yükleniyor...</p></div></main>${bottomNav("categories")}</div>`;
     
@@ -5034,7 +5300,9 @@ async function renderCategoryResults(categoryId, query = "") {
         let usingFollowSearch = false;
         let searchTotal = 0;
         let businesses = [];
-        if (!categoryId && query) {
+        const selectedFeatures = (new URLSearchParams(window.location.search).get('features') || '')
+            .split(',').filter(key => window.businessFeatures.keys.includes(key));
+        if (!categoryId && query && selectedFeatures.length === 0) {
             try {
                 const searchRes = await fetch(`/api/businesses/search?q=${encodeURIComponent(query)}&page=${searchPage}&pageSize=12`, { cache: 'no-store' });
                 if (searchRes.ok) {
@@ -5048,7 +5316,11 @@ async function renderCategoryResults(categoryId, query = "") {
             } catch (_) {}
         }
         if (!usingFollowSearch) {
-            const url = categoryId ? `/api/businesses?categoryId=${categoryId}` : `/api/businesses?search=${encodeURIComponent(query)}`;
+            const parameters = new URLSearchParams();
+            if (categoryId) parameters.set('categoryId', categoryId);
+            else if (query) parameters.set('search', query);
+            if (selectedFeatures.length) parameters.set('features', selectedFeatures.join(','));
+            const url = `/api/businesses?${parameters}`;
             const res = await fetch(url);
             businesses = res.ok ? await res.json() : [];
         }
@@ -5091,6 +5363,7 @@ async function renderCategoryResults(categoryId, query = "") {
                 ${bottomNav("categories")}
             </div>`;
             bindGlobalActions();
+            mountCategoryFeatureFilters(selectedFeatures);
             return;
         }
 
@@ -5137,6 +5410,7 @@ async function renderCategoryResults(categoryId, query = "") {
             ${bottomNav("categories")}
         </div>`;
         bindGlobalActions();
+        mountCategoryFeatureFilters(selectedFeatures);
         
     } catch(e) {
         app.innerHTML = `<div class="app-shell"><main class="content-page" style="padding: 2rem;"><h1>Hata Oluştu</h1><p>${e.message}</p><button class="outline-button" onclick="window.history.back()">Geri Dön</button></main>${bottomNav("categories")}</div>`;
@@ -5156,11 +5430,14 @@ window.changeBusinessSearchPage = function(page) {
 
 function renderBusinessSearchCard(business) {
     const id = Number(business.id);
-    return `<a class="follow-business-card" href="/business-detail?id=${id}" onclick="event.preventDefault(); window.openBusinessDetail(${id});">
-        <span class="follow-business-logo">${business.logoPath ? `<img src="${escapeFollowHtml(business.logoPath)}" alt="" loading="lazy">` : icons.building}</span>
-        <span class="follow-business-copy"><strong>${escapeFollowHtml(business.name)}</strong><small>${escapeFollowHtml(business.categoryName || 'İşletme')}</small><small data-follow-count="${id}">${Number(business.followerCount) || 0} takipçi</small></span>
-        <span aria-hidden="true">${icons.chevron}</span>
-    </a>`;
+    return `<div class="follow-business-card" style="display:flex;align-items:center;gap:12px;">
+        <a href="/business-detail?id=${id}" style="display:flex;align-items:center;gap:12px;flex:1;color:inherit;text-decoration:none;" onclick="event.preventDefault(); window.openBusinessDetail(${id});">
+            <span class="follow-business-logo">${business.logoPath ? `<img src="${escapeFollowHtml(business.logoPath)}" alt="" loading="lazy">` : icons.building}</span>
+            <span class="follow-business-copy"><span class="premium-name-row"><strong>${escapeFollowHtml(business.name)}</strong>${window.businessPlus.publicSlot(id, business.isPlus)}</span><small>${escapeFollowHtml(business.categoryName || 'İşletme')}</small><small data-follow-count="${id}">${Number(business.followerCount) || 0} takipçi</small></span>
+            <span aria-hidden="true">${icons.chevron}</span>
+        </a>
+        <button type="button" class="outline-button ${isFavorite(id) ? 'saved' : ''}" data-favorite-id="${id}" aria-pressed="${isFavorite(id)}" onclick="window.toggleFavoriteAction(this, ${id})">${isFavorite(id) ? 'Kaydedildi' : 'Kaydet'}</button>
+    </div>`;
 }
 
 const followRequestsInFlight = new Set();
@@ -5217,7 +5494,7 @@ window.loadFollowedBusinesses = async function() {
             return `<div class="followed-business-card">
                 <a class="followed-business-main" href="/business-detail?id=${id}" onclick="event.preventDefault(); window.openBusinessDetail(${id});">
                     <span class="follow-business-logo">${b.logoPath ? `<img src="${escapeFollowHtml(b.logoPath)}" alt="" loading="lazy">` : icons.building}</span>
-                    <span class="follow-business-copy"><strong>${escapeFollowHtml(b.name)}</strong><small>${escapeFollowHtml(b.categoryName || 'İşletme')}</small><small data-follow-count="${id}">${Number(b.followerCount) || 0} takipçi</small></span>
+                    <span class="follow-business-copy"><span class="premium-name-row"><strong>${escapeFollowHtml(b.name)}</strong>${window.businessPlus.publicSlot(id, b.isPlus)}</span><small>${escapeFollowHtml(b.categoryName || 'İşletme')}</small><small data-follow-count="${id}">${Number(b.followerCount) || 0} takipçi</small></span>
                 </a>
                 <button class="outline-button follow-toggle" data-follow-business="${id}" data-authenticated="true" data-following="true" onclick="window.toggleBusinessFollow(this, ${id})">Takipten Çık</button>
             </div>`;
@@ -5243,36 +5520,38 @@ function renderBusinessResultCard(business, hasCampaign) {
     return `
     <div style="background: #fff; border-radius: 16px; border: 1px solid var(--line); box-shadow: 0 4px 12px rgba(0,0,0,0.02); overflow: hidden; display: flex; flex-direction: column;">
         <div style="display: flex; flex-direction: row; align-items: stretch;">
-            <div style="width: 120px; flex-shrink: 0; background-image: url('${imageUrl}'); background-size: cover; background-position: center;"></div>
+            <div style="width: 120px; flex-shrink: 0; background-image: url('${safeCampaignImageUrl(imageUrl)}'); background-size: cover; background-position: center;"></div>
             <div style="padding: 16px; flex: 1; display: flex; flex-direction: column; justify-content: center;">
                 <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
                     <div>
-                        <span style="font-size: 11px; color: var(--blue); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;">${catName}</span>
-                        <h3 data-user-content style="margin: 4px 0 8px 0; font-size: 18px; color: var(--text);">${business.name}</h3>
+                        <span style="font-size: 11px; color: var(--blue); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;">${escapeUiHtml(catName)}</span>
+                        <div class="premium-name-row"><h3 data-user-content style="margin: 4px 0 8px 0; font-size: 18px; color: var(--text);">${escapeUiHtml(business.name)}</h3>${window.businessPlus.publicSlot(business.id, business.isPlus)}</div>
                     </div>
                     ${business.rating ? `<div style="background: var(--soft); color: var(--primary-dark); padding: 4px 8px; border-radius: 8px; font-weight: 700; font-size: 13px;">★ ${business.rating}</div>` : ''}
                 </div>
                 
                 <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px;">
-                    ${business.openTime ? `
-                    <span style="background: #ecfdf5; color: #059669; padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: 500;">Şu an açık</span>` : ''}
+                    <span style="background: #ecfdf5; color: #059669; padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: 500;">${escapeUiHtml(businessOpenStatus(business))}</span>
                     ${hasCampaign ? `
                     <span style="background: #fff7ed; color: #ea580c; padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px;">
                         ${icons.ticket} Kampanyalı
                     </span>` : ''}
                 </div>
+                ${window.businessFeatures.badges(business.amenities)}
+                ${businessDetailDistance(business) ? `<small>${icons.target} ${escapeUiHtml(businessDetailDistance(business))}</small>` : ''}
                 <p data-user-content style="margin: 0; font-size: 13px; color: var(--muted); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">
-                    ${business.description || business.address || uiSource('Detaylı bilgi için tıklayın.')}
+                    ${escapeUiHtml(business.description || business.address || uiSource('Detaylı bilgi için tıklayın.'))}
                 </p>
             </div>
         </div>
         <div style="padding: 12px 16px; background: #fafafa; border-top: 1px solid var(--line); display: flex; gap: 12px;">
-            <button class="primary-button" onclick="focusBusinessOnMap(${business.id})" style="flex: 1; padding: 8px; font-size: 13px; display: flex; justify-content: center; align-items: center; gap: 6px;">
+            ${business.latitude != null && business.longitude != null ? `<button class="primary-button" onclick="focusBusinessOnMap(${Number(business.id)})" style="flex: 1; padding: 8px; font-size: 13px; display: flex; justify-content: center; align-items: center; gap: 6px;">
                 ${icons.target} Haritada Göster
-            </button>
+            </button>` : ''}
             <button class="outline-button" onclick="window.openBusinessDetail(${business.id});" style="flex: 1; padding: 8px; font-size: 13px;">
                 Detayları Gör
             </button>
+            <button class="outline-button ${isFavorite(business.id) ? 'saved' : ''}" data-favorite-id="${Number(business.id)}" aria-pressed="${isFavorite(business.id)}" onclick="window.toggleFavoriteAction(this, ${Number(business.id)})" style="padding:8px;">${isFavorite(business.id) ? icons.heartFilled : icons.heart} ${isFavorite(business.id) ? 'Kaydedildi' : 'Kaydet'}</button>
         </div>
     </div>`;
 }
@@ -5334,6 +5613,7 @@ var bpMarker = null;
 var bpManualPinKey = null;
 var bpLoadedUpdatedAt = null;
 var bpSaveInFlight = false;
+var bpCoverChanged = false;
 var bpLookupVersion = 0;
 var bpLookupPromise = null;
 var bpPinPrecision = 'none';
@@ -5445,7 +5725,7 @@ async function renderBusinessProfile() {
                               ${icons.building}
                           </div>
                           <div style="flex: 1; min-width: 0; text-align: left;">
-                              <h2 id="bp-sidebar-name" style="font-size: 18px; margin: 0 0 4px 0; color: var(--text-primary); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Yükleniyor...</h2>
+                              <div class="premium-name-row"><h2 id="bp-sidebar-name" style="font-size: 18px; margin: 0; color: var(--text-primary); font-weight: 700; overflow-wrap: anywhere;">Yükleniyor...</h2>${window.businessPlus.ownerSlot(true)}</div>
                               <p style="font-size: 13px; color: var(--text-muted); margin: 0;">İşletme Hesabı</p>
                               <p id="bp-sidebar-followers" style="font-size: 13px; color: var(--text-muted); margin: 4px 0 0;"></p>
                           </div>
@@ -5469,6 +5749,9 @@ async function renderBusinessProfile() {
                           </button>
                           <button class="profile-menu-btn" id="bp-menu-auth" onclick="bpToggleSection('bp-sec-auth')">
                               ${icons.user} Yetkili / Hesap Bilgileri
+                          </button>
+                          <button class="profile-menu-btn" id="bp-menu-plus" onclick="bpToggleSection('bp-sec-plus')">
+                              ${icons.star || '✦'} YerBulGo Premium
                           </button>
                           
                       </nav>
@@ -5495,6 +5778,7 @@ async function renderBusinessProfile() {
                                 <label>İşletme Telefonu</label>
                                 <input type="tel" id="bp-phone" class="profile-input" style="width:100%;" />
                             </div>
+                            <div id="bp-features"></div>
 
                             <hr style="border:0; border-top: 1px solid var(--line); margin: 32px 0 24px 0;" />
                             <h3 style="font-size: 16px; font-weight: 600; margin-bottom: 16px; color: var(--text);">Çalışma Saatleri</h3>
@@ -5576,9 +5860,10 @@ async function renderBusinessProfile() {
                             <div class="field" style="margin-bottom:12px;">
                                 <label>E-posta (Hesap)</label>
                                 <div style="display:flex; gap: 8px;">
-                                    <input type="email" id="bp-email" class="profile-input" style="flex:1;" readonly />
-                                    <button class="outline-button" onclick="bpEditEmail()" style="padding: 0 12px; font-size: 13px;">Değiştir</button>
+                                    <input type="email" id="bp-email" class="profile-input" style="flex:1;" readonly aria-disabled="true" title="${window.yerbulI18n?.t?.('auth.emailChangeDisabled.message') || 'E-posta adresi değişikliği, doğrulama sistemi tamamlanana kadar geçici olarak kullanılamıyor.'}" />
+                                    <button class="outline-button" disabled aria-disabled="true" title="${window.yerbulI18n?.t?.('auth.emailChangeDisabled.buttonDisabled') || 'E-posta değişikliği şu anda kullanılamıyor'}" style="padding: 0 12px; font-size: 13px; opacity: 0.55; cursor: not-allowed;">${window.yerbulI18n?.t?.('auth.emailChangeDisabled.buttonDisabled') || 'E-posta değişikliği şu anda kullanılamıyor'}</button>
                                 </div>
+                                <p role="status" style="margin: 6px 2px 0; font-size: 12px; color: var(--text-muted);">${window.yerbulI18n?.t?.('auth.emailChangeDisabled.message') || 'E-posta adresi değişikliği, doğrulama sistemi tamamlanana kadar geçici olarak kullanılamıyor.'}</p>
                             </div>
                             <hr style="border:0; border-top: 1px solid var(--line); margin: 32px 0 24px 0;" />
                             <h3 style="font-size: 18px; font-weight: 600; margin-bottom: 16px; color: var(--text);">Şifre Değiştir</h3>
@@ -5654,9 +5939,22 @@ async function renderBusinessProfile() {
                                     <p style="font-size:12px; color:var(--text-muted, #64748b); margin:0;">Maksimum 5MB. JPG, PNG, WEBP.</p>
                                 </div>
                             </div>
+                            <div style="display:flex; gap:16px; align-items:center; margin-top:20px;">
+                                <div style="width:120px; height:80px; border:2px dashed var(--border-primary, #DCE3EA); border-radius:12px; overflow:hidden; background:var(--surface-secondary, #f8fafc); flex-shrink:0;">
+                                    <img id="bp-cover-preview" alt="Kapak önizlemesi" style="width:100%; height:100%; object-fit:cover; display:none;" />
+                                </div>
+                                <div style="flex:1;">
+                                    <label for="bp-cover-file" style="display:block; margin-bottom:8px;">Kapak görseli</label>
+                                    <input type="file" id="bp-cover-file" accept=".jpg,.jpeg,.png,.webp" style="font-size:13px;" onchange="bpHandleCoverSelect(this)" />
+                                    <p style="font-size:12px; color:var(--text-muted, #64748b); margin:8px 0 0;">Maksimum 5MB. JPG, PNG, WEBP.</p>
+                                </div>
+                            </div>
                             <div style="text-align: right; margin-top: 24px;">
                                 <button class="primary-button" onclick="bpSaveAll(this)" style="height: 46px; border-radius: 9px; font-size: 14px; padding: 0 24px;">Değişiklikleri Kaydet</button>
                             </div>
+                        </div>
+                        <div id="bp-sec-plus" class="profile-card" style="display: none;">
+                            <div id="bp-plus-content"></div>
                         </div>
                     </div>
                 </section>
@@ -5671,7 +5969,7 @@ async function renderBusinessProfile() {
 
 function bpToggleSection(sectionId) {
     window.activeBusinessProfileSection = sectionId;
-    const sections = ['bp-sec-info', 'bp-sec-address', 'bp-sec-auth', 'bp-sec-tax', 'bp-sec-logo'];
+    const sections = ['bp-sec-info', 'bp-sec-address', 'bp-sec-auth', 'bp-sec-tax', 'bp-sec-logo', 'bp-sec-plus'];
     sections.forEach(id => {
         const el = document.getElementById(id);
         if (el) el.style.display = (id === sectionId) ? 'block' : 'none';
@@ -5686,7 +5984,8 @@ function bpToggleSection(sectionId) {
         'bp-sec-address': 'bp-menu-address',
         'bp-sec-auth': 'bp-menu-auth',
         'bp-sec-tax': 'bp-menu-tax',
-        'bp-sec-logo': 'bp-menu-logo'
+        'bp-sec-logo': 'bp-menu-logo',
+        'bp-sec-plus': 'bp-menu-plus'
     };
     
     const activeBtn = document.getElementById(menuMap[sectionId]);
@@ -5714,7 +6013,7 @@ function bpToggleSection(sectionId) {
         const sectionTitle = {
             'bp-sec-info': 'İşletme Bilgileri', 'bp-sec-address': 'Adres & Konum',
             'bp-sec-auth': 'Yetkili / Hesap Bilgileri', 'bp-sec-tax': 'Vergi Bilgileri',
-            'bp-sec-logo': 'İşletme Logosu'
+            'bp-sec-logo': 'İşletme Logosu', 'bp-sec-plus': 'YerBulGo Premium'
         }[sectionId];
         titleEl.dataset.businessSource = sectionTitle;
         titleEl.textContent = window.yerbulI18n?.businessText(sectionTitle) || sectionTitle;
@@ -5730,6 +6029,7 @@ function bpToggleSection(sectionId) {
             } else bpMap.resize();
         });
     }
+    if (sectionId === 'bp-sec-plus') window.businessPlus.mount(document.getElementById('bp-plus-content'));
 }
 
 
@@ -5744,6 +6044,18 @@ function bpHandleLogoSelect(input) {
             preview.style.display = 'block';
             if (placeholder) placeholder.style.display = 'none';
         }
+        reader.readAsDataURL(input.files[0]);
+    }
+}
+
+function bpHandleCoverSelect(input) {
+    if (input.files && input.files[0]) {
+        bpCoverChanged = true;
+        const reader = new FileReader();
+        reader.onload = event => {
+            const preview = document.getElementById('bp-cover-preview');
+            if (preview) { preview.src = event.target.result; preview.style.display = 'block'; }
+        };
         reader.readAsDataURL(input.files[0]);
     }
 }
@@ -5764,6 +6076,13 @@ async function bpLoadInitialData() {
 
         const profile = await profileRes.json();
         const business = await businessRes.json();
+        document.getElementById('bp-sidebar-name').textContent = business.name || 'İşletmem';
+        window.profileCache = window.profileCache || {};
+        window.profileCache.profileData = profile;
+        window.businessCache = { businessData: business };
+        window.businessPlus.identify(profile);
+        try { await window.businessPlus.refresh(); } catch (_) {}
+        window.businessFeatures.mountOwner(document.getElementById('bp-features'), business.amenities);
         const cats = await catsRes.json();
         const cities = await citiesRes.json();
         fetch('/api/businesses/me/follower-count', { cache: 'no-store', credentials: 'same-origin', headers: getAuthHeaders() })
@@ -5851,6 +6170,12 @@ async function bpLoadInitialData() {
             if (placeholder) placeholder.style.display = "block";
         }
         bpLogoChanged = false;
+        const coverPreview = document.getElementById('bp-cover-preview');
+        if (coverPreview) {
+            coverPreview.src = business.coverImagePath ? business.coverImagePath + '?t=' + Date.now() : '';
+            coverPreview.style.display = business.coverImagePath ? 'block' : 'none';
+        }
+        bpCoverChanged = false;
         
         // Hours
         if (business.openTime) document.getElementById("bp-open").value = business.openTime.substring(0,5);
@@ -6120,25 +6445,26 @@ async function bpSaveAll(btn) {
             return;
         }
 
-        // 2. Upload Logo if changed
-        if (bpLogoChanged) {
-            const fileInput = document.getElementById("bp-logo-file");
-            if (fileInput && fileInput.files[0]) {
+        // 2. Upload selected images through the existing multipart endpoint.
+        for (const image of [{ changed: bpLogoChanged, inputId: 'bp-logo-file', type: 'logo', label: 'Logo' },
+                             { changed: bpCoverChanged, inputId: 'bp-cover-file', type: 'cover', label: 'Kapak' }]) {
+            const fileInput = document.getElementById(image.inputId);
+            if (image.changed && fileInput?.files[0]) {
                 const formData = new FormData();
                 formData.append("file", fileInput.files[0]);
-                formData.append("type", "logo");
+                formData.append("type", image.type);
                 
-                const logoRes = await fetch("/api/businesses/me/upload", {
+                const uploadRes = await fetch("/api/businesses/me/upload", {
                     method: "POST",
                     headers: getAuthHeaders(),
                     credentials: 'same-origin',
                     body: formData
                 });
-                if (!logoRes.ok) {
-                    const errData = await logoRes.json().catch(() => ({}));
-                    errors.push((window.yerbulI18n?.businessText("Logo:") || "Logo:") + " " + (errData.message || window.yerbulI18n?.businessText("Yüklenemedi") || "Yüklenemedi"));
+                if (!uploadRes.ok) {
+                    const errData = await uploadRes.json().catch(() => ({}));
+                    errors.push(image.label + ': ' + (errData.message || 'Yüklenemedi'));
                 } else {
-                    const uploaded = await logoRes.json();
+                    const uploaded = await uploadRes.json();
                     bpLoadedUpdatedAt = uploaded.updatedAt;
                 }
             }
@@ -6203,24 +6529,16 @@ async function bpSaveAll(btn) {
     }
 }
 
+// Phase 0.3 / F-AUTH-01: business dashboard email editor is parked. The
+// editor UI is disabled upstream; this function is kept as a documented
+// no-op so any lingering reference surfaces the localized explanation
+// instead of a fake success toast.
 function bpEditEmail() {
-    const newEmail = prompt(window.yerbulI18n?.businessText("Yeni e-posta adresini girin:") || "Yeni e-posta adresini girin:");
-    if(newEmail) {
-        fetch("/api/auth/me/email", {
-            method: "PUT",
-            headers: getAuthHeaders({ "Content-Type": "application/json" }),
-            credentials: 'same-origin',
-            body: JSON.stringify({ newEmail })
-        }).then(async res => {
-            if (res.ok) {
-                document.getElementById("bp-email").value = newEmail;
-                showToast("E-posta güncellendi.");
-            } else {
-                const err = await res.json().catch(() => ({}));
-                showToast(err.message || "E-posta güncellenemedi.");
-            }
-        });
-    }
+    const i18n = window.yerbulI18n;
+    const msg = (i18n?.t && i18n.t('auth.emailChangeDisabled.message') !== 'auth.emailChangeDisabled.message')
+        ? i18n.t('auth.emailChangeDisabled.message')
+        : "E-posta adresi değişikliği, doğrulama sistemi tamamlanana kadar geçici olarak kullanılamıyor.";
+    showToast(msg);
 }
 
 function bpEditPassword() {
@@ -6252,6 +6570,14 @@ function bpEditPassword() {
 
 // --- MENU ---
 
+function formatMenuPrice(price) {
+    const amount = Number(price);
+    return amount.toLocaleString(userLocale(), {
+        minimumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+        maximumFractionDigits: 2
+    });
+}
+
 async function renderMenu() {
     window.activeMenuCategory = null;
     window.menuData = { categories: [], items: {}, recentItems: [] };
@@ -6275,7 +6601,7 @@ async function renderMenu() {
                         <div class="menu-action-icon-wrap" style="background: white; color: #ef4444;">📄</div>
                         <div class="menu-action-content" style="flex:1; min-width: 0;">
                             <div class="menu-action-title" style="font-weight: 600; font-size: 15px; color: #7f1d1d;">PDF Yükle</div>
-                            <div class="menu-action-desc" style="font-size: 12px; color: #991b1b; margin-top: 2px; line-height: 1.4;">Menü dosyanı yükle, ürünlerini otomatik çıkar.</div>
+                            <div class="menu-action-desc" style="font-size: 12px; color: #991b1b; margin-top: 2px; line-height: 1.4;">Menü dosyanı kaynak olarak ekle. Ürünleri ayrıca elle ekleyebilirsin.</div>
                         </div>
                         <div class="menu-action-arrow" style="color: #ef4444; flex-shrink: 0;">${icons.chevron || '>'}</div>
                     </div>
@@ -6284,7 +6610,7 @@ async function renderMenu() {
                         <div class="menu-action-icon-wrap" style="background: white; color: #22c55e;">🔗</div>
                         <div class="menu-action-content" style="flex:1; min-width: 0;">
                             <div class="menu-action-title" style="font-weight: 600; font-size: 15px; color: #14532d;">Linkten Aktar</div>
-                            <div class="menu-action-desc" style="font-size: 12px; color: #166534; margin-top: 2px; line-height: 1.4;">Web sitedeki menü linkini ekle, biz içe aktaralım.</div>
+                            <div class="menu-action-desc" style="font-size: 12px; color: #166534; margin-top: 2px; line-height: 1.4;">Web sitendeki menü bağlantısını kaynak olarak kaydet.</div>
                         </div>
                         <div class="menu-action-arrow" style="color: #22c55e; flex-shrink: 0;">${icons.chevron || '>'}</div>
                     </div>
@@ -6293,7 +6619,7 @@ async function renderMenu() {
                         <div class="menu-action-icon-wrap" style="background: white; color: #a855f7;">📸</div>
                         <div class="menu-action-content" style="flex:1; min-width: 0;">
                             <div class="menu-action-title" style="font-weight: 600; font-size: 15px; color: #581c87;">Fotoğraf Tara</div>
-                            <div class="menu-action-desc" style="font-size: 12px; color: #6b21a8; margin-top: 2px; line-height: 1.4;">Menü fotoğrafını yükle, ürünleri tanıyalım.</div>
+                            <div class="menu-action-desc" style="font-size: 12px; color: #6b21a8; margin-top: 2px; line-height: 1.4;">Menü fotoğraflarını kaynak olarak ekle.</div>
                         </div>
                         <div class="menu-action-arrow" style="color: #a855f7; flex-shrink: 0;">${icons.chevron || '>'}</div>
                     </div>
@@ -6342,12 +6668,40 @@ async function renderMenu() {
                     <div class="spinner"></div>
                 </div>
             </div>
+            <div class="menu-sources-section" style="margin-bottom:40px;">
+                <h2 style="font-size:16px;color:var(--text);">Yüklenen Menü Kaynakları</h2>
+                <p style="font-size:12px;color:var(--muted);">Kaynaklar yapılandırılmış ürünlere otomatik eklenmez.</p>
+                <div id="menuSourcesContainer"></div>
+            </div>
         </main>
         ${bottomNav('menu', 'business')}
     </div>`;
 
     await loadMenuCategories();
     await loadMenuRecentItems();
+    await loadMenuSources();
+}
+
+async function loadMenuSources() {
+    const container = document.getElementById('menuSourcesContainer');
+    if (!container) return;
+    try {
+        const response = await apiCall('/api/menu/sources');
+        if (!response.ok) throw new Error('Menü kaynakları yüklenemedi.');
+        const sources = await response.json();
+        container.innerHTML = sources.length ? sources.map(source => `
+            <div class="panel" style="padding:12px;margin:8px 0;display:flex;align-items:center;justify-content:space-between;gap:12px;">
+                <div><strong data-user-content>${escapeUiHtml(source.displayName)}</strong>
+                    <small style="display:block;color:var(--muted);">${escapeUiHtml(source.type)} · ${source.status === 'pending' ? 'İşlenmedi' : escapeUiHtml(source.status)}</small></div>
+                <button type="button" class="outline-button" data-menu-source-delete="${Number(source.id)}">Sil</button>
+            </div>`).join('') : '<p style="font-size:13px;color:var(--muted);">Henüz menü kaynağı yüklenmedi.</p>';
+        container.querySelectorAll('[data-menu-source-delete]').forEach(button => button.addEventListener('click', async () => {
+            if (!confirm('Bu menü kaynağını silmek istiyor musun?')) return;
+            const response = await apiCall(`/api/menu/sources/${button.dataset.menuSourceDelete}`, { method: 'DELETE' });
+            if (!response.ok) return showToast('Menü kaynağı silinemedi.', 'error');
+            await loadMenuSources();
+        }));
+    } catch (error) { container.textContent = error.message; }
 }
 
 let menuSearchTimeout;
@@ -6403,6 +6757,10 @@ async function loadMenuCategories() {
 function renderMenuCategories() {
     const container = document.getElementById('menuCategoriesContainer');
     if(!container) return;
+    const i18n = window.yerbulI18n;
+    const moveLabel = (key, fallback) => i18n?.t?.(key) && i18n.t(key) !== key ? i18n.t(key) : fallback;
+    const moveUp = moveLabel('menu.Yukarı taşı', 'Yukarı taşı');
+    const moveDown = moveLabel('menu.Aşağı taşı', 'Aşağı taşı');
 
     if(!window.menuData.categories || window.menuData.categories.length === 0) {
         container.innerHTML = `
@@ -6415,22 +6773,65 @@ function renderMenuCategories() {
         return;
     }
 
-    container.innerHTML = window.menuData.categories.map(c => `
-        <div class="menu-category-card ${window.activeMenuCategory === c.id ? 'active' : ''}" onclick="selectMenuCategory(${c.id})" style="flex-shrink: 0; width: 240px; height: 120px; border-radius: 12px; overflow: hidden; position: relative; cursor: pointer; border: 2px solid ${window.activeMenuCategory === c.id ? 'var(--primary)' : 'transparent'}; box-sizing: border-box; transition: transform 0.2s, box-shadow 0.2s; background: #eee;">
+    container.innerHTML = window.menuData.categories.map((c, index) => `
+        <div class="menu-category-card ${window.activeMenuCategory === c.id ? 'active' : ''}" draggable="true" data-menu-category-id="${c.id}" onclick="selectMenuCategory(${c.id})" style="flex-shrink: 0; width: 240px; height: 120px; border-radius: 12px; overflow: hidden; position: relative; cursor: pointer; border: 2px solid ${window.activeMenuCategory === c.id ? 'var(--primary)' : 'transparent'}; box-sizing: border-box; transition: transform 0.2s, box-shadow 0.2s; background: #eee;">
             <img src="${c.imageUrl || '/assets/default-category.jpg'}" onerror="this.src='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAlIiBoZWlnaHQ9IjEwMCUiIGZpbGw9IiNlN2U1ZTQiPjxyZWN0IHdpZHRoPSIxMDAlIiBoZWlnaHQ9IjEwMCUiLz48L3N2Zz4='" style="width: 100%; height: 100%; object-fit: cover;">
             <div style="position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,0.8) 0%, rgba(0,0,0,0) 60%);"></div>
             <div style="position: absolute; bottom: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: flex-end;">
                 <div data-user-content style="color: white; font-weight: 700; font-size: 16px; text-shadow: 0 1px 3px rgba(0,0,0,0.5);">${c.name}</div>
                 <div style="color: rgba(255,255,255,0.9); font-size: 12px;">${c.itemCount} ürün ${icons.chevron || '>'}</div>
             </div>
-            <button class="icon-button" onclick="event.stopPropagation(); openCategoryContextMenu(${c.id})" style="position: absolute; top: 8px; right: 8px; background: rgba(255,255,255,0.2); backdrop-filter: blur(4px); color: white; width: 28px; height: 28px;">⋮</button>
+            <button class="icon-button" title="Düzenle" onclick="event.stopPropagation(); openMenuCategoryModal(${c.id})" style="position:absolute;top:8px;right:42px;background:rgba(255,255,255,0.2);backdrop-filter:blur(4px);color:white;width:28px;height:28px;">✎</button>
+            <button class="icon-button" title="Sil" onclick="event.stopPropagation(); openCategoryContextMenu(${c.id})" style="position: absolute; top: 8px; right: 8px; background: rgba(255,255,255,0.2); backdrop-filter: blur(4px); color: white; width: 28px; height: 28px;">⋮</button>
+            <div style="position:absolute;right:8px;bottom:8px;display:flex;gap:4px;">
+                <button type="button" aria-label="${escapeUiHtml(c.name)} ${escapeUiHtml(moveUp)}" title="${escapeUiHtml(moveUp)}" ${index === 0 ? 'disabled' : ''} onclick="event.stopPropagation(); moveMenuCategory(${c.id}, -1)" style="min-width:32px;min-height:32px;">↑</button>
+                <button type="button" aria-label="${escapeUiHtml(c.name)} ${escapeUiHtml(moveDown)}" title="${escapeUiHtml(moveDown)}" ${index === window.menuData.categories.length - 1 ? 'disabled' : ''} onclick="event.stopPropagation(); moveMenuCategory(${c.id}, 1)" style="min-width:32px;min-height:32px;">↓</button>
+            </div>
         </div>
     `).join('');
+
+    container.querySelectorAll('[data-menu-category-id]').forEach(card => {
+        card.addEventListener('dragstart', event => event.dataTransfer.setData('text/plain', card.dataset.menuCategoryId));
+        card.addEventListener('dragover', event => event.preventDefault());
+        card.addEventListener('drop', event => {
+            event.preventDefault();
+            const sourceId = Number(event.dataTransfer.getData('text/plain'));
+            const targetId = Number(card.dataset.menuCategoryId);
+            if (sourceId && targetId && sourceId !== targetId) reorderMenuCategory(sourceId, targetId);
+        });
+    });
 
     if(!window.activeMenuCategory && window.menuData.categories.length > 0) {
         selectMenuCategory(window.menuData.categories[0].id);
     }
 }
+
+async function reorderMenuCategory(sourceId, targetId) {
+    const current = window.menuData.categories;
+    const sourceIndex = current.findIndex(category => category.id === sourceId);
+    const targetIndex = current.findIndex(category => category.id === targetId);
+    if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) return;
+    const reordered = [...current];
+    reordered.splice(targetIndex, 0, ...reordered.splice(sourceIndex, 1));
+    const response = await fetch('/api/menu/categories/order', {
+        method: 'PUT', credentials: 'same-origin',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ categoryIds: reordered.map(category => category.id) })
+    }).catch(() => null);
+    if (!response?.ok) {
+        showToast('Kategori sırası kaydedilemedi. Tekrar deneyin.', 'error');
+        return;
+    }
+    window.menuData.categories = reordered;
+    renderMenuCategories();
+}
+
+window.moveMenuCategory = function(id, direction) {
+    const categories = window.menuData.categories;
+    const index = categories.findIndex(category => category.id === id);
+    const neighbor = categories[index + direction];
+    if (neighbor) return reorderMenuCategory(id, neighbor.id);
+};
 
 async function selectMenuCategory(id) {
     window.activeMenuCategory = id;
@@ -6518,7 +6919,7 @@ function createMenuItemHtml(item) {
             </div>
             <div style="flex: 1; min-width: 0;">
                 <div data-user-content style="font-weight: 600; font-size: 14px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${item.name}</div>
-                <div style="font-weight: 700; font-size: 14px; color: var(--primary); margin-top: 4px;">${item.price} ₺</div>
+                <div style="font-weight: 700; font-size: 14px; color: var(--primary); margin-top: 4px;">${formatMenuPrice(item.price)} ₺</div>
             </div>
         </div>
     `;
@@ -6629,24 +7030,28 @@ window.submitMenuSource = async function(type, modalId) {
             const file = document.getElementById('menuPdfFile').files[0];
             if(!file) return showToast('Lütfen bir PDF dosyası seçin.', 'error');
             const fd = new FormData(); fd.append('file', file);
-            await apiCall('/api/menu/upload-pdf', { method: 'POST', body: fd }, false);
-            showToast('Menü dosyan başarıyla yüklendi.', 'success');
+            const response = await apiCall('/api/menu/upload-pdf', { method: 'POST', body: fd }, false);
+            if (!response.ok) throw new Error((await response.json().catch(() => ({}))).message || 'PDF yüklenemedi.');
+            showToast('Menü kaynağı kaydedildi.', 'success');
         } else if (type === 'link') {
             const url = document.getElementById('menuLinkUrl').value;
             if(!url) return showToast('Lütfen link girin.', 'error');
-            await apiCall('/api/menu/import-link', { method: 'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({url}) });
-            showToast('Menü linkin başarıyla kaydedildi.', 'success');
+            const response = await apiCall('/api/menu/import-link', { method: 'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({url}) });
+            if (!response.ok) throw new Error((await response.json().catch(() => ({}))).message || 'Bağlantı kaydedilemedi.');
+            showToast('Menü kaynağı kaydedildi.', 'success');
         } else if (type === 'photo') {
             const files = document.getElementById('menuPhotoFiles').files;
             if(files.length === 0) return showToast('Lütfen fotoğraf seçin.', 'error');
             const fd = new FormData();
             for(let i=0; i<files.length; i++) fd.append('files', files[i]);
-            await apiCall('/api/menu/upload-images', { method: 'POST', body: fd }, false);
-            showToast('Menü fotoğrafların başarıyla yüklendi.', 'success');
+            const response = await apiCall('/api/menu/upload-images', { method: 'POST', body: fd }, false);
+            if (!response.ok) throw new Error((await response.json().catch(() => ({}))).message || 'Fotoğraflar yüklenemedi.');
+            showToast('Menü kaynakları kaydedildi.', 'success');
         }
         document.getElementById(modalId).remove();
+        await loadMenuSources();
     } catch(e) {
-        showToast('Bir hata oluştu.', 'error');
+        showToast(e.message || 'Bir hata oluştu.', 'error');
     }
 }
 

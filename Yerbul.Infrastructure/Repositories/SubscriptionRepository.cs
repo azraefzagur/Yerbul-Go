@@ -52,4 +52,25 @@ public sealed class SubscriptionRepository : ISubscriptionRepository
                 ScheduledStatus = SubscriptionStatusCodes.Scheduled
             }, cancellationToken: cancellationToken));
     }
+
+    public async Task<IReadOnlyCollection<int>> GetActivePlusBusinessIdsAsync(
+        IReadOnlyCollection<int> businessIds, DateTime nowUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (businessIds.Count == 0) return Array.Empty<int>();
+        if (nowUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("The entitlement timestamp must be UTC.", nameof(nowUtc));
+        using var connection = _factory.CreateConnection();
+        var ids = await connection.QueryAsync<int>(new CommandDefinition("""
+            SELECT DISTINCT b.Id
+            FROM dbo.Businesses b
+            JOIN dbo.BusinessSubscriptions s ON s.BusinessId = b.Id
+            JOIN dbo.SubscriptionPlans p ON p.Id = s.PlanId
+            WHERE b.Id IN @BusinessIds AND b.IsActive = 1 AND b.IsApproved = 1
+              AND p.Code = N'plus' AND p.IsActive = 1
+              AND s.Status IN (N'active', N'scheduled') AND s.CancelledAtUtc IS NULL
+              AND s.StartsAtUtc <= @NowUtc AND @NowUtc < s.ExpiresAtUtc
+            """, new { BusinessIds = businessIds, NowUtc = nowUtc }, cancellationToken: cancellationToken));
+        return ids.ToArray();
+    }
 }

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 210" preserveAspectRatio="none" fill="none" aria-hidden="true">
+  <defs><linearGradient id="wave" x1="0" y1="0" x2="0" y2="210" gradientUnits="userSpaceOnUse"><stop stop-color="#d8f5f2" stop-opacity=".72"/><stop offset="1" stop-color="#b7e8e5" stop-opacity=".9"/></linearGradient></defs>
+  <path d="M0 84C132 16 212 65 315 139C424 217 534 85 654 134C775 184 812 199 952 128C1089 59 1132 92 1263 154C1383 211 1482 29 1600 97V210H0V84Z" fill="url(#wave)"/>
+  <path d="M0 153C154 54 241 177 356 188C472 200 530 86 664 149C800 213 877 145 993 157C1116 169 1180 207 1321 149C1439 100 1509 119 1600 66V210H0V153Z" fill="#e6f8f6" opacity=".9"/>
+</svg>

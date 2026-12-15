@@ -42,6 +42,10 @@ public class VisitsController : ControllerBase
             return BadRequest(new { message = "Geçersiz işletme bilgisi." });
         }
 
+        var business = await _businessRepository.GetByIdAsync(request.BusinessId);
+        if (business is null || !business.IsActive || !business.IsApproved)
+            return NotFound(new { message = "İşletme bulunamadı." });
+
         try
         {
             await _visitRepository.RecordVisitAsync(userId, request.BusinessId);

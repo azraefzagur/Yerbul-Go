@@ -340,6 +340,23 @@ public class MenuRepository : IMenuRepository {
     private readonly IDbConnectionFactory _factory;
     public MenuRepository(IDbConnectionFactory factory) => _factory = factory;
 
+    public async Task<bool> ReorderCategoriesAsync(int businessId, IReadOnlyList<int> categoryIds) {
+        using var conn = _factory.CreateConnection();
+        conn.Open();
+        using var transaction = conn.BeginTransaction(System.Data.IsolationLevel.Serializable);
+        var existing = (await conn.QueryAsync<int>(
+            "SELECT Id FROM MenuCategories WITH (UPDLOCK, HOLDLOCK) WHERE BusinessId = @BusinessId",
+            new { BusinessId = businessId }, transaction)).ToHashSet();
+        if (existing.Count != categoryIds.Count || categoryIds.Distinct().Count() != existing.Count ||
+            categoryIds.Any(id => !existing.Contains(id))) return false;
+        for (var index = 0; index < categoryIds.Count; index++)
+            await conn.ExecuteAsync(
+                "UPDATE MenuCategories SET SortOrder = @SortOrder, UpdatedAt = SYSUTCDATETIME() WHERE Id = @Id AND BusinessId = @BusinessId",
+                new { Id = categoryIds[index], BusinessId = businessId, SortOrder = index }, transaction);
+        transaction.Commit();
+        return true;
+    }
+
     public async Task<IEnumerable<MenuCategory>> GetCategoriesByBusinessIdAsync(int businessId) {
         using var conn = _factory.CreateConnection();
         return await conn.QueryAsync<MenuCategory>(
@@ -356,10 +373,16 @@ public class MenuRepository : IMenuRepository {
 
     public async Task<int> CreateCategoryAsync(MenuCategory category) {
         using var conn = _factory.CreateConnection();
+        conn.Open();
+        using var transaction = conn.BeginTransaction(System.Data.IsolationLevel.Serializable);
         var sql = @"INSERT INTO MenuCategories (BusinessId, Name, ImageUrl, SortOrder, IsActive, CreatedAt, UpdatedAt)
                     OUTPUT INSERTED.Id
-                    VALUES (@BusinessId, @Name, @ImageUrl, @SortOrder, @IsActive, @CreatedAt, @UpdatedAt)";
-        return await conn.QuerySingleAsync<int>(sql, category);
+                    SELECT @BusinessId, @Name, @ImageUrl, COALESCE(MAX(SortOrder), -1) + 1,
+                           @IsActive, @CreatedAt, @UpdatedAt
+                    FROM MenuCategories WITH (UPDLOCK, HOLDLOCK) WHERE BusinessId = @BusinessId";
+        var id = await conn.QuerySingleAsync<int>(sql, category, transaction);
+        transaction.Commit();
+        return id;
     }
 
     public async Task UpdateCategoryAsync(MenuCategory category) {
@@ -588,7 +611,7 @@ public class UserBusinessVisitRepository : IUserBusinessVisitRepository {
             @"SELECT TOP (@Limit) v.BusinessId, b.CategoryId, COUNT(*) as VisitCount, MAX(v.VisitedAt) as LastVisit
               FROM UserBusinessVisits v
               INNER JOIN Businesses b ON b.Id = v.BusinessId
-              WHERE v.UserId = @UserId
+              WHERE v.UserId = @UserId AND b.IsActive = 1 AND b.IsApproved = 1
               GROUP BY v.BusinessId, b.CategoryId
               ORDER BY VisitCount DESC, LastVisit DESC",
             new { UserId = userId, Limit = limit });

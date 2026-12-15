@@ -1,8 +1,12 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
+using System.Security.Claims;
 using System.Text;
+using System.Text.Json;
+using System.Threading.RateLimiting;
 using Yerbul.Application.Services;
 using Yerbul.Application.Workers;
 using Yerbul.Domain.Interfaces;
@@ -31,9 +35,11 @@ builder.Services.AddDataProtection()
 // 1. Dapper Connection Factory
 builder.Services.AddSingleton<IDbConnectionFactory>(sp => 
     new DbConnectionFactory(builder.Configuration.GetConnectionString("DefaultConnection")!));
+builder.Services.AddScoped<IAccountActiveValidator, SqlAccountActiveValidator>();
 
 // 2. Repositories
 builder.Services.AddScoped<IUserRepository, UserRepository>();
+builder.Services.AddScoped<ISubscriptionRepository, SubscriptionRepository>();
 builder.Services.AddScoped<IProfileRepository, ProfileRepository>();
 builder.Services.AddScoped<IBusinessRepository, BusinessRepository>();
 builder.Services.AddScoped<IYeriRecommendationRepository, YeriRecommendationRepository>();
@@ -56,10 +62,13 @@ builder.Services.AddScoped<IUserBusinessVisitRepository, UserBusinessVisitReposi
 
 // 3. Application Services
 builder.Services.AddScoped<YeriRecommendationService>();
+builder.Services.AddScoped<SubscriptionEntitlementService>();
 builder.Services.AddSingleton<SmartRecommendationScoringService>();
 builder.Services.AddSingleton<YeriRankingService>();
 builder.Services.AddHttpClient<BusinessAddressGeocoder>();
 builder.Services.AddHttpClient<GeminiAIClient>();
+builder.Services.AddHttpClient("RoutePreview", client => client.Timeout = TimeSpan.FromSeconds(8));
+builder.Services.AddScoped<IRoutingProvider, OsrmRoutingProvider>();
 builder.Services.AddSingleton<YeriModelStatus>();
 if (builder.Configuration["AI:Provider"]?.Equals("Ollama", StringComparison.OrdinalIgnoreCase) == true)
 {
@@ -96,9 +105,107 @@ if (builder.Configuration.GetValue<bool>("Workers:Translation:Enabled"))
     builder.Services.AddHostedService<TranslationWorkerService>();
 }
 
+// Phase 1 (F-RATE-01): named rate-limit policies for authentication endpoints.
+// Configured via the `AuthRateLimiting` section with safe defaults. The policies
+// are also reusable by future password-reset / email-verification endpoints.
+//
+// Client-identity rules:
+//   - Anonymous (login, register, forgot-password) policies key on the remote
+//     IP taken from HttpContext.Connection.RemoteIpAddress. The server does NOT
+//     trust X-Forwarded-For; a reverse proxy must terminate TLS and set
+//     ASPNETCORE_FORWARDEDHEADERS_ENABLED + a whitelist.
+//   - Authenticated policies (password change) key on the user id claim so that
+//     a shared NAT does not punish unrelated users.
+var rateSection = builder.Configuration.GetSection("AuthRateLimiting");
+int loginPerMinute          = rateSection.GetValue<int?>("LoginPerMinutePerIp")         ?? 10;
+int registerPerMinute       = rateSection.GetValue<int?>("RegisterPerMinutePerIp")      ?? 5;
+int passwordChangePerMinute = rateSection.GetValue<int?>("PasswordChangePerMinutePerUser") ?? 5;
+int queueLimit              = rateSection.GetValue<int?>("QueueLimit") ?? 0;
+
+static string AnonKey(HttpContext ctx)
+{
+    var ip = ctx.Connection.RemoteIpAddress;
+    if (ip is null) return "unknown";
+    if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+    return ip.ToString();
+}
+
+static string AuthKey(HttpContext ctx) =>
+    ctx.User.FindFirstValue(ClaimTypes.NameIdentifier)
+        ?? ctx.User.FindFirstValue(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)
+        ?? AnonKey(ctx);
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, token) =>
+    {
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+            context.HttpContext.Response.Headers.RetryAfter = ((int)retryAfter.TotalSeconds).ToString();
+        context.HttpContext.Response.ContentType = "application/json; charset=utf-8";
+        var payload = JsonSerializer.Serialize(new {
+            code = "RATE_LIMITED",
+            message = "Çok fazla istek gönderildi. Lütfen biraz sonra tekrar deneyin."
+        });
+        await context.HttpContext.Response.WriteAsync(payload, token);
+    };
+
+    options.AddPolicy("auth-login", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(AnonKey(httpContext), _ => new FixedWindowRateLimiterOptions {
+            PermitLimit = loginPerMinute, Window = TimeSpan.FromMinutes(1),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst, QueueLimit = queueLimit, AutoReplenishment = true
+        }));
+
+    options.AddPolicy("auth-register", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(AnonKey(httpContext), _ => new FixedWindowRateLimiterOptions {
+            PermitLimit = registerPerMinute, Window = TimeSpan.FromMinutes(1),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst, QueueLimit = queueLimit, AutoReplenishment = true
+        }));
+
+    options.AddPolicy("auth-password", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(AuthKey(httpContext), _ => new FixedWindowRateLimiterOptions {
+            PermitLimit = passwordChangePerMinute, Window = TimeSpan.FromMinutes(1),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst, QueueLimit = queueLimit, AutoReplenishment = true
+        }));
+
+    // Reusable future-phase policy so the password-reset / email-verification
+    // endpoints can opt in with one attribute. Not yet attached to any route.
+    options.AddPolicy("auth-sensitive", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(AnonKey(httpContext), _ => new FixedWindowRateLimiterOptions {
+            PermitLimit = loginPerMinute, Window = TimeSpan.FromMinutes(1),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst, QueueLimit = queueLimit, AutoReplenishment = true
+        }));
+});
+
 // 5. JWT Authentication
 var jwtSettings = builder.Configuration.GetSection("JwtSettings");
 var secretKey = jwtSettings["Secret"];
+
+// Phase 0.1 (F-SEC-01): fail-fast when the JWT signing key is missing or too
+// weak. The secret must be supplied via User Secrets (development) or the
+// JwtSettings__Secret environment variable (production). Never fall back to
+// a hardcoded default: a predictable signing key lets anyone forge tokens.
+if (string.IsNullOrWhiteSpace(secretKey) ||
+    Encoding.UTF8.GetByteCount(secretKey) < 32)
+{
+    throw new InvalidOperationException(
+        "JwtSettings:Secret is not configured or is shorter than 32 bytes. " +
+        "Set it via `dotnet user-secrets set \"JwtSettings:Secret\" <value>` " +
+        "in development, or the JwtSettings__Secret environment variable in production. " +
+        "See docs/SECURE_CONFIGURATION.md.");
+}
+
+// Gemini is optional: only require the API key when the active AI provider is
+// Gemini. Ollama-only deployments must not demand a Gemini key.
+var aiProvider = builder.Configuration["AI:Provider"];
+if (string.Equals(aiProvider, "Gemini", StringComparison.OrdinalIgnoreCase) &&
+    string.IsNullOrWhiteSpace(builder.Configuration["GeminiSettings:ApiKey"]))
+{
+    throw new InvalidOperationException(
+        "AI:Provider is set to Gemini but GeminiSettings:ApiKey is not configured. " +
+        "Set it via User Secrets in development or the GeminiSettings__ApiKey " +
+        "environment variable in production. See docs/SECURE_CONFIGURATION.md.");
+}
 
 builder.Services.AddAuthentication(options =>
 {
@@ -121,6 +228,15 @@ builder.Services.AddAuthentication(options =>
     // Cookie and Authorization Bearer header support for JWT
     options.Events = new JwtBearerEvents
     {
+        OnTokenValidated = async context =>
+        {
+            var claim = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier)
+                ?? context.Principal?.FindFirstValue(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub);
+            if (!int.TryParse(claim, out var userId)) { context.Fail("Invalid account."); return; }
+            var active = await context.HttpContext.RequestServices.GetRequiredService<IAccountActiveValidator>()
+                .IsActiveAsync(userId, context.HttpContext.RequestAborted);
+            if (!active) context.Fail("Account inactive.");
+        },
         OnMessageReceived = context =>
         {
             // 1. Standard Authorization header (Bearer <token>) for external API clients
@@ -143,14 +259,23 @@ builder.Services.AddAuthentication(options =>
             }
             return Task.CompletedTask;
         },
+        // Phase 1 (F-LOG-01): structured logging via ILogger. We log the path
+        // and the exception type only; we never log the token value, request
+        // body, cookies, or headers that might carry credentials.
         OnAuthenticationFailed = context =>
         {
-            Console.WriteLine($"[DEBUG-JWT] OnAuthenticationFailed: Path={context.Request.Path}, Exception={context.Exception.GetType().Name} - {context.Exception.Message}");
+            var logger = context.HttpContext.RequestServices
+                .GetRequiredService<ILoggerFactory>().CreateLogger("Yerbul.Auth.Jwt");
+            logger.LogDebug("JWT authentication failed for {Path}: {ExceptionType}",
+                context.Request.Path, context.Exception.GetType().Name);
             return Task.CompletedTask;
         },
         OnChallenge = context =>
         {
-            Console.WriteLine($"[DEBUG-JWT] OnChallenge: Path={context.Request.Path}, Error={context.Error}, ErrorDescription={context.ErrorDescription}");
+            var logger = context.HttpContext.RequestServices
+                .GetRequiredService<ILoggerFactory>().CreateLogger("Yerbul.Auth.Jwt");
+            logger.LogDebug("JWT challenge issued for {Path}: {Error}",
+                context.Request.Path, context.Error);
             return Task.CompletedTask;
         }
     };
@@ -181,11 +306,31 @@ app.UseRouting();
 app.UseAuthentication();
 app.UseAuthorization();
 
+// Phase 1 rate limiter must sit after authentication so that per-user keys
+// resolve correctly for authenticated policies.
+app.UseRateLimiter();
+
 // Map API Controllers and MVC Views
 app.MapControllerRoute(
     name: "default",
     pattern: "{controller=Home}/{action=Index}/{id?}");
 
+// Phase 1 (F-CONFIG-01): unknown /api/* paths must return a JSON 404 rather
+// than fall through to index.html. MapFallback with a route template produces
+// an endpoint with the lowest priority, so real controller routes
+// (/api/auth/me, /api/businesses/{id}, …) still win when they match.
+app.MapFallback("/api/{**_apiRest}", async ctx =>
+{
+    ctx.Response.StatusCode = StatusCodes.Status404NotFound;
+    ctx.Response.ContentType = "application/json; charset=utf-8";
+    await ctx.Response.WriteAsync(JsonSerializer.Serialize(new {
+        code = "API_ENDPOINT_NOT_FOUND",
+        message = "İstenen API uç noktası bulunamadı."
+    }));
+});
+
+// SPA fallback for everything else. Routed after the API fallback so the two
+// never collide.
 app.MapFallbackToFile("index.html");
 
 app.Run();

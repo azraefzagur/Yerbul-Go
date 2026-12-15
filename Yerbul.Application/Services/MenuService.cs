@@ -153,7 +153,7 @@ public class MenuService {
             SourceUrl = sourceUrl,
             FilePath = filePath,
             OriginalFileName = originalFileName,
-            Status = "active"
+            Status = "pending"
         };
         var id = await _menuRepository.CreateSourceAsync(source);
         return id;
