@@ -23,9 +23,9 @@ public class UserRepository : IUserRepository {
 
     public async Task<int> AddAsync(User user) {
         using var conn = _factory.CreateConnection();
-        var sql = @"INSERT INTO Users (Email, PasswordHash, Role, PreferredLang, EmailConfirmed, IsActive, CreatedAt, UpdatedAt)
+        var sql = @"INSERT INTO Users (Email, PasswordHash, Role, PreferredLang, EmailConfirmed, IsActive, CreatedAt, UpdatedAt, SecurityStamp)
                     OUTPUT INSERTED.Id
-                    VALUES (@Email, @PasswordHash, @Role, @PreferredLang, @EmailConfirmed, @IsActive, @CreatedAt, @UpdatedAt)";
+                    VALUES (@Email, @PasswordHash, @Role, @PreferredLang, @EmailConfirmed, @IsActive, @CreatedAt, @UpdatedAt, @SecurityStamp)";
         return await conn.QuerySingleAsync<int>(sql, user);
     }
 
@@ -37,13 +37,14 @@ public class UserRepository : IUserRepository {
         await conn.ExecuteAsync(sql, user);
     }
 
-    public async Task<bool> UpdatePasswordHashAsync(int userId, string expectedHash, string newHash) {
+    public async Task<bool> UpdatePasswordHashAsync(int userId, string expectedHash, string newHash, Guid newSecurityStamp) {
         using var conn = _factory.CreateConnection();
+        // Rotating the stamp signs out every other session holding the old password.
         var affected = await conn.ExecuteAsync(
-            @"UPDATE Users SET PasswordHash = @NewHash, UpdatedAt = SYSUTCDATETIME()
+            @"UPDATE Users SET PasswordHash = @NewHash, SecurityStamp = @NewStamp, UpdatedAt = SYSUTCDATETIME()
               WHERE Id = @UserId AND IsActive = 1
                 AND PasswordHash COLLATE Latin1_General_100_BIN2 = @ExpectedHash",
-            new { UserId = userId, ExpectedHash = expectedHash, NewHash = newHash });
+            new { UserId = userId, ExpectedHash = expectedHash, NewHash = newHash, NewStamp = newSecurityStamp });
         return affected == 1;
     }
 }

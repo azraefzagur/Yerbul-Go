@@ -13,8 +13,8 @@ namespace Yerbul.Web.Services.Email;
 /// never throws: an email problem can not undo or fail a registration, an
 /// approval or a premium activation.
 ///
-/// Authentication emails (verification, password reset, email change) are not
-/// sent from here; they arrive with their endpoints in a later phase.
+/// Authentication emails carry their token-bearing link as a sensitive,
+/// expiring parameter (see docs/EMAIL_INFRASTRUCTURE.md §11).
 /// </summary>
 public sealed class TransactionalEmailNotifier {
     private readonly IEmailOutboxService _outbox;
@@ -72,7 +72,20 @@ public sealed class TransactionalEmailNotifier {
         }, $"premium-activated:request:{premiumRequestId}");
     }, "PremiumActivated");
 
-    private Task EnqueueForUserAsync(int userId, EmailTemplateKind template, Dictionary<string, string?> parameters, string idempotencyKey) =>
+    public Task NotifyPasswordResetAsync(int userId, long tokenId, string resetUrl, DateTime expiresAtUtc, int expiryMinutes) =>
+        EnqueueForUserAsync(userId, EmailTemplateKind.PasswordReset, new() {
+            [EmailTemplateCatalog.ExpirationMinutes] = expiryMinutes.ToString(CultureInfo.InvariantCulture)
+        }, $"password-reset:token:{tokenId}",
+        sensitive: new() { [EmailTemplateCatalog.ActionUrl] = resetUrl },
+        expiresAtUtc: expiresAtUtc);
+
+    public Task NotifyPasswordChangedAsync(int userId, DateTime changedAtUtc) =>
+        EnqueueForUserAsync(userId, EmailTemplateKind.PasswordChanged, new() {
+            [EmailTemplateCatalog.ChangedAt] = DateTime.SpecifyKind(changedAtUtc, DateTimeKind.Utc).ToString("O", CultureInfo.InvariantCulture)
+        }, $"password-changed:user:{userId}:{changedAtUtc.Ticks}");
+
+    private Task EnqueueForUserAsync(int userId, EmailTemplateKind template, Dictionary<string, string?> parameters, string idempotencyKey,
+        Dictionary<string, string?>? sensitive = null, DateTime? expiresAtUtc = null) =>
         SafeAsync(async () => {
             using var conn = _db.CreateConnection();
             var user = await conn.QuerySingleOrDefaultAsync<RecipientRow>("""
@@ -91,6 +104,8 @@ public sealed class TransactionalEmailNotifier {
                 UserId = userId,
                 Language = user.PreferredLang,
                 Parameters = parameters,
+                SensitiveParameters = sensitive ?? new Dictionary<string, string?>(),
+                ExpiresAtUtc = expiresAtUtc,
                 IdempotencyKey = idempotencyKey
             }, CancellationToken.None);
             if (result.Status == EmailEnqueueStatus.Rejected)

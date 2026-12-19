@@ -1859,6 +1859,134 @@ function authShell(content, tall = false, showBack = true) {
     if (back) back.addEventListener("click", () => renderAuth("start"));
 }
 
+// Shows a server or local message in an auth form status line (text only, never HTML).
+function setAuthStatus(element, message, kind) {
+    if (!element) return;
+    element.textContent = uiSource(message);
+    element.dataset.kind = kind;
+    element.hidden = false;
+}
+
+async function readAuthResponse(response) {
+    const data = await response.json().catch(() => ({}));
+    if (response.status === 429) return { ok: false, data, message: "Çok fazla istek gönderildi. Lütfen biraz sonra tekrar deneyin." };
+    return { ok: response.ok, data, message: data.message || data.Message || "" };
+}
+
+function renderForgotPassword() {
+    authShell(`${brand("brand-card")}
+        <h1 class="auth-title">Şifremi Unuttum</h1>
+        <p class="auth-subtitle">E-posta adresinizi girin, size şifre sıfırlama bağlantısı gönderelim</p>
+        <form class="form-stack" data-forgot-form novalidate>
+            ${field('E-posta', icons.mail, "ornek@email.com", "email", true)}
+            <p class="auth-status" role="status" aria-live="polite" data-auth-status hidden></p>
+            <button class="primary-button" type="submit">Bağlantı Gönder</button>
+            <a class="forgot-link" href="#" data-back-to-login>Giriş ekranına dön</a>
+        </form>`);
+    document.querySelector('[data-back-to-login]')?.addEventListener('click', event => {
+        event.preventDefault();
+        renderAuth("login");
+    });
+    const form = document.querySelector('[data-forgot-form]');
+    const status = form.querySelector('[data-auth-status]');
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        const email = form.querySelector('input[type="email"]').value.trim();
+        if (!email || !email.includes('@')) {
+            setAuthStatus(status, "Geçerli bir e-posta adresi girin.", "error");
+            return;
+        }
+        const button = form.querySelector('button[type="submit"]');
+        button.disabled = true;
+        try {
+            const result = await readAuthResponse(await fetch('/api/auth/password/forgot', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email })
+            }));
+            setAuthStatus(status, result.message || "Bir hata oluştu. Lütfen tekrar deneyin.", result.ok ? "success" : "error");
+        } catch (_) {
+            setAuthStatus(status, "Bağlantı kurulamadı. Lütfen tekrar deneyin.", "error");
+        } finally {
+            button.disabled = false;
+        }
+    });
+}
+
+function renderResetPassword() {
+    // Read the token once, then drop it from the address bar and history so it
+    // is not kept in the browser history or sent onward as a referrer.
+    const token = new URLSearchParams(window.location.search).get('token') || window.pendingPasswordResetToken || '';
+    window.pendingPasswordResetToken = token;
+    if (window.location.search) window.history.replaceState({}, '', '/reset-password');
+
+    if (!token) {
+        authShell(`${brand("brand-card")}
+            <h1 class="auth-title">Şifre Sıfırlama</h1>
+            <p class="auth-subtitle">Şifre sıfırlama bağlantısı geçersiz, kullanılmış veya süresi dolmuş. Lütfen yeni bir bağlantı isteyin.</p>
+            <button class="primary-button" type="button" data-request-new-link>Yeni Bağlantı İste</button>`, false, false);
+        document.querySelector('[data-request-new-link]').addEventListener('click', () => renderAuth("forgot"));
+        return;
+    }
+
+    authShell(`${brand("brand-card")}
+        <h1 class="auth-title">Yeni Şifre Belirle</h1>
+        <p class="auth-subtitle">Şifre en az 6 karakter olmalıdır.</p>
+        <form class="form-stack" data-reset-form novalidate>
+            <div class="field password-field"><label>Yeni Şifre</label><div class="input-wrap">${icons.lock}<input type="password" autocomplete="new-password" placeholder="••••••••" data-reset-new required></div></div>
+            <div class="field password-field"><label>Yeni Şifre (Tekrar)</label><div class="input-wrap">${icons.lock}<input type="password" autocomplete="new-password" placeholder="••••••••" data-reset-confirm required></div></div>
+            <p class="auth-status" role="status" aria-live="polite" data-auth-status hidden></p>
+            <button class="primary-button" type="submit">Şifreyi Güncelle</button>
+        </form>`, false, false);
+    const form = document.querySelector('[data-reset-form]');
+    const status = form.querySelector('[data-auth-status]');
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        const newPassword = form.querySelector('[data-reset-new]').value;
+        const confirmPassword = form.querySelector('[data-reset-confirm]').value;
+        if (newPassword !== confirmPassword) { setAuthStatus(status, "Yeni şifreler eşleşmiyor.", "error"); return; }
+        if (newPassword.length < 6) { setAuthStatus(status, "Şifre en az 6 karakter olmalıdır.", "error"); return; }
+        const button = form.querySelector('button[type="submit"]');
+        button.disabled = true;
+        try {
+            const result = await readAuthResponse(await fetch('/api/auth/password/reset', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token, newPassword, confirmPassword })
+            }));
+            if (result.ok) {
+                window.pendingPasswordResetToken = '';
+                localStorage.removeItem(AUTH_KEY); // the server revoked every session
+                document.querySelector('.auth-subtitle')?.remove();
+                form.innerHTML = '';
+                const done = document.createElement('p');
+                done.className = 'auth-status';
+                form.append(done);
+                setAuthStatus(done, result.message, "success");
+                const login = document.createElement('button');
+                login.type = 'button';
+                login.className = 'primary-button';
+                login.textContent = uiSource("Giriş Yap");
+                login.addEventListener('click', () => { window.history.pushState({}, '', '/auth'); renderAuth("login"); });
+                form.append(login);
+                return;
+            }
+            setAuthStatus(status, result.message || "Bir hata oluştu. Lütfen tekrar deneyin.", "error");
+            if (result.data?.code === 'RESET_TOKEN_INVALID') {
+                window.pendingPasswordResetToken = '';
+                button.textContent = uiSource("Yeni Bağlantı İste");
+                button.type = 'button';
+                button.disabled = false;
+                button.addEventListener('click', () => renderAuth("forgot"), { once: true });
+                return;
+            }
+        } catch (_) {
+            setAuthStatus(status, "Bağlantı kurulamadı. Lütfen tekrar deneyin.", "error");
+        }
+        button.disabled = false;
+    });
+}
+
 function renderAuth(mode = "start") {
     if (typeof registrationMap !== 'undefined' && registrationMap) {
         registrationMap.remove();
@@ -1873,10 +2001,14 @@ function renderAuth(mode = "start") {
             <form class="form-stack" data-account-type="${mode}">
                 ${field('E-posta', icons.mail, "ornek@email.com", "email", true)}
                 ${passwordField('Şifre', false, true)}
-                <a class="forgot-link" href="#">Şifremi Unuttum</a>
+                <a class="forgot-link" href="#" data-forgot-password>Şifremi Unuttum</a>
                 <button class="primary-button" type="button" data-login-complete>Giriş Yap</button>
             </form>`);
         bindLoginButtons();
+        document.querySelector('[data-forgot-password]')?.addEventListener('click', event => {
+            event.preventDefault();
+            renderAuth("forgot");
+        });
         fetch('/api/categories').then(r => r.json()).then(cats => {
             const grid = document.getElementById('dynamic-interests');
             if(grid) {
@@ -1884,6 +2016,11 @@ function renderAuth(mode = "start") {
                 bindInterestCards();
             }
         });
+        return;
+    }
+
+    if (mode === "forgot") {
+        renderForgotPassword();
         return;
     }
 
@@ -5104,6 +5241,7 @@ function showCampaignDetail(campaign) {
 
 function route() {
     const path = window.location.pathname.toLowerCase();
+    if (path === "/reset-password") return renderResetPassword();
     if (path.includes("menu")) return renderMenu();
     if (path.includes("business-profile")) return renderBusinessProfile();
     if (path.includes("auth")) return renderAuth("start");

@@ -1567,6 +1567,24 @@ body.frequent-modal-open {
     font-weight: 500;
 }
 
+.auth-status {
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: 10px;
+    font-size: 14px;
+    line-height: 1.45;
+}
+
+.auth-status[data-kind="success"] {
+    background: var(--success-background);
+    color: var(--success-text);
+}
+
+.auth-status[data-kind="error"] {
+    background: var(--danger-background);
+    color: var(--danger-text);
+}
+
 .check-row,
 .radio-row {
     display: flex;

@@ -231,5 +231,5 @@ return failures == 0 ? 0 : 1;
 
 sealed class TestAccountActiveValidator : IAccountActiveValidator
 {
-    public Task<bool> IsActiveAsync(int userId, CancellationToken cancellationToken) => Task.FromResult(true);
+    public Task<bool> IsActiveAsync(int userId, string? securityStamp, CancellationToken cancellationToken) => Task.FromResult(true);
 }

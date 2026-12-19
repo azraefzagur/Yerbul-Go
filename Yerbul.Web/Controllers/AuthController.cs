@@ -160,9 +160,9 @@ public class AuthController : ControllerBase {
             user = persistedUser;
         } else {
             user.Id = await registrationConnection.QuerySingleAsync<int>(@"
-INSERT INTO Users (Email, PasswordHash, Role, PreferredLang, EmailConfirmed, IsActive, CreatedAt, UpdatedAt)
+INSERT INTO Users (Email, PasswordHash, Role, PreferredLang, EmailConfirmed, IsActive, CreatedAt, UpdatedAt, SecurityStamp)
 OUTPUT INSERTED.Id
-VALUES (@Email, @PasswordHash, @Role, @PreferredLang, @EmailConfirmed, @IsActive, @CreatedAt, @UpdatedAt)", user, registrationTransaction);
+VALUES (@Email, @PasswordHash, @Role, @PreferredLang, @EmailConfirmed, @IsActive, @CreatedAt, @UpdatedAt, @SecurityStamp)", user, registrationTransaction);
         }
         var userId = user.Id;
         var hasProfile = await registrationConnection.ExecuteScalarAsync<bool>(
@@ -388,25 +388,73 @@ VALUES (@OwnerUserId, @CategoryId, @Name, @Description, @OriginalLang, @Phone, @
         var userIdStr = (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value);
         if (!int.TryParse(userIdStr, out var userId)) return Unauthorized();
 
-        if (request.NewPassword != request.ConfirmPassword) return BadRequest(new { Message = "Yeni şifreler eşleşmiyor." });
-        if (string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < 6) return BadRequest(new { Message = "Şifre en az 6 karakter olmalıdır." });
-
         var user = await _userRepository.GetByIdAsync(userId);
         if (user == null) return NotFound();
         if (!user.IsActive) return Unauthorized();
-        if (user.Role == "admin" && request.NewPassword.Length < 16) {
-            return BadRequest(new { Message = "Admin şifresi en az 16 karakter olmalıdır." });
-        }
+        var passwordError = PasswordRules.Validate(request.NewPassword, request.ConfirmPassword, user.Role);
+        if (passwordError is not null) return BadRequest(new { Message = passwordError });
 
         if (string.IsNullOrEmpty(request.CurrentPassword) || !BCrypt.Net.BCrypt.Verify(request.CurrentPassword, user.PasswordHash)) {
             return BadRequest(new { Message = "Mevcut şifreniz hatalı." });
         }
 
         var newHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
-        var updated = await _userRepository.UpdatePasswordHashAsync(userId, user.PasswordHash, newHash);
+        var newStamp = Guid.NewGuid();
+        var updated = await _userRepository.UpdatePasswordHashAsync(userId, user.PasswordHash, newHash, newStamp);
         if (!updated) return Conflict(new { Message = "Şifre güncellenemedi. Hesap durumunuzu ve mevcut şifrenizi tekrar kontrol edin." });
 
+        // The stamp rotation signs out every other session; keep this one signed in.
+        user.SecurityStamp = newStamp;
+        Response.Cookies.Append("X-Access-Token", GenerateJwtToken(user), GetAuthCookieOptions());
+        await _emailNotifier.NotifyPasswordChangedAsync(userId, DateTime.UtcNow);
+
         return Ok(new { Message = "Şifreniz güncellendi." });
+    }
+
+    private const string PasswordResetRequestedMessage =
+        "Bu e-posta adresiyle kayıtlı bir hesap varsa, şifre sıfırlama bağlantısı gönderildi. Gelen kutunuzu ve istenmeyen klasörünü kontrol edin.";
+
+    // Roadmap §3.1. Always answers with the same message for known and unknown
+    // addresses (no account enumeration). Per-IP limit via "auth-sensitive";
+    // per-account limit inside PasswordResetService.
+    [AllowAnonymous]
+    [EnableRateLimiting("auth-sensitive")]
+    [HttpPost("password/forgot")]
+    public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request,
+        [FromServices] PasswordResetService passwordReset) {
+        if (!passwordReset.IsAvailable)
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new {
+                Code = "PASSWORD_RESET_UNAVAILABLE",
+                Message = "Şifre sıfırlama şu anda kullanılamıyor. Lütfen daha sonra tekrar deneyin."
+            });
+        var email = request.Email?.Trim();
+        if (string.IsNullOrEmpty(email) || email.Length > 256 || !email.Contains('@'))
+            return BadRequest(new { Message = "Geçerli bir e-posta adresi girin." });
+
+        await passwordReset.RequestAsync(email, HttpContext.Connection.RemoteIpAddress?.ToString(), HttpContext.RequestAborted);
+        return Ok(new { Message = PasswordResetRequestedMessage });
+    }
+
+    [AllowAnonymous]
+    [EnableRateLimiting("auth-sensitive")]
+    [HttpPost("password/reset")]
+    public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request,
+        [FromServices] PasswordResetService passwordReset) {
+        var result = await passwordReset.ResetAsync(request.Token, request.NewPassword, request.ConfirmPassword,
+            HttpContext.RequestAborted);
+        switch (result.Outcome) {
+            case PasswordResetOutcome.InvalidToken:
+                return BadRequest(new {
+                    Code = "RESET_TOKEN_INVALID",
+                    Message = "Şifre sıfırlama bağlantısı geçersiz, kullanılmış veya süresi dolmuş. Lütfen yeni bir bağlantı isteyin."
+                });
+            case PasswordResetOutcome.InvalidPassword:
+                return BadRequest(new { Code = "PASSWORD_INVALID", Message = result.Error });
+        }
+
+        // Every session was revoked by the stamp rotation; drop this browser's cookie too.
+        Response.Cookies.Delete("X-Access-Token", GetDeleteCookieOptions());
+        return Ok(new { Message = "Şifreniz güncellendi. Yeni şifrenizle giriş yapabilirsiniz." });
     }
 
     private string GenerateJwtToken(User user) {
@@ -419,7 +467,8 @@ VALUES (@OwnerUserId, @CategoryId, @Name, @Description, @OriginalLang, @Phone, @
             new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
             new Claim(JwtRegisteredClaimNames.Email, user.Email),
             new Claim(ClaimTypes.Role, user.Role),
-            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+            new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+            new Claim(Yerbul.Web.Security.SqlAccountActiveValidator.SecurityStampClaim, user.SecurityStamp.ToString())
         };
 
         var token = new JwtSecurityToken(
@@ -553,4 +602,14 @@ public class UpdatePasswordRequest {
     public string CurrentPassword { get; set; } = string.Empty;
     public string NewPassword { get; set; } = string.Empty;
     public string ConfirmPassword { get; set; } = string.Empty;
+}
+
+public class ForgotPasswordRequest {
+    public string? Email { get; set; }
+}
+
+public class ResetPasswordRequest {
+    public string? Token { get; set; }
+    public string? NewPassword { get; set; }
+    public string? ConfirmPassword { get; set; }
 }

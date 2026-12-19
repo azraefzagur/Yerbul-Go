@@ -11,6 +11,8 @@ public class User {
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+    /// <summary>Embedded in every JWT; changing it signs out every existing session (migration 024).</summary>
+    public Guid SecurityStamp { get; set; } = Guid.NewGuid();
 }
 
 public class Profile {

@@ -109,6 +109,7 @@ if (builder.Configuration.GetValue<bool>("Workers:Translation:Enabled"))
 // default; see docs/EMAIL_INFRASTRUCTURE.md. When enabled, invalid settings
 // stop startup with a clear message (options are validated on start).
 builder.Services.AddYerbulEmail(builder.Configuration);
+builder.Services.AddScoped<PasswordResetService>();
 
 // Phase 1 (F-RATE-01): named rate-limit policies for authentication endpoints.
 // Configured via the `AuthRateLimiting` section with safe defaults. The policies
@@ -173,8 +174,8 @@ builder.Services.AddRateLimiter(options =>
             QueueProcessingOrder = QueueProcessingOrder.OldestFirst, QueueLimit = queueLimit, AutoReplenishment = true
         }));
 
-    // Reusable future-phase policy so the password-reset / email-verification
-    // endpoints can opt in with one attribute. Not yet attached to any route.
+    // Anonymous sensitive endpoints: POST /api/auth/password/forgot and
+    // /api/auth/password/reset (and future email-verification endpoints).
     options.AddPolicy("auth-sensitive", httpContext =>
         RateLimitPartition.GetFixedWindowLimiter(AnonKey(httpContext), _ => new FixedWindowRateLimiterOptions {
             PermitLimit = loginPerMinute, Window = TimeSpan.FromMinutes(1),
@@ -238,9 +239,10 @@ builder.Services.AddAuthentication(options =>
             var claim = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier)
                 ?? context.Principal?.FindFirstValue(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub);
             if (!int.TryParse(claim, out var userId)) { context.Fail("Invalid account."); return; }
+            var stamp = context.Principal?.FindFirstValue(SqlAccountActiveValidator.SecurityStampClaim);
             var active = await context.HttpContext.RequestServices.GetRequiredService<IAccountActiveValidator>()
-                .IsActiveAsync(userId, context.HttpContext.RequestAborted);
-            if (!active) context.Fail("Account inactive.");
+                .IsActiveAsync(userId, stamp, context.HttpContext.RequestAborted);
+            if (!active) context.Fail("Account inactive or session revoked.");
         },
         OnMessageReceived = context =>
         {

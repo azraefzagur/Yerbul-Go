@@ -39,6 +39,7 @@ Proje, varsayılan olarak yerel SQL Server kurulumunuza (`.`) bağlanır ve `Yer
    - `database/021_user_premium.sql`
    - `database/022_business_view_analytics.sql`
    - `database/023_create_email_outbox.sql`
+   - `database/024_password_reset_and_security_stamp.sql`
 
 `005_seed_demo_businesses.sql`, `seed_campaigns.sql` ve `fix_*.sql` dosyaları demo/veri düzeltme amaçlıdır; normal sıralı kurulumun parçası değildir. Mevcut veritabanında yalnızca henüz uygulanmamış numaralı migration'ları sırasıyla çalıştırın. `018` kullanıcı rotaları ve duraklarını oluşturur; `019` Premium başvurularını ve iç kodu `plus` olan planı ekler. `020` yalnızca planın görünen adını günceller. `022` işletme profili görüntülenme sayacı için gereklidir; `023` işlemsel e-posta kuyruğunu (`EmailOutbox`) oluşturur ve e-posta bildirimleri bu tablo olmadan gönderilmez (ayrıntılar: `docs/EMAIL_INFRASTRUCTURE.md`).
 
@@ -84,3 +85,12 @@ Araç güzergâhı önizlemesi için kendi OSRM sunucunuzun kök adresini `Routi
 İşletme özellikleri mevcut `Businesses.Amenities` JSON alanında `wifi`, `sockets`, `outdoor`, `accessible`, `pets`, `vegan` anahtarlarıyla saklanır. İşletme profili her özelliği var, yok veya belirtilmemiş olarak kaydeder. Keşif filtreleri ve Yeri yalnızca açıkça `true` olan özellikleri eşleştirir; eski boş alanlar bilinmiyor olarak kalır.
 
 Yeri her mesaj öncesinde tarayıcının verdiği güncel konumu kullanır. İşletme araması ve rota önerisi için konum gereklidir; tarayıcı konum izni vermezse sonuç üretmek yerine izin isteme mesajı gösterilir. Tarayıcı konum API'si güvenli bağlantı veya `localhost` gerektirir.
+
+## Şifre sıfırlama ve oturum iptali
+
+Şifre sıfırlama için `024_password_reset_and_security_stamp.sql` gerekir ve e-posta gönderimi açık olmalıdır (`Email:Enabled=true`, bkz. `docs/EMAIL_INFRASTRUCTURE.md`). E-posta kapalıyken `POST /api/auth/password/forgot` 503 döner.
+
+- Giriş ekranındaki **Şifremi Unuttum** bağlantısı e-posta ister. Yanıt, adres kayıtlı olsun olmasın aynıdır. Hesap başına 15 dakikada en fazla 3 bağlantı üretilir; IP başına sınır `auth-sensitive` rate-limit politikasından gelir.
+- E-postadaki bağlantı `/reset-password?token=…` sayfasını açar. Token 32 rastgele bayttır; veritabanında yalnızca SHA-256 özeti tutulur. Bağlantı tek kullanımlıktır ve varsayılan olarak 60 dakika geçerlidir (`PasswordReset:ExpiryMinutes`).
+- Şifre sıfırlandığında veya profilden değiştirildiğinde `Users.SecurityStamp` yenilenir. Her JWT bu değeri taşır, bu yüzden diğer tüm oturumlar kapanır; profilden değiştiren tarayıcıya yeni oturum verilir. Her iki durumda da "şifreniz değişti" e-postası kuyruğa alınır.
+- `024` uygulanmadan bu kod yayınlanmamalıdır. Yayından önce açılmış oturumlar damga taşımadığı için bir kez geçersiz olur ve kullanıcılar yeniden giriş yapar.

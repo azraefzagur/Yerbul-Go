@@ -6,7 +6,7 @@ public interface IUserRepository {
     Task<User?> GetByEmailAsync(string email);
     Task<int> AddAsync(User user);
     Task UpdateAsync(User user);
-    Task<bool> UpdatePasswordHashAsync(int userId, string expectedHash, string newHash);
+    Task<bool> UpdatePasswordHashAsync(int userId, string expectedHash, string newHash, Guid newSecurityStamp);
 }
 
 public interface IProfileRepository {
