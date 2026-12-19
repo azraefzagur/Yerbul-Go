@@ -148,7 +148,8 @@ public sealed class PasswordResetService {
         if (error is not null) return new(PasswordResetOutcome.InvalidPassword, error);
 
         await conn.ExecuteAsync(new CommandDefinition("""
-            UPDATE dbo.Users SET PasswordHash = @Hash, SecurityStamp = NEWID(), UpdatedAt = SYSUTCDATETIME()
+            UPDATE dbo.Users SET PasswordHash = @Hash, SecurityStamp = NEWID(), UpdatedAt = SYSUTCDATETIME(),
+                EmailConfirmed = 1 -- using the emailed link proves the inbox
             WHERE Id = @UserId AND IsActive = 1;
             UPDATE dbo.PasswordResetTokens SET ConsumedAtUtc = @Now
             WHERE UserId = @UserId AND ConsumedAtUtc IS NULL;

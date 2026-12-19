@@ -84,8 +84,34 @@ public sealed class TransactionalEmailNotifier {
             [EmailTemplateCatalog.ChangedAt] = DateTime.SpecifyKind(changedAtUtc, DateTimeKind.Utc).ToString("O", CultureInfo.InvariantCulture)
         }, $"password-changed:user:{userId}:{changedAtUtc.Ticks}");
 
+    public Task NotifyEmailVerificationAsync(int userId, long tokenId, string verifyUrl, DateTime expiresAtUtc, int expiryMinutes) =>
+        EnqueueForUserAsync(userId, EmailTemplateKind.EmailVerification, new() {
+            [EmailTemplateCatalog.ExpirationMinutes] = expiryMinutes.ToString(CultureInfo.InvariantCulture)
+        }, $"email-verify:token:{tokenId}",
+        sensitive: new() { [EmailTemplateCatalog.ActionUrl] = verifyUrl },
+        expiresAtUtc: expiresAtUtc);
+
+    /// <summary>Goes to the requested NEW address, which is not the account's address yet.</summary>
+    public Task NotifyEmailChangeVerificationAsync(int userId, long tokenId, string newEmail, string confirmUrl,
+        DateTime expiresAtUtc, int expiryMinutes) =>
+        EnqueueForUserAsync(userId, EmailTemplateKind.EmailChangeVerification, new() {
+            [EmailTemplateCatalog.NewEmail] = newEmail,
+            [EmailTemplateCatalog.ExpirationMinutes] = expiryMinutes.ToString(CultureInfo.InvariantCulture)
+        }, $"email-change:token:{tokenId}",
+        sensitive: new() { [EmailTemplateCatalog.ActionUrl] = confirmUrl },
+        expiresAtUtc: expiresAtUtc,
+        recipientOverride: newEmail);
+
+    /// <summary>Warns the PREVIOUS address after a verified change.</summary>
+    public Task NotifyEmailChangedAsync(int userId, long tokenId, string previousEmail, string newEmail, DateTime changedAtUtc) =>
+        EnqueueForUserAsync(userId, EmailTemplateKind.EmailChanged, new() {
+            [EmailTemplateCatalog.NewEmail] = newEmail,
+            [EmailTemplateCatalog.ChangedAt] = DateTime.SpecifyKind(changedAtUtc, DateTimeKind.Utc).ToString("O", CultureInfo.InvariantCulture)
+        }, $"email-changed:token:{tokenId}",
+        recipientOverride: previousEmail);
+
     private Task EnqueueForUserAsync(int userId, EmailTemplateKind template, Dictionary<string, string?> parameters, string idempotencyKey,
-        Dictionary<string, string?>? sensitive = null, DateTime? expiresAtUtc = null) =>
+        Dictionary<string, string?>? sensitive = null, DateTime? expiresAtUtc = null, string? recipientOverride = null) =>
         SafeAsync(async () => {
             using var conn = _db.CreateConnection();
             var user = await conn.QuerySingleOrDefaultAsync<RecipientRow>("""
@@ -99,7 +125,7 @@ public sealed class TransactionalEmailNotifier {
             parameters[EmailTemplateCatalog.CustomerName] = name;
             var result = await _outbox.EnqueueAsync(new EmailEnqueueRequest {
                 Template = template,
-                RecipientAddress = user.Email,
+                RecipientAddress = recipientOverride ?? user.Email,
                 RecipientName = name,
                 UserId = userId,
                 Language = user.PreferredLang,

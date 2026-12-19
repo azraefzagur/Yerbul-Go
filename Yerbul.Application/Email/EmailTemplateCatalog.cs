@@ -57,6 +57,8 @@ public static class EmailTemplateCatalog {
         new EmailTemplateDefinition(EmailTemplateKind.PasswordChanged, new[] { ChangedAt }, Name, None, EmailLinkKind.None,
             DateTimeParameters: new[] { ChangedAt }),
         new EmailTemplateDefinition(EmailTemplateKind.EmailChangeVerification, new[] { NewEmail, ActionUrl, ExpirationMinutes }, Name, new[] { ActionUrl }, EmailLinkKind.ActionUrl),
+        new EmailTemplateDefinition(EmailTemplateKind.EmailChanged, new[] { NewEmail, ChangedAt }, Name, None, EmailLinkKind.None,
+            DateTimeParameters: new[] { ChangedAt }),
         new EmailTemplateDefinition(EmailTemplateKind.BusinessRegistrationReceived, new[] { BusinessName, ApplicationDate }, Name, None, EmailLinkKind.None,
             DateParameters: new[] { ApplicationDate }),
         new EmailTemplateDefinition(EmailTemplateKind.BusinessApproved, new[] { BusinessName }, Name, None, EmailLinkKind.AppPath, "/business-profile"),

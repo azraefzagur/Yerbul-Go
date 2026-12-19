@@ -81,6 +81,21 @@
         "If you did not make this request, you can ignore this email; your account email will not change."
       ]
     },
+    "EmailChanged": {
+      "subject": "Your email address was changed",
+      "preheader": "The email address of your account was changed.",
+      "heading": "Your email address was changed",
+      "paragraphs": [
+        "The email address of your YerBulGo account was verified and changed. From now on, notifications go to the new address and you sign in with it."
+      ],
+      "details": [
+        { "label": "New email address", "value": "{{NewEmail}}" },
+        { "label": "Changed at", "value": "{{ChangedAt}}" }
+      ],
+      "notices": [
+        "If you did not make this change, contact us immediately to protect your account."
+      ]
+    },
     "BusinessRegistrationReceived": {
       "subject": "We received your business application",
       "preheader": "Your business application is under review.",

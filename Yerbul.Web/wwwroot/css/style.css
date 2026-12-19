@@ -5483,3 +5483,66 @@ body.menu-modal-open {
     width: 10%;
     text-align: center;
 }
+
+/* Account email: verification status and verified change form */
+.email-status-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    margin-top: 8px;
+    font-size: 13px;
+}
+.email-status-chip {
+    font-weight: 600;
+    color: var(--warning-text);
+}
+.email-status-chip[data-verified="true"] {
+    color: var(--success-text);
+}
+.email-status-chip[data-verified="true"]::before { content: "✓ "; }
+.link-button {
+    background: none;
+    border: 0;
+    padding: 0;
+    font: inherit;
+    font-size: 13px;
+    color: var(--primary-dark);
+    text-decoration: underline;
+    cursor: pointer;
+}
+.link-button:disabled {
+    opacity: 0.5;
+    cursor: wait;
+}
+.email-status-pending {
+    margin: 6px 0 0;
+    font-size: 12px;
+    color: var(--warning-text);
+    overflow-wrap: anywhere;
+}
+.email-change-form {
+    display: grid;
+    gap: 8px;
+    margin-top: 10px;
+}
+.email-change-form[hidden] { display: none; }
+.email-change-form .profile-input {
+    width: 100%;
+    height: 40px;
+    padding: 0 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border-primary, var(--line));
+    background: var(--surface-secondary, #fff);
+    color: var(--text-primary, var(--text));
+}
+.email-change-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.email-change-actions button {
+    width: auto;
+    padding: 8px 14px;
+    font-size: 13px;
+}

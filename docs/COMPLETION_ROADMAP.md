@@ -294,6 +294,12 @@ The hinge of everything in the user's §6 roadmap.
 
 ### 3.2 Email verification on signup / email change (🗄️ 🧩 🖥️ — M)
 
+> **Status: implemented** as `025_email_verification.sql` and
+> `EmailVerificationService`. Differences from this plan: the link is
+> confirmed with `POST /api/auth/email/confirm` after a click on
+> `/verify-email` (not a GET), so mail scanners cannot trigger it, and the
+> previous address receives an `EmailChanged` notice.
+
 - **Depends on**: 2.1, 0.3.
 - **Migration**: `024_create_email_verifications.sql` — similar shape to
   3.1 plus `Kind NVARCHAR(20) CHECK IN ('signup','change')` and

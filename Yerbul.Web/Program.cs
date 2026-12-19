@@ -110,6 +110,7 @@ if (builder.Configuration.GetValue<bool>("Workers:Translation:Enabled"))
 // stop startup with a clear message (options are validated on start).
 builder.Services.AddYerbulEmail(builder.Configuration);
 builder.Services.AddScoped<PasswordResetService>();
+builder.Services.AddScoped<EmailVerificationService>();
 
 // Phase 1 (F-RATE-01): named rate-limit policies for authentication endpoints.
 // Configured via the `AuthRateLimiting` section with safe defaults. The policies

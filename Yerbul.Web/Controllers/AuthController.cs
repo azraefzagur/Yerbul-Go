@@ -68,7 +68,8 @@ public class AuthController : ControllerBase {
 
     [EnableRateLimiting("auth-register")]
     [HttpPost("register")]
-    public async Task<IActionResult> Register([FromBody] RegisterRequest request) {
+    public async Task<IActionResult> Register([FromBody] RegisterRequest request,
+        [FromServices] EmailVerificationService emailVerification) {
         if (request.AccountType != "individual" && request.AccountType != "business") {
             return BadRequest(new { Message = "Geçersiz hesap türü." });
         }
@@ -232,7 +233,18 @@ VALUES (@OwnerUserId, @CategoryId, @Name, @Description, @OriginalLang, @Phone, @
 
         // Execution Phase 3: queue notification emails only after the commit.
         // The notifier never throws and is a no-op while email is disabled.
-        if (persistedUser == null) await _emailNotifier.NotifyWelcomeAsync(userId);
+        // A new account gets the verification link; the welcome email follows
+        // once the address is verified (EmailVerificationService.ConfirmAsync).
+        var verificationSent = false;
+        if (persistedUser == null) {
+            try {
+                verificationSent = await emailVerification.SendVerificationAsync(userId,
+                    HttpContext.Connection.RemoteIpAddress?.ToString(), CancellationToken.None) == SendVerificationOutcome.Sent;
+            } catch (Exception ex) {
+                HttpContext.RequestServices.GetRequiredService<ILogger<AuthController>>()
+                    .LogError(ex, "Queuing the verification email for user {UserId} failed; registration is unaffected.", userId);
+            }
+        }
         if (createdBusiness) await _emailNotifier.NotifyBusinessRegistrationReceivedAsync(userId);
 
         // 5. Generate JWT
@@ -240,7 +252,7 @@ VALUES (@OwnerUserId, @CategoryId, @Name, @Description, @OriginalLang, @Phone, @
         
         Response.Cookies.Append("X-Access-Token", token, GetAuthCookieOptions());
 
-        return Ok(new { Message = "Kayıt başarılı.", Token = token,
+        return Ok(new { Message = "Kayıt başarılı.", Token = token, VerificationSent = verificationSent,
             LocationWarning = createdBusiness && locationFailure.HasValue
                 ? "Hesap ve adres kaydedildi; konum bulunamadı. " + BusinessAddressGeocoder.FailureMessage(locationFailure.Value)
                 : null });
@@ -270,7 +282,7 @@ VALUES (@OwnerUserId, @CategoryId, @Name, @Description, @OriginalLang, @Phone, @
 
     [Microsoft.AspNetCore.Authorization.Authorize]
     [HttpGet("me")]
-    public async Task<IActionResult> GetMyProfile() {
+    public async Task<IActionResult> GetMyProfile([FromServices] EmailVerificationService emailVerification) {
         var userIdStr = (User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value ?? User.FindFirst("sub")?.Value);
         if (!int.TryParse(userIdStr, out var userId)) return Unauthorized();
 
@@ -305,6 +317,8 @@ VALUES (@OwnerUserId, @CategoryId, @Name, @Description, @OriginalLang, @Phone, @
             CreatedAt = profile.CreatedAt,
             UpdatedAt = profile.UpdatedAt,
             Email = appUser?.Email,
+            EmailConfirmed = appUser?.EmailConfirmed ?? false,
+            PendingEmail = await emailVerification.GetPendingEmailAsync(userId, HttpContext.RequestAborted),
             Token = token
         });
     }
@@ -368,23 +382,86 @@ VALUES (@OwnerUserId, @CategoryId, @Name, @Description, @OriginalLang, @Phone, @
         return Ok(new { Message = "Yetkili bilgileri güncellendi." });
     }
 
-    // Phase 0.3 / F-AUTH-01: direct email change is temporarily disabled until
-    // the Phase 2 email-verification pipeline ships. The endpoint still requires
-    // authentication so the response never leaks state to anonymous callers, and
-    // it refuses to mutate Users.Email, Users.EmailConfirmed, or UpdatedAt. The
-    // frontend hides the editor; this guard is the authoritative backstop.
+    private const string EmailUnavailableMessage =
+        "E-posta gönderimi şu anda kullanılamıyor. Lütfen daha sonra tekrar deneyin.";
+
+    // Roadmap §3.2: the address changes only after the link sent to the NEW
+    // address is used (POST email/confirm). Requires the current password.
     [Microsoft.AspNetCore.Authorization.Authorize]
+    [EnableRateLimiting("auth-password")]
     [HttpPut("me/email")]
-    public IActionResult UpdateMyEmail([FromBody] UpdateEmailRequest _ignoredBody) {
-        _ = _ignoredBody;
+    public async Task<IActionResult> UpdateMyEmail([FromBody] UpdateEmailRequest request,
+        [FromServices] EmailVerificationService emailVerification) {
         var userIdStr = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
             ?? User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value;
-        if (!int.TryParse(userIdStr, out _)) return Unauthorized();
+        if (!int.TryParse(userIdStr, out var userId)) return Unauthorized();
+        if (!emailVerification.IsAvailable)
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { Code = "EMAIL_UNAVAILABLE", Message = EmailUnavailableMessage });
 
-        return StatusCode(StatusCodes.Status403Forbidden, new {
-            Code = "EMAIL_VERIFICATION_REQUIRED",
-            Message = "E-posta adresi değişikliği, doğrulama sistemi tamamlanana kadar geçici olarak kullanılamıyor."
-        });
+        var outcome = await emailVerification.RequestChangeAsync(userId, request.CurrentPassword, request.NewEmail,
+            HttpContext.Connection.RemoteIpAddress?.ToString(), HttpContext.RequestAborted);
+        return outcome switch {
+            EmailChangeRequestOutcome.Sent => Ok(new {
+                Message = "Doğrulama bağlantısı yeni e-posta adresinize gönderildi. Bağlantıya tıklayana kadar mevcut adresiniz geçerli kalır."
+            }),
+            EmailChangeRequestOutcome.InvalidEmail => BadRequest(new { Code = "EMAIL_INVALID", Message = "Geçerli bir e-posta adresi girin." }),
+            EmailChangeRequestOutcome.SameEmail => BadRequest(new { Code = "EMAIL_SAME", Message = "Yeni e-posta adresi mevcut adresinizle aynı." }),
+            EmailChangeRequestOutcome.WrongPassword => BadRequest(new { Code = "PASSWORD_WRONG", Message = "Mevcut şifreniz hatalı." }),
+            EmailChangeRequestOutcome.EmailInUse => Conflict(new { Code = "EMAIL_IN_USE", Message = "Bu e-posta adresi zaten kullanımda." }),
+            EmailChangeRequestOutcome.TooManyRequests => StatusCode(StatusCodes.Status429TooManyRequests,
+                new { Code = "RATE_LIMITED", Message = "Çok fazla istek gönderildi. Lütfen biraz sonra tekrar deneyin." }),
+            EmailChangeRequestOutcome.Unavailable => StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new { Code = "EMAIL_UNAVAILABLE", Message = EmailUnavailableMessage }),
+            _ => Unauthorized()
+        };
+    }
+
+    [Microsoft.AspNetCore.Authorization.Authorize]
+    [EnableRateLimiting("auth-sensitive")]
+    [HttpPost("email/verification")]
+    public async Task<IActionResult> SendEmailVerification([FromServices] EmailVerificationService emailVerification) {
+        var userIdStr = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+            ?? User.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value;
+        if (!int.TryParse(userIdStr, out var userId)) return Unauthorized();
+
+        var outcome = await emailVerification.SendVerificationAsync(userId,
+            HttpContext.Connection.RemoteIpAddress?.ToString(), HttpContext.RequestAborted);
+        return outcome switch {
+            SendVerificationOutcome.Sent => Ok(new {
+                Message = "Doğrulama bağlantısı e-posta adresinize gönderildi. Gelen kutunuzu ve istenmeyen klasörünü kontrol edin."
+            }),
+            SendVerificationOutcome.AlreadyVerified => Ok(new { Code = "ALREADY_VERIFIED", Message = "E-posta adresiniz zaten doğrulanmış." }),
+            SendVerificationOutcome.TooManyRequests => StatusCode(StatusCodes.Status429TooManyRequests,
+                new { Code = "RATE_LIMITED", Message = "Çok fazla istek gönderildi. Lütfen biraz sonra tekrar deneyin." }),
+            SendVerificationOutcome.Unavailable => StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new { Code = "EMAIL_UNAVAILABLE", Message = EmailUnavailableMessage }),
+            _ => Unauthorized()
+        };
+    }
+
+    // Used by the links in both the verification and the change email. Works
+    // without a session so the link can be opened on any device.
+    [AllowAnonymous]
+    [EnableRateLimiting("auth-sensitive")]
+    [HttpPost("email/confirm")]
+    public async Task<IActionResult> ConfirmEmail([FromBody] ConfirmEmailRequest request,
+        [FromServices] EmailVerificationService emailVerification) {
+        var result = await emailVerification.ConfirmAsync(request.Token, HttpContext.RequestAborted);
+        switch (result.Outcome) {
+            case EmailConfirmOutcome.Verified:
+                return Ok(new { Kind = "verified", Message = "E-posta adresiniz doğrulandı." });
+            case EmailConfirmOutcome.Changed:
+                // The stamp rotation signed out every session; drop this browser's cookie too.
+                Response.Cookies.Delete("X-Access-Token", GetDeleteCookieOptions());
+                return Ok(new { Kind = "changed", Message = "E-posta adresiniz güncellendi. Yeni adresinizle giriş yapabilirsiniz." });
+            case EmailConfirmOutcome.EmailInUse:
+                return Conflict(new { Code = "EMAIL_IN_USE", Message = "Bu e-posta adresi artık başka bir hesap tarafından kullanılıyor. Lütfen farklı bir adres deneyin." });
+            default:
+                return BadRequest(new {
+                    Code = "EMAIL_TOKEN_INVALID",
+                    Message = "Doğrulama bağlantısı geçersiz, kullanılmış veya süresi dolmuş. Lütfen yeni bir bağlantı isteyin."
+                });
+        }
     }
 
     [Microsoft.AspNetCore.Authorization.Authorize]
@@ -602,6 +679,11 @@ public class UpdateProfileRequest {
 
 public class UpdateEmailRequest {
     public string NewEmail { get; set; } = string.Empty;
+    public string CurrentPassword { get; set; } = string.Empty;
+}
+
+public class ConfirmEmailRequest {
+    public string? Token { get; set; }
 }
 
 public class UpdatePasswordRequest {

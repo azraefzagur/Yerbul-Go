@@ -1909,6 +1909,72 @@ function renderForgotPassword(prefillEmail = "") {
     });
 }
 
+// Link from the verification email and from the email-change email. The user
+// confirms with a click, so link scanners that open the URL change nothing.
+function renderVerifyEmail() {
+    const token = new URLSearchParams(window.location.search).get('token') || window.pendingEmailVerifyToken || '';
+    window.pendingEmailVerifyToken = token;
+    if (window.location.search) window.history.replaceState({}, '', '/verify-email');
+
+    const showResult = (message, kind, buttonText, onClick) => {
+        authShell(`${brand("brand-card")}
+            <h1 class="auth-title">E-posta Doğrulama</h1>
+            <div class="auth-actions">
+                <p class="auth-status" role="status" aria-live="polite" data-auth-status hidden></p>
+                <button class="primary-button" type="button" data-verify-next></button>
+            </div>`, false, false);
+        setAuthStatus(document.querySelector('[data-auth-status]'), message, kind);
+        const next = document.querySelector('[data-verify-next]');
+        next.textContent = uiSource(buttonText);
+        next.addEventListener('click', onClick);
+    };
+    const goHome = () => { window.history.pushState({}, '', '/'); route(); };
+    const goLogin = () => { window.history.pushState({}, '', '/login'); renderAuth("login"); };
+
+    if (!token) {
+        showResult("Doğrulama bağlantısı geçersiz, kullanılmış veya süresi dolmuş. Lütfen yeni bir bağlantı isteyin.", "error",
+            isAuthenticated() ? "Ana Sayfaya Dön" : "Giriş Yap", isAuthenticated() ? goHome : goLogin);
+        return;
+    }
+
+    authShell(`${brand("brand-card")}
+        <h1 class="auth-title">E-posta Doğrulama</h1>
+        <p class="auth-subtitle">E-posta adresinizi doğrulamak için aşağıdaki düğmeye tıklayın.</p>
+        <div class="auth-actions">
+            <p class="auth-status" role="status" aria-live="polite" data-auth-status hidden></p>
+            <button class="primary-button" type="button" data-verify-confirm>E-postamı Doğrula</button>
+        </div>`, false, false);
+    const button = document.querySelector('[data-verify-confirm]');
+    button.addEventListener('click', async () => {
+        button.disabled = true;
+        try {
+            const result = await readAuthResponse(await fetch('/api/auth/email/confirm', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token })
+            }));
+            if (result.ok) {
+                window.pendingEmailVerifyToken = '';
+                window.profileCache = null;
+                if (result.data.kind === 'changed') {
+                    localStorage.removeItem(AUTH_KEY); // the server revoked every session
+                    showResult(result.message, "success", "Giriş Yap", goLogin);
+                } else {
+                    showResult(result.message, "success", isAuthenticated() ? "Devam Et" : "Giriş Yap",
+                        isAuthenticated() ? goHome : goLogin);
+                }
+                return;
+            }
+            if (result.data.code === 'EMAIL_TOKEN_INVALID') window.pendingEmailVerifyToken = '';
+            setAuthStatus(document.querySelector('[data-auth-status]'), result.message || "Bir hata oluştu.", "error");
+            button.disabled = result.data.code === 'EMAIL_TOKEN_INVALID' || result.data.code === 'EMAIL_IN_USE';
+        } catch (_) {
+            setAuthStatus(document.querySelector('[data-auth-status]'), "Bağlantı hatası.", "error");
+            button.disabled = false;
+        }
+    });
+}
+
 function renderResetPassword() {
     // Read the token once, then drop it from the address bar and history so it
     // is not kept in the browser history or sent onward as a referrer.
@@ -2748,6 +2814,7 @@ function bindLoginButtons() {
                 try { await window.businessFavorites.load(); } catch (_) {}
                 window.history.pushState({}, "", "/");
                 renderHome("home");
+                if (authResult.verificationSent) showToast("Hesabınız oluşturuldu. E-posta adresinizi doğrulamak için gelen kutunuza gönderdiğimiz bağlantıya tıklayın.");
                 if (authResult.locationWarning) alert(uiSource(authResult.locationWarning));
             } catch (error) {
                 alert(uiSource(error.message));
@@ -4084,14 +4151,6 @@ async function renderProfile() {
             district: document.getElementById('pi-district')?.value || '',
             avatarKey: window.selectedAvatarForProfile
         };
-        const emailInput = document.getElementById('pi-email')?.value || '';
-        const currentEmail = window.profileCache.profileData?.email;
-
-        if(!emailInput || !emailInput.includes('@')) {
-            showToast("Geçerli bir e-posta girin.");
-            return;
-        }
-
         const btn = document.querySelector('button[onclick="window.saveProfileInfo()"]');
         const originalText = btn ? btn.innerText : "";
         if (btn) {
@@ -4121,29 +4180,11 @@ async function renderProfile() {
                 profileError = err.message || "Profil güncellenirken hata oluştu.";
             }
 
-            // Phase 0.3 / F-AUTH-01: direct email changes are temporarily
-            // disabled until Phase 2 ships the verified email-change flow.
-            // We never silently drop the user's attempt — if they changed the
-            // email field we surface the localized "disabled" message.
-            let emailError = null;
-            let emailUpdated = false;
-            if (emailInput !== currentEmail && !profileError) {
-                const i18n = window.yerbulI18n;
-                emailError = (i18n?.t && i18n.t('auth.emailChangeDisabled.message') !== 'auth.emailChangeDisabled.message')
-                    ? i18n.t('auth.emailChangeDisabled.message')
-                    : "E-posta adresi değişikliği, doğrulama sistemi tamamlanana kadar geçici olarak kullanılamıyor.";
-            }
-
             if (profileError) {
                 showToast(profileError);
-            } else if (emailError) {
-                showToast(emailError);
             } else {
                 showToast("Profil bilgileriniz güncellendi.");
                 window.profileCache.profileData = { ...window.profileCache.profileData, ...payload };
-                if (emailUpdated) {
-                    window.profileCache.profileData.email = emailInput;
-                }
                 renderProfileSidebar();
                 if (window.refreshTopbarAvatar) window.refreshTopbarAvatar();
             }
@@ -4156,17 +4197,6 @@ async function renderProfile() {
                 btn.disabled = false;
             }
         }
-    };
-
-    // Phase 0.3 / F-AUTH-01: email change is server-side-blocked until Phase 2.
-    // The UI disables the editor; this guard keeps the dynamic saveProfileEmail
-    // call path safe if it gets invoked by stale HTML / third-party helpers.
-    window.saveProfileEmail = async function() {
-        const i18n = window.yerbulI18n;
-        const msg = (i18n?.t && i18n.t('auth.emailChangeDisabled.message') !== 'auth.emailChangeDisabled.message')
-            ? i18n.t('auth.emailChangeDisabled.message')
-            : "E-posta adresi değişikliği, doğrulama sistemi tamamlanana kadar geçici olarak kullanılamıyor.";
-        showToast(msg);
     };
 
     window.saveProfilePassword = async function() {
@@ -4254,8 +4284,8 @@ async function renderProfile() {
                         </div>
                         <div class="form-group">
                             <label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px;">E-posta</label>
-                            <input type="email" id="pi-email" value="${user.email || ''}" class="profile-input" readonly aria-disabled="true" title="${window.yerbulI18n?.t?.('auth.emailChangeDisabled.message') || 'E-posta adresi değişikliği, doğrulama sistemi tamamlanana kadar geçici olarak kullanılamıyor.'}" style="width: 100%; height: 42px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-primary); background: var(--surface-secondary); color: var(--text-muted); cursor: not-allowed;">
-                            <p role="status" style="margin: 6px 2px 0; font-size: 12px; color: var(--text-muted);">${window.yerbulI18n?.t?.('auth.emailChangeDisabled.message') || 'E-posta adresi değişikliği, doğrulama sistemi tamamlanana kadar geçici olarak kullanılamıyor.'}</p>
+                            <input type="email" id="pi-email" value="${escapeUiHtml(user.email || '')}" class="profile-input" readonly style="width: 100%; height: 42px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-primary); background: var(--surface-secondary); color: var(--text-muted);">
+                            ${emailSectionMarkup('pi')}
                         </div>
                         <div class="form-group">
                             <label style="display: block; font-size: 13px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px;">Telefon</label>
@@ -4283,7 +4313,6 @@ async function renderProfile() {
                     </div>
                     <div class="profile-actions" style="margin-top: 24px; display: flex; gap: 12px; flex-wrap: wrap;">
                         <button class="primary-button" onclick="window.saveProfileInfo()">Kişisel Bilgileri Kaydet</button>
-                        <button class="outline-button" disabled aria-disabled="true" title="${window.yerbulI18n?.t?.('auth.emailChangeDisabled.buttonDisabled') || 'E-posta değişikliği şu anda kullanılamıyor'}" style="opacity: 0.55; cursor: not-allowed;">${window.yerbulI18n?.t?.('auth.emailChangeDisabled.buttonDisabled') || 'E-posta değişikliği şu anda kullanılamıyor'}</button>
                     </div>
                 </div>
 
@@ -4308,6 +4337,7 @@ async function renderProfile() {
                     </div>
                 </div>
             `;
+            renderEmailStatus('pi', user);
         } 
         else if (active === 'preferences') {
             const preferences = window.profileCache.preferences || {};
@@ -5288,6 +5318,7 @@ function showCampaignDetail(campaign) {
 function route() {
     const path = window.location.pathname.toLowerCase();
     if (path === "/reset-password") return renderResetPassword();
+    if (path === "/verify-email") return renderVerifyEmail();
     if (path.includes("menu")) return renderMenu();
     if (path.includes("business-profile")) return renderBusinessProfile();
     if (path.includes("auth")) return renderAuth("start");
@@ -6047,11 +6078,8 @@ async function renderBusinessProfile() {
                             <hr style="border:0; border-top: 1px solid #E8EDF3; margin: 16px 0;" />
                             <div class="field" style="margin-bottom:12px;">
                                 <label>E-posta (Hesap)</label>
-                                <div style="display:flex; gap: 8px;">
-                                    <input type="email" id="bp-email" class="profile-input" style="flex:1;" readonly aria-disabled="true" title="${window.yerbulI18n?.t?.('auth.emailChangeDisabled.message') || 'E-posta adresi değişikliği, doğrulama sistemi tamamlanana kadar geçici olarak kullanılamıyor.'}" />
-                                    <button class="outline-button" disabled aria-disabled="true" title="${window.yerbulI18n?.t?.('auth.emailChangeDisabled.buttonDisabled') || 'E-posta değişikliği şu anda kullanılamıyor'}" style="padding: 0 12px; font-size: 13px; opacity: 0.55; cursor: not-allowed;">${window.yerbulI18n?.t?.('auth.emailChangeDisabled.buttonDisabled') || 'E-posta değişikliği şu anda kullanılamıyor'}</button>
-                                </div>
-                                <p role="status" style="margin: 6px 2px 0; font-size: 12px; color: var(--text-muted);">${window.yerbulI18n?.t?.('auth.emailChangeDisabled.message') || 'E-posta adresi değişikliği, doğrulama sistemi tamamlanana kadar geçici olarak kullanılamıyor.'}</p>
+                                <input type="email" id="bp-email" class="profile-input" style="width:100%;" readonly />
+                                ${emailSectionMarkup('bp')}
                             </div>
                             <hr style="border:0; border-top: 1px solid var(--line); margin: 32px 0 24px 0;" />
                             <h3 style="font-size: 18px; font-weight: 600; margin-bottom: 16px; color: var(--text);">Şifre Değiştir</h3>
@@ -6302,6 +6330,7 @@ async function bpLoadInitialData() {
         if(profile.tcKimlikNo) document.getElementById("bp-tc").value = "********" + profile.tcKimlikNo.slice(-3);
         if(profile.businessType) document.getElementById("bp-bustype").value = profile.businessType;
         document.getElementById("bp-email").value = profile.email || "";
+        renderEmailStatus('bp', profile);
         
         // Tax info
         if (profile.taxCity) {
@@ -6717,16 +6746,117 @@ async function bpSaveAll(btn) {
     }
 }
 
-// Phase 0.3 / F-AUTH-01: business dashboard email editor is parked. The
-// editor UI is disabled upstream; this function is kept as a documented
-// no-op so any lingering reference surfaces the localized explanation
-// instead of a fake success toast.
-function bpEditEmail() {
-    const i18n = window.yerbulI18n;
-    const msg = (i18n?.t && i18n.t('auth.emailChangeDisabled.message') !== 'auth.emailChangeDisabled.message')
-        ? i18n.t('auth.emailChangeDisabled.message')
-        : "E-posta adresi değişikliği, doğrulama sistemi tamamlanana kadar geçici olarak kullanılamıyor.";
-    showToast(msg);
+// Account email section shared by the profile page (prefix "pi") and the
+// business profile (prefix "bp"): verification status, resend link and the
+// verified change form. The address only changes after the user opens the
+// link sent to the NEW address (/verify-email).
+function emailPageText(text) {
+    return window.yerbulI18n?.isUserPage?.() ? uiSource(text) : (window.yerbulI18n?.businessText?.(text) || text);
+}
+
+function emailSectionMarkup(prefix) {
+    return `<div class="email-status" id="${prefix}-email-status" aria-live="polite"></div>
+        <form class="email-change-form" id="${prefix}-email-change" hidden novalidate>
+            <input type="email" class="profile-input" data-email-new autocomplete="email" placeholder="${emailPageText('Yeni e-posta adresi')}" aria-label="${emailPageText('Yeni e-posta adresi')}">
+            <input type="password" class="profile-input" data-email-password autocomplete="current-password" placeholder="${emailPageText('Mevcut şifre')}" aria-label="${emailPageText('Mevcut şifre')}">
+            <div class="email-change-actions">
+                <button type="submit" class="primary-button">${emailPageText('Doğrulama Bağlantısı Gönder')}</button>
+                <button type="button" class="outline-button" data-email-cancel>${emailPageText('Vazgeç')}</button>
+            </div>
+        </form>`;
+}
+
+function renderEmailStatus(prefix, user) {
+    const box = document.getElementById(`${prefix}-email-status`);
+    const form = document.getElementById(`${prefix}-email-change`);
+    if (!box || !form || !user) return;
+    box.replaceChildren();
+
+    const line = document.createElement('div');
+    line.className = 'email-status-line';
+    const chip = document.createElement('span');
+    chip.className = 'email-status-chip';
+    chip.dataset.verified = user.emailConfirmed ? 'true' : 'false';
+    chip.textContent = emailPageText(user.emailConfirmed ? 'Doğrulandı' : 'Doğrulanmadı');
+    line.appendChild(chip);
+
+    if (!user.emailConfirmed) {
+        const verify = document.createElement('button');
+        verify.type = 'button';
+        verify.className = 'link-button';
+        verify.textContent = emailPageText('Doğrulama bağlantısı gönder');
+        verify.addEventListener('click', async () => {
+            verify.disabled = true;
+            try {
+                const result = await readAuthResponse(await fetch('/api/auth/email/verification', {
+                    method: 'POST', credentials: 'same-origin', headers: getAuthHeaders({ 'Content-Type': 'application/json' })
+                }));
+                showToast(result.message || 'Bir hata oluştu.');
+                if (result.ok && result.data.code === 'ALREADY_VERIFIED') { user.emailConfirmed = true; renderEmailStatus(prefix, user); }
+            } catch (_) {
+                showToast('Bağlantı hatası.');
+            } finally {
+                verify.disabled = false;
+            }
+        });
+        line.appendChild(verify);
+    }
+
+    const change = document.createElement('button');
+    change.type = 'button';
+    change.className = 'link-button';
+    change.textContent = emailPageText('E-postayı değiştir');
+    change.addEventListener('click', () => {
+        form.hidden = !form.hidden;
+        if (!form.hidden) form.querySelector('[data-email-new]').focus();
+    });
+    line.appendChild(change);
+    box.appendChild(line);
+
+    if (user.pendingEmail) {
+        const pending = document.createElement('p');
+        pending.className = 'email-status-pending';
+        const label = document.createElement('span');
+        label.textContent = emailPageText('Onay bekleyen yeni adres:') + ' ';
+        const address = document.createElement('strong');
+        address.textContent = user.pendingEmail;
+        const hint = document.createElement('span');
+        hint.textContent = ' ' + emailPageText('Değişikliği tamamlamak için bu adrese gönderilen bağlantıya tıklayın.');
+        pending.append(label, address, hint);
+        box.appendChild(pending);
+    }
+
+    if (form.dataset.bound) return;
+    form.dataset.bound = 'true';
+    form.querySelector('[data-email-cancel]').addEventListener('click', () => { form.hidden = true; form.reset(); });
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        const newEmail = form.querySelector('[data-email-new]').value.trim();
+        const currentPassword = form.querySelector('[data-email-password]').value;
+        if (!newEmail || !newEmail.includes('@')) { showToast('Geçerli bir e-posta adresi girin.'); return; }
+        if (!currentPassword) { showToast('Mevcut şifrenizi girin.'); return; }
+        const submit = form.querySelector('button[type="submit"]');
+        submit.disabled = true;
+        try {
+            const result = await readAuthResponse(await fetch('/api/auth/me/email', {
+                method: 'PUT', credentials: 'same-origin',
+                headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+                body: JSON.stringify({ newEmail, currentPassword })
+            }));
+            showToast(result.message || 'Bir hata oluştu.');
+            if (result.ok) {
+                user.pendingEmail = newEmail;
+                if (window.profileCache?.profileData) window.profileCache.profileData.pendingEmail = newEmail;
+                form.reset();
+                form.hidden = true;
+                renderEmailStatus(prefix, user);
+            }
+        } catch (_) {
+            showToast('Bağlantı hatası.');
+        } finally {
+            submit.disabled = false;
+        }
+    });
 }
 
 function bpEditPassword() {

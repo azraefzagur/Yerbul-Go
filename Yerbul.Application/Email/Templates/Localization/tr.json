@@ -81,6 +81,21 @@
         "Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin; hesabının e-posta adresi değişmeyecek."
       ]
     },
+    "EmailChanged": {
+      "subject": "E-posta Adresin Değiştirildi",
+      "preheader": "Hesabının e-posta adresi değiştirildi.",
+      "heading": "E-posta adresin değiştirildi",
+      "paragraphs": [
+        "YerBulGo hesabının e-posta adresi doğrulanarak değiştirildi. Bundan sonra bildirimler yeni adrese gönderilecek ve girişte yeni adresi kullanacaksın."
+      ],
+      "details": [
+        { "label": "Yeni e-posta adresi", "value": "{{NewEmail}}" },
+        { "label": "Değişiklik zamanı", "value": "{{ChangedAt}}" }
+      ],
+      "notices": [
+        "Bu değişikliği sen yapmadıysan hesabını korumak için hemen bizimle iletişime geç."
+      ]
+    },
     "BusinessRegistrationReceived": {
       "subject": "İşletme Başvurunu Aldık",
       "preheader": "İşletme başvurun incelemeye alındı.",

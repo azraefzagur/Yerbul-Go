@@ -40,6 +40,8 @@ Dictionary<string, string?> Sample(EmailTemplateKind kind, string lang) {
             p[EmailTemplateCatalog.NewEmail] = "yeni.adres@yerbulgo.example"; break;
         case EmailTemplateKind.PasswordChanged:
             p[EmailTemplateCatalog.ChangedAt] = Iso(nowUtc); break;
+        case EmailTemplateKind.EmailChanged:
+            p[EmailTemplateCatalog.NewEmail] = "yeni.adres@yerbulgo.example"; p[EmailTemplateCatalog.ChangedAt] = Iso(nowUtc); break;
         case EmailTemplateKind.BusinessRegistrationReceived:
             p[EmailTemplateCatalog.BusinessName] = business; p[EmailTemplateCatalog.ApplicationDate] = Iso(nowUtc); break;
         case EmailTemplateKind.BusinessApproved:

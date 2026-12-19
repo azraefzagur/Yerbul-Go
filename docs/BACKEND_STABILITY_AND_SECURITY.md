@@ -21,7 +21,7 @@ flow and the orphan controller/admin stubs.
 
 | Finding ID   | Area                              | Status     |
 |--------------|-----------------------------------|------------|
-| F-AUTH-01    | Email change without verification | COMPLETED  (temporary block) |
+| F-AUTH-01    | Email change without verification | COMPLETED  (verified change, migration 025) |
 | F-RATE-01    | No auth rate limiting             | COMPLETED  |
 | F-CONFIG-01  | SPA fallback masking API 404s     | COMPLETED  |
 | F-LOG-01     | `Console.WriteLine` JWT logs      | COMPLETED  |
@@ -41,6 +41,12 @@ stolen cookie / open session, this was a trivial account-hijack vector.
 No email channel exists today to run a verification round-trip, so the
 right short-term posture is to refuse the operation and surface a
 localized explanation.
+
+**Update (roadmap §3.2):** the block is replaced by a verified change. The
+endpoint now requires the current password and only emails a link to the
+new address; `Users.Email` changes when that link is used, which also
+rotates the security stamp and warns the previous address. See README,
+"E-posta doğrulama ve e-posta değişikliği".
 
 ### F-RATE-01 — no auth rate limiting
 

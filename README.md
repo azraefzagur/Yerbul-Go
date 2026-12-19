@@ -40,6 +40,7 @@ Proje, varsayılan olarak yerel SQL Server kurulumunuza (`.`) bağlanır ve `Yer
    - `database/022_business_view_analytics.sql`
    - `database/023_create_email_outbox.sql`
    - `database/024_password_reset_and_security_stamp.sql`
+   - `database/025_email_verification.sql`
 
 `005_seed_demo_businesses.sql`, `seed_campaigns.sql` ve `fix_*.sql` dosyaları demo/veri düzeltme amaçlıdır; normal sıralı kurulumun parçası değildir. Mevcut veritabanında yalnızca henüz uygulanmamış numaralı migration'ları sırasıyla çalıştırın. `018` kullanıcı rotaları ve duraklarını oluşturur; `019` Premium başvurularını ve iç kodu `plus` olan planı ekler. `020` yalnızca planın görünen adını günceller. `022` işletme profili görüntülenme sayacı için gereklidir; `023` işlemsel e-posta kuyruğunu (`EmailOutbox`) oluşturur ve e-posta bildirimleri bu tablo olmadan gönderilmez (ayrıntılar: `docs/EMAIL_INFRASTRUCTURE.md`).
 
@@ -94,3 +95,14 @@ Yeri her mesaj öncesinde tarayıcının verdiği güncel konumu kullanır. İş
 - E-postadaki bağlantı `/reset-password?token=…` sayfasını açar. Token 32 rastgele bayttır; veritabanında yalnızca SHA-256 özeti tutulur. Bağlantı tek kullanımlıktır ve varsayılan olarak 60 dakika geçerlidir (`PasswordReset:ExpiryMinutes`).
 - Şifre sıfırlandığında veya profilden değiştirildiğinde `Users.SecurityStamp` yenilenir. Her JWT bu değeri taşır, bu yüzden diğer tüm oturumlar kapanır; profilden değiştiren tarayıcıya yeni oturum verilir. Her iki durumda da "şifreniz değişti" e-postası kuyruğa alınır.
 - `024` uygulanmadan bu kod yayınlanmamalıdır. Yayından önce açılmış oturumlar damga taşımadığı için bir kez geçersiz olur ve kullanıcılar yeniden giriş yapar.
+
+## E-posta doğrulama ve e-posta değişikliği
+
+`025_email_verification.sql` gerekir (`EmailVerificationTokens` tablosu); `/api/auth/me` bu tabloyu okuduğu için migration koddan önce uygulanmalıdır. Bağlantılar e-postayla gittiği için gönderim açık olmalıdır; kapalıyken ilgili uçlar 503 `EMAIL_UNAVAILABLE` döner.
+
+- Yeni kayıtta hoş geldin e-postası yerine doğrulama bağlantısı gönderilir. Hoş geldin e-postası adres doğrulanınca gider (hesap 30 günden eskiyse gönderilmez).
+- Doğrulama zorunlu değildir; doğrulanmamış hesap engellenmez. Profil ve işletme profili sayfaları durumu gösterir ve yeni bağlantı istenebilir (`POST /api/auth/email/verification`).
+- E-posta değişikliği mevcut şifreyi ister (`PUT /api/auth/me/email`) ve bağlantıyı **yeni** adrese gönderir. Adres ancak bu bağlantı kullanılınca değişir; o anda `SecurityStamp` yenilenir (tüm oturumlar kapanır), bekleyen şifre sıfırlama bağlantıları iptal edilir ve **eski** adrese "e-posta adresin değiştirildi" uyarısı gider.
+- Her iki e-postadaki bağlantı `/verify-email?token=…` sayfasını açar; onay için düğmeye tıklanır (`POST /api/auth/email/confirm`), böylece bağlantıyı otomatik açan e-posta tarayıcıları hiçbir şeyi değiştirmez. Token 32 rastgele bayttır, yalnızca SHA-256 özeti saklanır ve tek kullanımlıktır.
+- Süreler: doğrulama 24 saat (`EmailVerification:ExpiryMinutes`), değişiklik 60 dakika (`EmailVerification:ChangeExpiryMinutes`). Hesap ve amaç başına 15 dakikada en fazla 3 bağlantı üretilir.
+- Şifre sıfırlama bağlantısını kullanmak da adresi doğrulanmış sayar.

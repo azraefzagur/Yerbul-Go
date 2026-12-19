@@ -13,7 +13,9 @@ public enum EmailTemplateKind {
     BusinessSuspended,
     PremiumActivated,
     PremiumExpiring,
-    PremiumExpired
+    PremiumExpired,
+    /// <summary>Sent to the OLD address after a verified email change.</summary>
+    EmailChanged
 }
 
 public sealed record EmailInlineResource(string ContentId, string FileName, string MediaType, byte[] Content);

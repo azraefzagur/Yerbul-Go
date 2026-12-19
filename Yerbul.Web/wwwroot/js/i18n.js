@@ -117,7 +117,7 @@
         }
         return ['/auth', '/auth.html', '/categories', '/categories.html', '/business-detail',
             '/business-detail.html', '/campaigns', '/campaigns.html', '/profile', '/profile.html',
-            '/ai-chat', '/ai-chat.html', '/reset-password'].includes(path);
+            '/ai-chat', '/ai-chat.html', '/reset-password', '/verify-email'].includes(path);
     }
 
     function businessGroup() {

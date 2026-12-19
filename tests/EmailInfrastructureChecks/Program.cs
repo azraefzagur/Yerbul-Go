@@ -102,6 +102,8 @@ Dictionary<string, string?> SampleParameters(EmailTemplateKind kind) {
             p[EmailTemplateCatalog.ActionUrl] = BaseUrl + "/verify?sample=1"; p[EmailTemplateCatalog.ExpirationMinutes] = "60";
             p[EmailTemplateCatalog.NewEmail] = "new@yerbulgo.test"; break;
         case EmailTemplateKind.PasswordChanged: p[EmailTemplateCatalog.ChangedAt] = Iso(DateTime.UtcNow); break;
+        case EmailTemplateKind.EmailChanged:
+            p[EmailTemplateCatalog.NewEmail] = "new@yerbulgo.test"; p[EmailTemplateCatalog.ChangedAt] = Iso(DateTime.UtcNow); break;
         case EmailTemplateKind.BusinessRegistrationReceived:
             p[EmailTemplateCatalog.BusinessName] = "Çınaraltı Kahve"; p[EmailTemplateCatalog.ApplicationDate] = Iso(DateTime.UtcNow); break;
         case EmailTemplateKind.BusinessApproved: p[EmailTemplateCatalog.BusinessName] = "Çınaraltı Kahve"; break;
@@ -136,7 +138,8 @@ var renderer = Renderer(MakeOptions());
         [EmailTemplateKind.BusinessSuspended] = "İşletme Hesabın Hakkında Bilgilendirme",
         [EmailTemplateKind.PremiumActivated] = "Premium Avantajların Başladı!",
         [EmailTemplateKind.PremiumExpiring] = "Premium Üyeliğin Yakında Sona Eriyor",
-        [EmailTemplateKind.PremiumExpired] = "Premium Üyeliğin Sona Erdi"
+        [EmailTemplateKind.PremiumExpired] = "Premium Üyeliğin Sona Erdi",
+        [EmailTemplateKind.EmailChanged] = "E-posta Adresin Değiştirildi"
     };
     var problems = new List<string>();
     var rendered = 0;
@@ -156,7 +159,8 @@ var renderer = Renderer(MakeOptions());
                 if (r.HtmlBody.Contains("<img") && !r.HtmlBody.Contains("alt=\"YerBulGo\"")) problems.Add($"{kind}/{lang} logo alt");
             } catch (Exception ex) { problems.Add($"{kind}/{lang}: {ex.Message}"); }
         }
-    Check("All 12 templates render in tr/en/ar (36) with HTML + plain text", rendered == 36 && problems.Count == 0, string.Join("; ", problems));
+    var expectedRenders = Enum.GetValues<EmailTemplateKind>().Length * EmailTemplateCatalog.SupportedLanguages.Count;
+    Check($"All {Enum.GetValues<EmailTemplateKind>().Length} templates render in tr/en/ar ({expectedRenders}) with HTML + plain text", rendered == expectedRenders && problems.Count == 0, string.Join("; ", problems));
     var sameAsTr = Enum.GetValues<EmailTemplateKind>().Where(k =>
         renderer.Render(k, "en", SampleParameters(k)).Subject == expectedTr[k] ||
         renderer.Render(k, "ar", SampleParameters(k)).Subject == expectedTr[k]).ToList();

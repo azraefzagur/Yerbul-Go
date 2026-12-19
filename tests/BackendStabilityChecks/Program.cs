@@ -92,7 +92,10 @@ var factory = new WebApplicationFactory<Yerbul.Web.Middleware.AntiCsrfMiddleware
                 ["Ollama:Endpoint"]              = "http://localhost:11434",
                 // Do NOT touch the real database. ConnectionString is only
                 // consulted when a controller actually opens a connection.
-                ["ConnectionStrings:DefaultConnection"] = "Server=.;Database=NoRealDb;Trusted_Connection=True;"
+                ["ConnectionStrings:DefaultConnection"] = "Server=.;Database=NoRealDb;Trusted_Connection=True;",
+                // Independent of a developer's local appsettings.Development.json:
+                // these checks expect email delivery to be off.
+                ["Email:Enabled"]                = "false"
             });
         });
     });
@@ -127,30 +130,32 @@ using var client = factory.CreateClient(new WebApplicationFactoryClientOptions {
 }
 
 // -----------------------------------------------------------------------------
-// 3. Email change endpoint returns 403 + EMAIL_VERIFICATION_REQUIRED (F-AUTH-01).
+// 3. Email change needs email delivery (roadmap §3.2). These checks run with
+//    email disabled, so the endpoint answers 503 EMAIL_UNAVAILABLE before it
+//    touches the database.
 // -----------------------------------------------------------------------------
 {
     var req = new HttpRequestMessage(HttpMethod.Put, "/api/auth/me/email")
     {
-        Content = JsonContent.Create(new { newEmail = "new@example.com" })
+        Content = JsonContent.Create(new { newEmail = "new@example.com", currentPassword = "irrelevant" })
     };
     req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", IssueToken("99999", "user"));
     req.Headers.Add("X-Requested-With", "XMLHttpRequest"); // CSRF
     var res = await client.SendAsync(req);
-    Check("PUT /api/auth/me/email returns 403",
-        res.StatusCode == HttpStatusCode.Forbidden, "status=" + (int)res.StatusCode);
+    Check("PUT /api/auth/me/email returns 503 while email is disabled",
+        res.StatusCode == HttpStatusCode.ServiceUnavailable, "status=" + (int)res.StatusCode);
     var body = await res.Content.ReadAsStringAsync();
-    Check("Email change response carries EMAIL_VERIFICATION_REQUIRED code",
-        body.Contains("EMAIL_VERIFICATION_REQUIRED", StringComparison.Ordinal),
+    Check("Email change response carries EMAIL_UNAVAILABLE code",
+        body.Contains("EMAIL_UNAVAILABLE", StringComparison.Ordinal),
         "body=" + body);
     Check("Email change response has a localized message",
-        body.Contains("E-posta adresi değişikliği", StringComparison.Ordinal),
+        body.Contains("E-posta gönderimi", StringComparison.Ordinal),
         "body=" + body);
 }
 
 // -----------------------------------------------------------------------------
-// 4. Unauthenticated email change request is 401, not 403, so the "disabled"
-//    message cannot be used as an oracle to probe accounts.
+// 4. Unauthenticated email change request is 401, so the endpoint's answers
+//    cannot be used as an oracle to probe accounts.
 // -----------------------------------------------------------------------------
 {
     var req = new HttpRequestMessage(HttpMethod.Put, "/api/auth/me/email")
