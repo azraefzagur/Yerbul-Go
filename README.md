@@ -37,8 +37,10 @@ Proje, varsayılan olarak yerel SQL Server kurulumunuza (`.`) bağlanır ve `Yer
    - `database/019_business_plus_requests.sql`
    - `database/020_rename_plus_display_name.sql`
    - `database/021_user_premium.sql`
+   - `database/022_business_view_analytics.sql`
+   - `database/023_create_email_outbox.sql`
 
-`005_seed_demo_businesses.sql`, `seed_campaigns.sql` ve `fix_*.sql` dosyaları demo/veri düzeltme amaçlıdır; normal sıralı kurulumun parçası değildir. Mevcut veritabanında yalnızca henüz uygulanmamış numaralı migration'ları sırasıyla çalıştırın. `018` kullanıcı rotaları ve duraklarını oluşturur; `019` Premium başvurularını ve iç kodu `plus` olan planı ekler. `020` yalnızca planın görünen adını günceller.
+`005_seed_demo_businesses.sql`, `seed_campaigns.sql` ve `fix_*.sql` dosyaları demo/veri düzeltme amaçlıdır; normal sıralı kurulumun parçası değildir. Mevcut veritabanında yalnızca henüz uygulanmamış numaralı migration'ları sırasıyla çalıştırın. `018` kullanıcı rotaları ve duraklarını oluşturur; `019` Premium başvurularını ve iç kodu `plus` olan planı ekler. `020` yalnızca planın görünen adını günceller. `022` işletme profili görüntülenme sayacı için gereklidir; `023` işlemsel e-posta kuyruğunu (`EmailOutbox`) oluşturur ve e-posta bildirimleri bu tablo olmadan gönderilmez (ayrıntılar: `docs/EMAIL_INFRASTRUCTURE.md`).
 
 *(Eğer veritabanı bağlantı cümlenizi değiştirmek isterseniz, `Yerbul.Web/appsettings.json` dosyası içerisindeki `DefaultConnection` ayarını güncelleyebilirsiniz.)*
 
