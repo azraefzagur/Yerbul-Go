@@ -1,0 +1,34 @@
+# Keep the build context small and, above all, free of local secrets.
+.git
+.vs
+.vscode
+.idea
+**/bin/
+**/obj/
+artifacts/
+tests/
+tools/
+docs/
+**/node_modules/
+
+# Local settings carry secrets (connection strings, JWT secret, API keys).
+# The image uses deploy/appsettings.container.json instead.
+**/appsettings*.json
+!deploy/appsettings.container.json
+**/secrets*.json
+**/.env
+**/.env.*
+**/*.pfx
+**/*.pem
+**/*.key
+
+# Runtime data that must never be baked into an image
+**/App_Data/
+Yerbul.Web/wwwroot/uploads/
+Yerbul.Web/Properties/launchSettings.json
+
+# Backups and scratch files
+**/*.bak
+**/*.bak_*
+**/*.backup
+**/*.log

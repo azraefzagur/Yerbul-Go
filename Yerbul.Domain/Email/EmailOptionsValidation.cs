@@ -70,8 +70,8 @@ public static class EmailOptionsValidation {
             case EmailProvider.Mailpit:
                 if (isProduction)
                     errors.Add("Email:Provider=Mailpit is a local test sink and is not allowed in production.");
-                if (!IsLoopback(o.Host))
-                    errors.Add("Email:Provider=Mailpit requires a loopback Email:Host (localhost / 127.0.0.1 / ::1).");
+                if (!IsLoopback(o.Host) && !IsLocalServiceName(o.Host))
+                    errors.Add("Email:Provider=Mailpit requires a loopback Email:Host (localhost / 127.0.0.1 / ::1) or a single-label container name such as mailpit.");
                 break;
             case EmailProvider.Brevo:
                 if (string.IsNullOrWhiteSpace(o.Username) || string.IsNullOrWhiteSpace(o.Password))
@@ -90,6 +90,14 @@ public static class EmailOptionsValidation {
         if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase)) return true;
         return IPAddress.TryParse(host.Trim('[', ']'), out var ip) && IPAddress.IsLoopback(ip);
     }
+
+    /// <summary>
+    /// A dot-less host name such as "mailpit" only resolves inside a local
+    /// network (Docker Compose service names), never on the internet.
+    /// </summary>
+    public static bool IsLocalServiceName(string? host) =>
+        !string.IsNullOrWhiteSpace(host) && !host.Contains('.') && !host.Contains(':') &&
+        host.All(c => char.IsAsciiLetterOrDigit(c) || c == '-');
 
     private static bool HasLineBreak(string value) => value.Contains('\r') || value.Contains('\n');
 }

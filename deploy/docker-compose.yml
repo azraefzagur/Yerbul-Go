@@ -1,0 +1,101 @@
+# Local full stack: SQL Server, migrations, Mailpit, the web app and
+# (optionally) Ollama. See deploy/README.md.
+#
+#   cd deploy
+#   cp .env.example .env        # then fill in the secrets
+#   docker compose up -d --build
+#   docker compose --profile ai up -d     # also start Ollama for Yeri
+#
+# App: http://localhost:8080   Mailpit: http://localhost:8025
+name: yerbulgo
+
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      # Same as the development server; seed scripts contain Turkish text.
+      MSSQL_COLLATION: Turkish_CI_AS
+      MSSQL_SA_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in deploy/.env}
+    volumes:
+      - sqldata:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    restart: unless-stopped
+
+  # Runs once per `up`: creates the database and applies new migrations.
+  migrate:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    entrypoint: ["/bin/bash", "/deploy/migrate.sh"]
+    environment:
+      DB_HOST: sqlserver
+      DB_NAME: ${DB_NAME:-YerbulDB}
+      DB_USER: sa
+      DB_PASSWORD: ${DB_PASSWORD}
+      MIGRATIONS_BASELINE: ${MIGRATIONS_BASELINE:-}
+    volumes:
+      - ../database:/migrations:ro
+      - ./migrate.sh:/deploy/migrate.sh:ro
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    restart: "no"
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ai"]
+    volumes:
+      - ollama:/root/.ollama
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: yerbulgo-web:local
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    environment:
+      # Staging, not Production: allows Mailpit and an http PublicBaseUrl.
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Staging}
+      AllowedHosts: ${ALLOWED_HOSTS:-localhost}
+      ConnectionStrings__DefaultConnection: "Server=sqlserver;Database=${DB_NAME:-YerbulDB};User Id=sa;Password=${DB_PASSWORD};Encrypt=True;TrustServerCertificate=True"
+      JwtSettings__Secret: ${JWT_SECRET:?set JWT_SECRET in deploy/.env}
+      Email__Enabled: ${EMAIL_ENABLED:-true}
+      Email__Provider: ${EMAIL_PROVIDER:-Mailpit}
+      Email__Host: ${EMAIL_HOST:-mailpit}
+      Email__Port: ${EMAIL_PORT:-1025}
+      Email__Security: ${EMAIL_SECURITY:-None}
+      Email__Username: ${EMAIL_USERNAME:-}
+      Email__Password: ${EMAIL_PASSWORD:-}
+      Email__SenderAddress: ${EMAIL_SENDER:-no-reply@yerbulgo.test}
+      Email__PublicBaseUrl: ${PUBLIC_BASE_URL:-http://localhost:${WEB_PORT:-8080}}
+      ReverseProxy__Enabled: ${REVERSE_PROXY_ENABLED:-false}
+      # CIDR of the network the reverse proxy connects from, e.g. 172.16.0.0/12
+      ReverseProxy__KnownNetworks__0: ${REVERSE_PROXY_NETWORK:-}
+    volumes:
+      - dpkeys:/app/App_Data/Keys
+      - uploads:/app/wwwroot/uploads
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  sqldata:
+  dpkeys:
+  uploads:
+  ollama:

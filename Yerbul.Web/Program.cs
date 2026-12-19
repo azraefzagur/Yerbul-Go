@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.HttpOverrides;
+using Yerbul.Web.Health;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Authorization;
@@ -111,6 +113,29 @@ if (builder.Configuration.GetValue<bool>("Workers:Translation:Enabled"))
 builder.Services.AddYerbulEmail(builder.Configuration);
 builder.Services.AddScoped<PasswordResetService>();
 builder.Services.AddScoped<EmailVerificationService>();
+builder.Services.AddYerbulHealthChecks(builder.Configuration);
+
+// Behind a TLS-terminating reverse proxy (deploy/README.md) the app must read
+// X-Forwarded-For / X-Forwarded-Proto, or every request looks like it comes
+// from the proxy: IP rate limits would then throttle all users together and
+// Request.IsHttps would be false. Off by default; only listed proxies are trusted.
+var reverseProxyEnabled = builder.Configuration.GetValue("ReverseProxy:Enabled", false);
+if (reverseProxyEnabled)
+{
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        options.ForwardLimit = 1;
+        foreach (var network in (builder.Configuration.GetSection("ReverseProxy:KnownNetworks").Get<string[]>() ?? Array.Empty<string>()).Where(v => !string.IsNullOrWhiteSpace(v)))
+        {
+            var parts = network.Split('/', 2);
+            options.KnownNetworks.Add(new Microsoft.AspNetCore.HttpOverrides.IPNetwork(
+                System.Net.IPAddress.Parse(parts[0]), parts.Length == 2 ? int.Parse(parts[1]) : 32));
+        }
+        foreach (var proxy in (builder.Configuration.GetSection("ReverseProxy:KnownProxies").Get<string[]>() ?? Array.Empty<string>()).Where(v => !string.IsNullOrWhiteSpace(v)))
+            options.KnownProxies.Add(System.Net.IPAddress.Parse(proxy));
+    });
+}
 
 // Phase 1 (F-RATE-01): named rate-limit policies for authentication endpoints.
 // Configured via the `AuthRateLimiting` section with safe defaults. The policies
@@ -292,6 +317,7 @@ builder.Services.AddAuthentication(options =>
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
+if (reverseProxyEnabled) app.UseForwardedHeaders();
 app.UseMiddleware<GlobalExceptionMiddleware>();
 app.UseMiddleware<AntiCsrfMiddleware>();
 
@@ -300,7 +326,8 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 }
 
-app.UseHttpsRedirection();
+// Health probes call plain HTTP inside the container network; never redirect them.
+app.UseWhen(ctx => !ctx.Request.Path.StartsWithSegments("/health"), branch => branch.UseHttpsRedirection());
 app.UseDefaultFiles();
 var provider = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
 provider.Mappings[".glb"] = "model/gltf-binary";
@@ -322,6 +349,8 @@ app.UseRateLimiter();
 app.MapControllerRoute(
     name: "default",
     pattern: "{controller=Home}/{action=Index}/{id?}");
+
+app.MapYerbulHealthChecks();
 
 // Phase 1 (F-CONFIG-01): unknown /api/* paths must return a JSON 404 rather
 // than fall through to index.html. MapFallback with a route template produces

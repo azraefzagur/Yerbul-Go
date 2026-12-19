@@ -230,6 +230,8 @@ Console.WriteLine("== Offline: configuration validation ==");
     Check("Enabled Mailpit (loopback) is valid", Valid(MakeOptions()));
     Check("Enabled with Provider=Disabled is invalid", !Valid(MakeOptions(o => o.Provider = EmailProvider.Disabled)));
     Check("Mailpit with non-loopback host is invalid", !Valid(MakeOptions(o => o.Host = "smtp.example.org")));
+    Check("Mailpit with a Compose service name is valid", Valid(MakeOptions(o => o.Host = "mailpit")));
+    Check("Mailpit with a public IP is invalid", !Valid(MakeOptions(o => o.Host = "203.0.113.10")));
     Check("Mailpit in production is invalid", !Valid(MakeOptions(o => o.PublicBaseUrl = "https://yerbulgo.example"), prod: true));
     var brevo = MakeOptions(o => {
         o.Provider = EmailProvider.Brevo; o.Host = "smtp-relay.brevo.com"; o.Port = 587;

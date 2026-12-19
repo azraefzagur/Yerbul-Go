@@ -154,3 +154,7 @@ replaces.json
 replay_appjs.py
 test_api.js
 update_markers.py
+
+# Deployment files that look like ignored patterns but carry no secrets
+!deploy/appsettings.container.json
+!deploy/.env.example

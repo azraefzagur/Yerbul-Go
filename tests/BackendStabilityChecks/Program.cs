@@ -228,6 +228,28 @@ using var client = factory.CreateClient(new WebApplicationFactoryClientOptions {
         res.StatusCode == HttpStatusCode.Forbidden, "status=" + (int)res.StatusCode);
 }
 
+// -----------------------------------------------------------------------------
+// 8. Health endpoints: live never touches dependencies; ready reports the
+//    (deliberately unreachable) database as 503 without leaking details.
+// -----------------------------------------------------------------------------
+{
+    var live = await client.GetAsync("/health/live");
+    var liveBody = await live.Content.ReadAsStringAsync();
+    Check("/health/live returns 200 JSON", live.StatusCode == HttpStatusCode.OK &&
+        live.Content.Headers.ContentType?.MediaType == "application/json" && liveBody.Contains("\"Healthy\""),
+        "status=" + (int)live.StatusCode + " body=" + liveBody);
+
+    var ready = await client.GetAsync("/health/ready");
+    var readyBody = await ready.Content.ReadAsStringAsync();
+    Check("/health/ready returns 503 when the database is unreachable",
+        ready.StatusCode == HttpStatusCode.ServiceUnavailable && readyBody.Contains("\"database\""),
+        "status=" + (int)ready.StatusCode + " body=" + readyBody);
+    Check("/health/ready does not leak exception text or server names",
+        !readyBody.Contains("NoRealDb", StringComparison.OrdinalIgnoreCase) &&
+        !readyBody.Contains("Exception", StringComparison.Ordinal) &&
+        !readyBody.Contains("SqlClient", StringComparison.Ordinal), "body=" + readyBody);
+}
+
 Console.WriteLine();
 Console.WriteLine(failures == 0
     ? "Backend stability checks passed."

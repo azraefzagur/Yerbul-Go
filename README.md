@@ -63,6 +63,12 @@ Terminalinizi (Komut İstemcisi veya PowerShell) açın ve aşağıdaki adımlar
 
 3. Konsol ekranında projenin hangi adres ve portta çalıştığını göreceksiniz (örneğin: `http://localhost:5000`). Tarayıcınızdan bu adrese giderek projeyi kullanmaya başlayabilirsiniz.
 
+## Docker ile çalıştırma ve dağıtım
+
+`deploy/` klasörü SQL Server, migration'lar, Mailpit ve uygulamayı tek komutla kaldırır (`cd deploy && cp .env.example .env && docker compose up -d --build`). Ayrıntılar, üretim ayarları, ters vekil ve kalıcı volume'lar: [deploy/README.md](deploy/README.md). Yedekleme ve geri yükleme adımları: [docs/BACKUP_RESTORE.md](docs/BACKUP_RESTORE.md).
+
+Sağlık kontrolleri: `GET /health/live` (süreç ayakta mı) ve `GET /health/ready` (SQL Server zorunlu; Ollama ve SMTP sorunları `Degraded` olarak raporlanır, SQL erişilemezse 503).
+
 ## Yerel yapılandırma ve secret kurulumu
 
 `Yerbul.Web/appsettings.json` ve diğer yerel `appsettings` varyantları Git'e alınmaz. Yeni bir geliştirme ortamı hazırlarken `Yerbul.Web/appsettings.example.json` dosyasını `Yerbul.Web/appsettings.json` adıyla kopyalayın ve yalnızca yerel kopyadaki placeholder değerleri kendi SQL Server, JWT ve Gemini ayarlarınızla değiştirin.

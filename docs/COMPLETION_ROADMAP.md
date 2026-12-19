@@ -185,12 +185,18 @@ Everything here is a prerequisite for a public beta.
 
 ### 1.6 Ship a small deployment manifest (🧹 — M)
 
+> **Status: implemented** — `Dockerfile`, `deploy/docker-compose.yml` (SQL Server
+> with Turkish_CI_AS, tracked migrations via `deploy/migrate.sh`, Mailpit,
+> optional Ollama profile), `deploy/appsettings.container.json`,
+> `/health/live` + `/health/ready`, opt-in forwarded headers, and
+> `docs/BACKUP_RESTORE.md`. See `deploy/README.md`.
+
 - **Depends on**: 0.1, 1.2.
 - **Change**: minimal `Dockerfile` for `Yerbul.Web`, `docker-compose.yml`
   with SQL Server, Mailpit, Ollama; a sample `appsettings.Production.json`
   under `deploy/`.
 - **Acceptance**:
-  - [ ] `docker compose up` brings the stack up locally.
+  - [x] `docker compose up` brings the stack up locally.
 
 ---
 
@@ -597,8 +603,8 @@ The hinge of everything in the user's §6 roadmap.
 - [ ] Mobile layout verified on at least iOS Safari + Android Chrome.
 - [ ] Accessibility: axe pass on `/`, `/auth`, `/business-detail/:id`,
       `/ai-chat`, `/profile`, `/admin`.
-- [ ] `.bak_*`, `.build_*`, `.stage*` directories removed from the repo.
-- [ ] Deployment manifest (`Dockerfile`, compose) in `deploy/`.
-- [ ] Backup and restore runbook for SQL Server committed to `docs/`.
+- [x] `.bak_*`, `.build_*`, `.stage*` directories removed from the repo.
+- [x] Deployment manifest (`Dockerfile`, compose) in `deploy/`.
+- [x] Backup and restore runbook for SQL Server committed to `docs/`.
 - [ ] Every item in `PROJECT_AUDIT.md §14` is either ✅ verified or
       consciously deferred with a ticket.
