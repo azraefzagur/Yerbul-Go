@@ -92,7 +92,6 @@ else
     builder.Services.AddHttpClient<IAIClient, GeminiAIClient>();
 }
 
-builder.Services.AddScoped<BusinessService>();
 builder.Services.AddScoped(sp => new ReviewAIScoringService(
     sp.GetRequiredService<IReviewRepository>(),
     sp.GetRequiredService<IAIScoreRepository>(),

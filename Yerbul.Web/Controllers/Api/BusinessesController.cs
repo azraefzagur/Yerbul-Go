@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Yerbul.Domain.Interfaces;
 using Yerbul.Domain.Entities;
 using Yerbul.Web.Services;
+using Yerbul.Web.Models;
 using Yerbul.Infrastructure.Data;
 using Yerbul.Application.Services;
 using Dapper;
@@ -46,7 +47,7 @@ public class BusinessesController : ControllerBase {
         var plusIds = (await _subscriptions.GetActivePlusBusinessIdsAsync(
             businesses.Select(b => b.Id).ToArray(), HttpContext.RequestAborted)).ToHashSet();
         foreach (var business in businesses) business.IsPlus = plusIds.Contains(business.Id);
-        return Ok(businesses);
+        return Ok(businesses.Select(PublicBusinessDto.From));
     }
 
     [HttpGet("geocode-preview")]
@@ -96,7 +97,7 @@ public class BusinessesController : ControllerBase {
             ) scored
             WHERE r.BusinessId = @BusinessId AND r.IsApproved = 1 AND scored.Score IS NOT NULL",
             new { BusinessId = id });
-        return Ok(business);
+        return Ok(PublicBusinessDto.From(business));
     }
 
     [HttpPost("{id:int}/view")]
