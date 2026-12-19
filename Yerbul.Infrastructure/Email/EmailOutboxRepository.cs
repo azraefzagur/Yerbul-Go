@@ -17,6 +17,9 @@ namespace Yerbul.Infrastructure.Email;
 ///    updates zero rows instead of overwriting newer state.
 ///  * Delivery is at-least-once: if a worker crashes after SMTP accepted the
 ///    message but before MarkSent, the lease expires and the message is retried.
+///  * READPAST statements first set READ COMMITTED. Pooled connections keep
+///    the isolation level of their last transaction, and registration uses
+///    SERIALIZABLE; READPAST is invalid there and the worker would stall.
 ///
 /// All timestamps are UTC and are sent as DATETIME2 explicitly. Dapper's
 /// default DATETIME mapping rounds to 3.33 ms, which can push a just-enqueued
@@ -74,6 +77,7 @@ SELECT @@ROWCOUNT;";
     public async Task<int> CancelExpiredAsync(DateTime nowUtc, CancellationToken ct) {
         using var conn = _factory.CreateConnection();
         const string sql = @"
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
 UPDATE dbo.EmailOutbox WITH (READPAST, ROWLOCK)
 SET Status = N'Cancelled', LockId = NULL, LockedUntilUtc = NULL, CompletedAtUtc = @Now,
     LastError = N'Expired before delivery; not sent automatically.'
@@ -85,6 +89,7 @@ WHERE ExpiresAtUtc IS NOT NULL AND ExpiresAtUtc <= @Now
     public async Task<int> FailExhaustedLeasesAsync(DateTime nowUtc, CancellationToken ct) {
         using var conn = _factory.CreateConnection();
         const string sql = @"
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
 UPDATE dbo.EmailOutbox WITH (READPAST, ROWLOCK)
 SET Status = N'Failed', LockId = NULL, LockedUntilUtc = NULL, CompletedAtUtc = @Now,
     LastError = N'Processing lease expired after the final attempt; SMTP outcome unknown.'
@@ -96,7 +101,8 @@ WHERE Status = N'Processing' AND LockedUntilUtc < @Now AND AttemptCount >= MaxAt
         DateTime leaseUntilUtc, CancellationToken ct) {
         using var conn = _factory.CreateConnection();
         var sql = $@"
-WITH due AS (
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+;WITH due AS (
     SELECT TOP (@BatchSize) *
     FROM dbo.EmailOutbox WITH (UPDLOCK, READPAST, ROWLOCK)
     WHERE ((Status = N'Pending' AND NextAttemptAtUtc <= @Now)
