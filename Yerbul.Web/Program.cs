@@ -16,6 +16,7 @@ using Yerbul.Web.Middleware;
 using Yerbul.Web.Localization;
 using Yerbul.Web.Security;
 using Yerbul.Web.Services;
+using Yerbul.Web.Services.Email;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -104,6 +105,11 @@ if (builder.Configuration.GetValue<bool>("Workers:Translation:Enabled"))
 {
     builder.Services.AddHostedService<TranslationWorkerService>();
 }
+
+// Execution Phase 3: transactional email (outbox + MailKit SMTP). Disabled by
+// default; see docs/EMAIL_INFRASTRUCTURE.md. When enabled, invalid settings
+// stop startup with a clear message (options are validated on start).
+builder.Services.AddYerbulEmail(builder.Configuration);
 
 // Phase 1 (F-RATE-01): named rate-limit policies for authentication endpoints.
 // Configured via the `AuthRateLimiting` section with safe defaults. The policies

@@ -13,6 +13,66 @@ configuration, 🧩 = backend change, 🖥️ = frontend change,
 
 ---
 
+## Execution phase tracker and carried-over acceptance items
+
+The project owner runs delivery in **execution phases** whose numbers differ
+from the technical section numbers below. Execution Phase 3 is the
+transactional email infrastructure (technical §2 below, documented in
+[`EMAIL_INFRASTRUCTURE.md`](./EMAIL_INFRASTRUCTURE.md)). "Execution Phase 9"
+and "Execution Phase 11" below refer to that owner numbering, not to the
+technical "Phase 9 — Observability" heading.
+
+### Phase 2C partial acceptance items (recorded 2026-12-17, before Execution Phase 3)
+
+Source: [`PHASE_2C_INTEGRATION_REPORT.md`](./PHASE_2C_INTEGRATION_REPORT.md).
+None of these items is marked PASS. They must not be dropped; each one
+needs an end-to-end scenario before it can be closed.
+
+#### Assigned to Execution Phase 11 — Yeri AI acceptance
+
+- [ ] **Yeri recommendation favorites**: separate end-to-end scenarios for
+      every card type, anonymous use and account/session change (only the
+      chat search card is FIXED_AND_RETESTED).
+- [ ] **Turkish multi-turn conversations**: comparison and location-focus
+      follow-ups sometimes return verified text or "no business in this
+      order" instead of a structured card; full multi-turn context routing.
+- [ ] **Location filter**: every location change and permission-denied
+      scenario.
+- [ ] **Campaign awareness**: campaign created / ended while a chat is open.
+- [ ] **Menu price awareness**: price changed while a chat is open, then a
+      new recommendation reflects it.
+- [ ] **Approval synchronisation**: business re-enters recommendations after
+      approval during an open chat; an old card becomes non-clickable when
+      the business is deactivated.
+- [ ] **AI factual accuracy**: comprehensive source mapping of free-text
+      addresses, hours, services, ratings and distances.
+- [ ] **Map and chat synchronisation**: mobile touch equivalent, multi-card
+      comparison, periodic refresh while a route is open.
+- [ ] **User preferences in ranking**: monthly budget, quietness, Wi-Fi and
+      outdoor seating are stored but not all wired into ranking
+      (`preferredCategories` already is).
+- [ ] **Cross-account isolation in Yeri**: chat cards, location and route
+      history cleared after sign-out / sign-in with another account in the
+      same browser.
+- [ ] **AI empty / error / slow response states**: all states verified.
+
+#### Assigned to Execution Phase 9 — Subscription lifecycle
+
+- [ ] **User Premium cancellation** end-to-end (request → SQL → entitlement
+      and badge removal).
+- [ ] **Business Plus expiry** end-to-end (entitlement and badge removal
+      after `ExpiresAtUtc`).
+- [ ] Hook the Execution Phase 3 `PremiumExpiring` / `PremiumExpired`
+      email templates into the expiry lifecycle once it exists.
+
+#### Kept with password reset / verification (technical §3.3)
+
+- [ ] **SecurityStamp**: invalidate every session after password or email
+      change. F-SESSION-01 inactive-account rejection is already
+      FIXED_AND_RETESTED.
+
+---
+
 ## Phase 0 — Stop the bleed (Day 1)
 
 Blocks everything else. **Do these first; nothing else ships until done.**
@@ -137,6 +197,15 @@ Everything here is a prerequisite for a public beta.
 ## Phase 2 — Email infrastructure (Week 2)
 
 The hinge of everything in the user's §6 roadmap.
+
+> **Status (2026-12-17, Execution Phase 3):** implemented. The outbox
+> (migration `023_create_email_outbox.sql`, replacing the planned 022 audit
+> table: 022 was taken by business view analytics), 12 templates in tr/en/ar,
+> MailKit SMTP, Mailpit and Brevo modes. Tests are in
+> `tests/EmailInfrastructureChecks` (not `EmailServiceChecks`). See
+> [`EMAIL_INFRASTRUCTURE.md`](./EMAIL_INFRASTRUCTURE.md). Brevo delivery is
+> still to be verified in staging (needs real credentials and a verified
+> domain).
 
 ### 2.1 `IEmailService` abstraction (🧩 — S)
 

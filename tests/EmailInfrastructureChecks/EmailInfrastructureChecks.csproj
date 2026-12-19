@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Execution Phase 3 email infrastructure checks. Console runner like the
+       other tests/*Checks projects. Offline checks always run; SQL checks need
+       EMAIL_TEST_CONNECTION (YerbulDB_IntegrationTest_* only); Mailpit checks
+       need a local Mailpit (tools/mailpit/compose.yaml). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Yerbul.Web\Yerbul.Web.csproj" />
+  </ItemGroup>
+</Project>

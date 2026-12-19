@@ -19,6 +19,8 @@ authentication/email/OAuth features documented in
 | `GeminiSettings:ApiKey`         | User Secrets (only if used)  | Environment variable `GeminiSettings__ApiKey` (only when `AI:Provider=Gemini`) |
 | `ConnectionStrings:DefaultConnection` | `appsettings.json` (local, gitignored) using Windows Integrated Auth | Environment variable `ConnectionStrings__DefaultConnection` or Azure App Config |
 | `Ollama:Endpoint`               | `appsettings.Development.json` | Environment variable `Ollama__Endpoint` |
+| `Email:Username` / `Email:Password` (Brevo SMTP login / key) | User Secrets (only when testing Brevo locally; Mailpit needs none) | Environment variables `Email__Username` / `Email__Password` |
+| Other `Email:*` settings (non-secret) | Session env vars or local `appsettings.Development.json` | `Email__*` environment variables — see [`EMAIL_INFRASTRUCTURE.md`](./EMAIL_INFRASTRUCTURE.md) |
 
 Tracked configuration files only carry **structure** and **placeholders**:
 
@@ -121,6 +123,8 @@ delimiter `:`):
 | `AI__Provider`                       | `Ollama` or `Gemini`                  |
 | `Ollama__Endpoint`                   | Base URL for Ollama when used         |
 | `ASPNETCORE_ENVIRONMENT`             | `Production`                          |
+| `Email__Username` / `Email__Password` | Brevo SMTP login / key (only when `Email__Provider=Brevo`) |
+| `Email__Enabled`, `Email__Provider`, `Email__Host`, … | Non-secret email settings — see `EMAIL_INFRASTRUCTURE.md` §3 |
 
 Recommended stores:
 
@@ -152,6 +156,9 @@ the Kestrel socket opens, preventing a half-configured production boot.
 | `AI:Provider=Ollama`, no Gemini key                 | Starts                  | Starts                  |
 | `AI:Provider=Gemini`, no Gemini key                 | Startup fails           | Startup fails           |
 | `AI:Provider=Gemini`, key present                   | Starts                  | Starts                  |
+| `Email:Enabled=false` (default)                     | Starts, no email        | Starts, no email        |
+| `Email:Enabled=true`, invalid/incomplete `Email:*`  | Startup fails           | Startup fails           |
+| `Email:Provider=Mailpit`                            | Starts (loopback only)  | Startup fails           |
 
 The app **never** silently generates a new JWT secret on startup. That
 would invalidate every live session on every deploy and quietly disable

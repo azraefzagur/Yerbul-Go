@@ -3,6 +3,7 @@ using Dapper;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Yerbul.Infrastructure.Data;
+using Yerbul.Web.Services.Email;
 
 namespace Yerbul.Web.Controllers.Admin;
 
@@ -36,7 +37,7 @@ public sealed class UserPremiumAdminSubscription
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Route("admin/user-premium")]
 public sealed class UserPremiumController(IDbConnectionFactory connections,
-    ILogger<UserPremiumController> logger) : Controller
+    ILogger<UserPremiumController> logger, TransactionalEmailNotifier emailNotifier) : Controller
 {
     private int? AdminId => int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier) ??
         User.FindFirstValue("sub"), out var id) ? id : null;
@@ -150,6 +151,8 @@ public sealed class UserPremiumController(IDbConnectionFactory connections,
                     Reason = approve ? "30 günlük Premium etkinleştirildi." : reason!.Trim() }, transaction);
             transaction.Commit();
             TempData["SuccessMessage"] = approve ? "Premium üyeliği 30 gün için etkinleştirildi." : "Başvuru reddedildi.";
+            // Execution Phase 3: queue the activation email after the commit (never throws).
+            if (approve) await emailNotifier.NotifyPremiumActivatedAsync(id, request.UserId);
         }
         catch (Exception exception)
         {

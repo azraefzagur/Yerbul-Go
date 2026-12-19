@@ -2553,7 +2553,7 @@ function bindLoginButtons() {
                     response = await fetch("/api/auth/register", {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify(data)
+                        body: JSON.stringify({ ...data, preferredLang: window.yerbulI18n?.language || 'tr' })
                     });
                 }
 

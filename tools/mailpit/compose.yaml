@@ -1,0 +1,25 @@
+# Local Mailpit SMTP sink for YerBulGo development and tests.
+# Every message sent to it is captured locally; nothing is relayed to the
+# internet. Both ports are bound to 127.0.0.1 only, so the inbox is not
+# reachable from other machines.
+#
+#   Start : docker compose -f tools/mailpit/compose.yaml up -d
+#   Inbox : http://localhost:8025
+#   Stop  : docker compose -f tools/mailpit/compose.yaml down
+#
+# See docs/EMAIL_INFRASTRUCTURE.md.
+name: yerbulgo-mailpit
+
+services:
+  mailpit:
+    image: axllent/mailpit:v1.27
+    container_name: yerbulgo-mailpit
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1025:1025"   # SMTP
+      - "127.0.0.1:8025:8025"   # Web UI + REST API
+    environment:
+      MP_MAX_MESSAGES: "1000"
+      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+      TZ: "Europe/Istanbul"

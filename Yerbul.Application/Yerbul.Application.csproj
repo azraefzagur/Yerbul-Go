@@ -11,6 +11,12 @@
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.0" />
   </ItemGroup>
 
+  <!-- Execution Phase 3: email layouts, localized strings and the email logo
+       are embedded in the assembly so every build and publish carries them. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Email\Templates\**\*.html;Email\Templates\**\*.txt;Email\Templates\**\*.json;Email\Templates\**\*.png" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\Yerbul.Domain\Yerbul.Domain.csproj" />
     <ProjectReference Include="..\Yerbul.Infrastructure\Yerbul.Infrastructure.csproj" />

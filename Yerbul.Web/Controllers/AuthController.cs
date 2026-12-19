@@ -15,6 +15,7 @@ using System.Data;
 using Microsoft.Data.SqlClient;
 using Yerbul.Web.Controllers.Api;
 using Yerbul.Web.Services;
+using Yerbul.Web.Services.Email;
 
 namespace Yerbul.Web.Controllers;
 
@@ -30,8 +31,9 @@ public class AuthController : ControllerBase {
     private readonly IWebHostEnvironment _env;
     private readonly BusinessAddressGeocoder _addressGeocoder;
     private readonly BusinessPinProofService _pinProof;
+    private readonly TransactionalEmailNotifier _emailNotifier;
 
-    public AuthController(IUserRepository userRepository, IProfileRepository profileRepository, IBusinessRepository businessRepository, IConfiguration configuration, IDbConnectionFactory dbConnectionFactory, IWebHostEnvironment env, BusinessAddressGeocoder addressGeocoder, BusinessPinProofService pinProof) {
+    public AuthController(IUserRepository userRepository, IProfileRepository profileRepository, IBusinessRepository businessRepository, IConfiguration configuration, IDbConnectionFactory dbConnectionFactory, IWebHostEnvironment env, BusinessAddressGeocoder addressGeocoder, BusinessPinProofService pinProof, TransactionalEmailNotifier emailNotifier) {
         _userRepository = userRepository;
         _profileRepository = profileRepository;
         _businessRepository = businessRepository;
@@ -40,6 +42,7 @@ public class AuthController : ControllerBase {
         _env = env;
         _addressGeocoder = addressGeocoder;
         _pinProof = pinProof;
+        _emailNotifier = emailNotifier;
     }
 
     private CookieOptions GetAuthCookieOptions() {
@@ -138,7 +141,9 @@ public class AuthController : ControllerBase {
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow,
             IsActive = true,
-            EmailConfirmed = false
+            EmailConfirmed = false,
+            // Execution Phase 3: remember the UI language so emails use it.
+            PreferredLang = request.PreferredLang is "tr" or "en" or "ar" ? request.PreferredLang : "tr"
         };
 
         using var registrationConnection = _dbConnectionFactory.CreateConnection();
@@ -218,6 +223,11 @@ VALUES (@OwnerUserId, @CategoryId, @Name, @Description, @OriginalLang, @Phone, @
             createdBusiness = true;
         }
         registrationTransaction.Commit();
+
+        // Execution Phase 3: queue notification emails only after the commit.
+        // The notifier never throws and is a no-op while email is disabled.
+        if (persistedUser == null) await _emailNotifier.NotifyWelcomeAsync(userId);
+        if (createdBusiness) await _emailNotifier.NotifyBusinessRegistrationReceivedAsync(userId);
 
         // 5. Generate JWT
         var token = GenerateJwtToken(user);
@@ -518,6 +528,8 @@ public class RegisterRequest {
     public string? TcKimlikNo { get; set; }
     public string? BusinessType { get; set; }
     public System.Text.Json.JsonElement? Preferences { get; set; }
+    /// <summary>UI language at registration (tr / en / ar); used for transactional emails.</summary>
+    public string? PreferredLang { get; set; }
 }
 
 public class UpdateProfileRequest {

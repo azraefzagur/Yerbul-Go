@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Yerbul.Domain.Interfaces;
 using Yerbul.Web.Models;
+using Yerbul.Web.Services.Email;
 
 namespace Yerbul.Web.Controllers.Admin;
 
@@ -12,7 +13,11 @@ namespace Yerbul.Web.Controllers.Admin;
 [Route("admin/businesses")]
 public sealed class BusinessesController : Controller {
     private readonly IAdminBusinessRepository _applications;
-    public BusinessesController(IAdminBusinessRepository applications) => _applications = applications;
+    private readonly TransactionalEmailNotifier _emailNotifier;
+    public BusinessesController(IAdminBusinessRepository applications, TransactionalEmailNotifier emailNotifier) {
+        _applications = applications;
+        _emailNotifier = emailNotifier;
+    }
 
     [HttpGet("")]
     public async Task<IActionResult> Index([FromQuery] string status = "pending") {
@@ -56,6 +61,9 @@ public sealed class BusinessesController : Controller {
         } catch (UnauthorizedAccessException) {
             return Forbid();
         }
+
+        // Execution Phase 3: decision is committed; queue the owner notification.
+        await _emailNotifier.NotifyBusinessDecisionAsync(id, decision, reason);
 
         TempData["SuccessMessage"] = decision == "approved" ? "İşletme onaylandı." : "İşletme gerekçesiyle reddedildi.";
         return RedirectToAction(nameof(Details), new { id });

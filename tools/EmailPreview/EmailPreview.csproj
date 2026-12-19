@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Development-only tool: renders every email template with synthetic data
+       into a local folder (default artifacts/email-previews, gitignored).
+       It never sends email and is not part of the published web app. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\Yerbul.Application\Yerbul.Application.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,176 @@
+{
+  "common": {
+    "greeting": "Hi {{CustomerName}},",
+    "greetingAnonymous": "Hi,",
+    "signoff": "The YerBulGo Team",
+    "buttonFallback": "If the button does not work, copy this link into your browser:",
+    "expiryNotice": "This link is valid for {{ExpirationMinutes}} minutes and can be used only once.",
+    "footerReason": "You received this email because of an action related to your YerBulGo account.",
+    "footerSupport": "Need help? {{SupportAddress}}",
+    "footerAutomated": "This email was sent automatically.",
+    "footerCopyright": "© {{Year}} YerBulGo",
+    "logoAlt": "YerBulGo"
+  },
+  "templates": {
+    "WelcomeEmail": {
+      "subject": "Welcome to YerBulGo!",
+      "preheader": "Your account is ready. Start exploring places around you.",
+      "heading": "Welcome to YerBulGo!",
+      "paragraphs": [
+        "Your account has been created successfully.",
+        "With YerBulGo you can explore nearby businesses on the map, follow campaigns, save your favourite places and get suggestions from the Yeri assistant."
+      ],
+      "button": "Open YerBulGo"
+    },
+    "EmailVerification": {
+      "subject": "Verify your email address",
+      "preheader": "Verify your email address to keep your account secure.",
+      "heading": "Verify your email address",
+      "paragraphs": [
+        "We need to confirm that this email address belongs to you.",
+        "Select the button below to complete verification."
+      ],
+      "button": "Verify my email",
+      "notices": [
+        "{{expiryNotice}}",
+        "If you did not make this request, you can ignore this email."
+      ]
+    },
+    "PasswordReset": {
+      "subject": "Reset your password",
+      "preheader": "Your password reset link is ready.",
+      "heading": "Reset your password",
+      "paragraphs": [
+        "We received a request to reset the password of your YerBulGo account.",
+        "Select the button below to choose a new password."
+      ],
+      "button": "Reset my password",
+      "notices": [
+        "{{expiryNotice}}",
+        "If you did not make this request, you can ignore this email; your password will not change."
+      ]
+    },
+    "PasswordChanged": {
+      "subject": "Your password was changed",
+      "preheader": "The password of your account was changed.",
+      "heading": "Your password was changed",
+      "paragraphs": [
+        "The password of your YerBulGo account was changed successfully."
+      ],
+      "details": [
+        { "label": "Changed at", "value": "{{ChangedAt}}" }
+      ],
+      "notices": [
+        "If you did not make this change, contact us immediately to protect your account."
+      ]
+    },
+    "EmailChangeVerification": {
+      "subject": "Verify your new email address",
+      "preheader": "Verify your new address to complete the email change.",
+      "heading": "Verify your new email address",
+      "paragraphs": [
+        "We received a request to change the email address of your YerBulGo account.",
+        "Verify this new address to complete the change. Your current address stays in use until then."
+      ],
+      "details": [
+        { "label": "New email address", "value": "{{NewEmail}}" }
+      ],
+      "button": "Verify my new address",
+      "notices": [
+        "{{expiryNotice}}",
+        "If you did not make this request, you can ignore this email; your account email will not change."
+      ]
+    },
+    "BusinessRegistrationReceived": {
+      "subject": "We received your business application",
+      "preheader": "Your business application is under review.",
+      "heading": "We received your business application",
+      "paragraphs": [
+        "Your business application for {{BusinessName}} has reached us.",
+        "Our team will review your application and let you know the result by email."
+      ],
+      "details": [
+        { "label": "Business", "value": "{{BusinessName}}" },
+        { "label": "Application date", "value": "{{ApplicationDate}}" }
+      ]
+    },
+    "BusinessApproved": {
+      "subject": "Your business is live on YerBulGo!",
+      "preheader": "Your business application was approved.",
+      "heading": "Your business is live!",
+      "paragraphs": [
+        "Great news: your application for {{BusinessName}} was approved and your business is now visible to customers on YerBulGo.",
+        "You can update your profile, menu and campaigns from the business dashboard."
+      ],
+      "details": [
+        { "label": "Business", "value": "{{BusinessName}}" }
+      ],
+      "button": "Open business dashboard"
+    },
+    "BusinessRejected": {
+      "subject": "About your business application",
+      "preheader": "An update on the result of your business application.",
+      "heading": "About your business application",
+      "paragraphs": [
+        "We reviewed your application for {{BusinessName}}. Unfortunately, it was not approved at this stage.",
+        "Our team's reason is shown below."
+      ],
+      "details": [
+        { "label": "Business", "value": "{{BusinessName}}" },
+        { "label": "Reason", "value": "{{RejectionReason}}" }
+      ]
+    },
+    "BusinessSuspended": {
+      "subject": "Information about your business account",
+      "preheader": "The status of your business account has changed.",
+      "heading": "Your business account was suspended",
+      "paragraphs": [
+        "Your business account {{BusinessName}} has been suspended. While it is suspended, your business will not appear in public searches on YerBulGo.",
+        "The reason for the suspension is shown below."
+      ],
+      "details": [
+        { "label": "Business", "value": "{{BusinessName}}" },
+        { "label": "Reason", "value": "{{SuspensionReason}}" }
+      ]
+    },
+    "PremiumActivated": {
+      "subject": "Your Premium benefits have started!",
+      "preheader": "Your Premium membership is active.",
+      "heading": "Your Premium membership is active",
+      "paragraphs": [
+        "Your Premium membership has been activated.",
+        "You can check your membership status and end date in your profile at any time."
+      ],
+      "details": [
+        { "label": "End date", "value": "{{SubscriptionEndDate}}" }
+      ],
+      "button": "Open my profile"
+    },
+    "PremiumExpiring": {
+      "subject": "Your Premium membership ends soon",
+      "preheader": "Your Premium membership end date is approaching.",
+      "heading": "Your Premium membership ends soon",
+      "paragraphs": [
+        "Your Premium membership will end on the date below.",
+        "If you would like to continue, you can submit a new request from the Premium section of your profile."
+      ],
+      "details": [
+        { "label": "End date", "value": "{{SubscriptionEndDate}}" }
+      ],
+      "button": "Open my profile"
+    },
+    "PremiumExpired": {
+      "subject": "Your Premium membership has ended",
+      "preheader": "Your Premium membership has ended.",
+      "heading": "Your Premium membership has ended",
+      "paragraphs": [
+        "Your Premium membership has ended. Your account and saved information remain unchanged.",
+        "You can apply again at any time from the Premium section of your profile."
+      ],
+      "details": [
+        { "label": "End date", "value": "{{SubscriptionEndDate}}" }
+      ],
+      "button": "Open my profile"
+    }
+  }
+}

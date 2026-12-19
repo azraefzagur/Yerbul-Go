@@ -1,0 +1,176 @@
+{
+  "common": {
+    "greeting": "Merhaba {{CustomerName}},",
+    "greetingAnonymous": "Merhaba,",
+    "signoff": "YerBulGo Ekibi",
+    "buttonFallback": "Düğme çalışmazsa aşağıdaki bağlantıyı tarayıcına kopyala:",
+    "expiryNotice": "Bu bağlantı {{ExpirationMinutes}} dakika boyunca geçerlidir ve yalnızca bir kez kullanılabilir.",
+    "footerReason": "Bu e-postayı YerBulGo hesabınla ilgili bir işlem nedeniyle aldın.",
+    "footerSupport": "Yardım için: {{SupportAddress}}",
+    "footerAutomated": "Bu e-posta otomatik olarak gönderildi.",
+    "footerCopyright": "© {{Year}} YerBulGo",
+    "logoAlt": "YerBulGo"
+  },
+  "templates": {
+    "WelcomeEmail": {
+      "subject": "YerBulGo'ya Hoş Geldin!",
+      "preheader": "Hesabın hazır. Çevrendeki işletmeleri keşfetmeye başlayabilirsin.",
+      "heading": "YerBulGo'ya hoş geldin!",
+      "paragraphs": [
+        "Hesabın başarıyla oluşturuldu.",
+        "YerBulGo ile çevrendeki işletmeleri haritada keşfedebilir, kampanyaları takip edebilir, favori mekânlarını kaydedebilir ve Yeri asistanından öneri alabilirsin."
+      ],
+      "button": "YerBulGo'yu Aç"
+    },
+    "EmailVerification": {
+      "subject": "E-posta Adresini Doğrula",
+      "preheader": "Hesabını güvenle kullanmak için e-posta adresini doğrula.",
+      "heading": "E-posta adresini doğrula",
+      "paragraphs": [
+        "YerBulGo hesabında bu e-posta adresinin sana ait olduğunu doğrulamamız gerekiyor.",
+        "Doğrulamayı tamamlamak için aşağıdaki düğmeye tıkla."
+      ],
+      "button": "E-postamı Doğrula",
+      "notices": [
+        "{{expiryNotice}}",
+        "Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin."
+      ]
+    },
+    "PasswordReset": {
+      "subject": "Şifreni Sıfırla",
+      "preheader": "Şifre sıfırlama isteğin için bağlantın hazır.",
+      "heading": "Şifreni sıfırla",
+      "paragraphs": [
+        "YerBulGo hesabın için bir şifre sıfırlama isteği aldık.",
+        "Yeni bir şifre belirlemek için aşağıdaki düğmeye tıkla."
+      ],
+      "button": "Şifremi Sıfırla",
+      "notices": [
+        "{{expiryNotice}}",
+        "Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin; şifren değişmeyecek."
+      ]
+    },
+    "PasswordChanged": {
+      "subject": "Şifren Başarıyla Değiştirildi",
+      "preheader": "Hesabının şifresi değiştirildi.",
+      "heading": "Şifren değiştirildi",
+      "paragraphs": [
+        "YerBulGo hesabının şifresi başarıyla değiştirildi."
+      ],
+      "details": [
+        { "label": "Değişiklik zamanı", "value": "{{ChangedAt}}" }
+      ],
+      "notices": [
+        "Bu değişikliği sen yapmadıysan hesabını korumak için hemen bizimle iletişime geç."
+      ]
+    },
+    "EmailChangeVerification": {
+      "subject": "Yeni E-posta Adresini Doğrula",
+      "preheader": "E-posta değişikliğini tamamlamak için yeni adresini doğrula.",
+      "heading": "Yeni e-posta adresini doğrula",
+      "paragraphs": [
+        "YerBulGo hesabının e-posta adresini değiştirmek için bir istek aldık.",
+        "Değişikliği tamamlamak için bu yeni adresi doğrula. Doğrulama yapılana kadar mevcut adresin kullanılmaya devam eder."
+      ],
+      "details": [
+        { "label": "Yeni e-posta adresi", "value": "{{NewEmail}}" }
+      ],
+      "button": "Yeni Adresimi Doğrula",
+      "notices": [
+        "{{expiryNotice}}",
+        "Bu isteği sen yapmadıysan bu e-postayı yok sayabilirsin; hesabının e-posta adresi değişmeyecek."
+      ]
+    },
+    "BusinessRegistrationReceived": {
+      "subject": "İşletme Başvurunu Aldık",
+      "preheader": "İşletme başvurun incelemeye alındı.",
+      "heading": "İşletme başvurunu aldık",
+      "paragraphs": [
+        "{{BusinessName}} için yaptığın işletme başvurusu bize ulaştı.",
+        "Ekibimiz başvurunu inceleyecek. İnceleme sonucunu sana e-posta ile bildireceğiz."
+      ],
+      "details": [
+        { "label": "İşletme", "value": "{{BusinessName}}" },
+        { "label": "Başvuru tarihi", "value": "{{ApplicationDate}}" }
+      ]
+    },
+    "BusinessApproved": {
+      "subject": "İşletmen YerBulGo'da Yayında!",
+      "preheader": "İşletme başvurun onaylandı.",
+      "heading": "İşletmen yayında!",
+      "paragraphs": [
+        "Harika haber: {{BusinessName}} için yaptığın başvuru onaylandı ve işletmen artık YerBulGo'da müşterilere görünüyor.",
+        "İşletme panelinden profilini, menünü ve kampanyalarını güncelleyebilirsin."
+      ],
+      "details": [
+        { "label": "İşletme", "value": "{{BusinessName}}" }
+      ],
+      "button": "İşletme Panelini Aç"
+    },
+    "BusinessRejected": {
+      "subject": "İşletme Başvurun Hakkında",
+      "preheader": "İşletme başvurunun sonucu hakkında bilgilendirme.",
+      "heading": "İşletme başvurun hakkında",
+      "paragraphs": [
+        "{{BusinessName}} için yaptığın başvuruyu inceledik. Üzgünüz, başvurun şu aşamada onaylanmadı.",
+        "Ekibimizin değerlendirme gerekçesi aşağıdadır."
+      ],
+      "details": [
+        { "label": "İşletme", "value": "{{BusinessName}}" },
+        { "label": "Gerekçe", "value": "{{RejectionReason}}" }
+      ]
+    },
+    "BusinessSuspended": {
+      "subject": "İşletme Hesabın Hakkında Bilgilendirme",
+      "preheader": "İşletme hesabının durumu değişti.",
+      "heading": "İşletme hesabın askıya alındı",
+      "paragraphs": [
+        "{{BusinessName}} işletme hesabın askıya alındı. Bu süre boyunca işletmen YerBulGo'daki herkese açık aramalarda görünmeyecek.",
+        "Askıya alma gerekçesi aşağıdadır."
+      ],
+      "details": [
+        { "label": "İşletme", "value": "{{BusinessName}}" },
+        { "label": "Gerekçe", "value": "{{SuspensionReason}}" }
+      ]
+    },
+    "PremiumActivated": {
+      "subject": "Premium Avantajların Başladı!",
+      "preheader": "Premium üyeliğin etkinleştirildi.",
+      "heading": "Premium üyeliğin etkin",
+      "paragraphs": [
+        "Premium üyeliğin etkinleştirildi.",
+        "Üyelik durumunu ve bitiş tarihini dilediğin zaman profilinden görebilirsin."
+      ],
+      "details": [
+        { "label": "Bitiş tarihi", "value": "{{SubscriptionEndDate}}" }
+      ],
+      "button": "Profilimi Aç"
+    },
+    "PremiumExpiring": {
+      "subject": "Premium Üyeliğin Yakında Sona Eriyor",
+      "preheader": "Premium üyeliğinin bitiş tarihi yaklaşıyor.",
+      "heading": "Premium üyeliğin yakında sona eriyor",
+      "paragraphs": [
+        "Premium üyeliğin aşağıdaki tarihte sona erecek.",
+        "Üyeliğini sürdürmek istersen profilindeki Premium bölümünden yeni bir başvuru yapabilirsin."
+      ],
+      "details": [
+        { "label": "Bitiş tarihi", "value": "{{SubscriptionEndDate}}" }
+      ],
+      "button": "Profilimi Aç"
+    },
+    "PremiumExpired": {
+      "subject": "Premium Üyeliğin Sona Erdi",
+      "preheader": "Premium üyeliğin sona erdi.",
+      "heading": "Premium üyeliğin sona erdi",
+      "paragraphs": [
+        "Premium üyeliğin sona erdi. Hesabın ve kayıtlı bilgilerin olduğu gibi duruyor.",
+        "Dilediğin zaman profilindeki Premium bölümünden yeniden başvurabilirsin."
+      ],
+      "details": [
+        { "label": "Bitiş tarihi", "value": "{{SubscriptionEndDate}}" }
+      ],
+      "button": "Profilimi Aç"
+    }
+  }
+}
