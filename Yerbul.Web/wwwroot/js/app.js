@@ -2487,8 +2487,9 @@ function collectRegistrationData() {
     const form = document.querySelector(".form-stack");
     if (!form) return {};
 
-    const formAccountType = form.dataset.accountType;
-    const accountType = formAccountType || "individual";
+    // The personal sign-up form is rendered as data-account-type="personal";
+    // the API only accepts "individual" or "business".
+    const accountType = form.dataset.accountType === "business" ? "business" : "individual";
     const visiblePin = accountType === 'business' && registrationPin && registrationMarker
         ? registrationMarker.getLngLat() : null;
     const markerMoved = visiblePin && registrationPin &&
