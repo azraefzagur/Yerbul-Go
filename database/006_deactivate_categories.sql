@@ -1,6 +1,5 @@
+-- Runs against the database you connect to (sqlcmd -d / SSMS); no USE on purpose.
 SET QUOTED_IDENTIFIER ON;
-USE YerbulDB;
-GO
 
 -- Deactivate categories instead of deleting them
 UPDATE Categories 

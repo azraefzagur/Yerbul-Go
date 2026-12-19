@@ -1541,11 +1541,6 @@ async function renderHome(active = "home") {
                         <div class="dashboard-card" style="background: #fff; padding: 20px; border-radius: 16px; border: 1px solid #DCE3EA; box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06); display: flex; flex-direction: column; height: 100%;">
                             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
                                 <h3 style="margin: 0; font-size: 16px;">İstatistikler</h3>
-                                <select style="border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font-size: 12px; color: var(--subtext); background: #f8fafc; cursor: pointer; height: fit-content;">
-                                    <option>Son 7 Gün</option>
-                                    <option>Son 30 Gün</option>
-                                    <option>Tüm Zamanlar</option>
-                                </select>
                             </div>
 
                             <!-- Toplam Görüntülenme (Donut / Metric) -->
@@ -1560,21 +1555,13 @@ async function renderHome(active = "home") {
                                 </div>
                             </div>
 
-                            <!-- Günlük Görüntülenme (Bar chart placeholder) -->
+                            <!-- Günlük Görüntülenme (son 7 gün, /api/businesses/me/view-stats) -->
                             <div style="padding: 12px; background: #f8fafc; border-radius: 12px; margin-bottom: 12px; border: 1px solid var(--line);">
-                                <div style="font-size: 12px; color: var(--subtext); margin-bottom: 12px; font-weight: 500;">Günlük Görüntülenme</div>
-                                <div style="display: flex; align-items: flex-end; justify-content: space-between; height: 40px; padding: 0 6px;">
-                                    <div style="width: 10%; height: 100%; background: #e2e8f0; border-radius: 3px 3px 0 0; opacity: 0.4;"></div>
-                                    <div style="width: 10%; height: 100%; background: #e2e8f0; border-radius: 3px 3px 0 0; opacity: 0.4;"></div>
-                                    <div style="width: 10%; height: 100%; background: #e2e8f0; border-radius: 3px 3px 0 0; opacity: 0.4;"></div>
-                                    <div style="width: 10%; height: 100%; background: #e2e8f0; border-radius: 3px 3px 0 0; opacity: 0.4;"></div>
-                                    <div style="width: 10%; height: 100%; background: #e2e8f0; border-radius: 3px 3px 0 0; opacity: 0.4;"></div>
-                                    <div style="width: 10%; height: 100%; background: #e2e8f0; border-radius: 3px 3px 0 0; opacity: 0.4;"></div>
-                                    <div style="width: 10%; height: 100%; background: #e2e8f0; border-radius: 3px 3px 0 0; opacity: 0.4;"></div>
+                                <div style="font-size: 12px; color: var(--subtext); margin-bottom: 12px; font-weight: 500; display: flex; justify-content: space-between;"><span>Günlük Görüntülenme</span><span>Son 7 Gün</span></div>
+                                <div id="dashboard-daily-views" class="dashboard-daily-views" role="img" aria-label="Günlük Görüntülenme">
+                                    <div class="daily-bar-slot"><div class="daily-bar" style="height: 4%"></div></div><div class="daily-bar-slot"><div class="daily-bar" style="height: 4%"></div></div><div class="daily-bar-slot"><div class="daily-bar" style="height: 4%"></div></div><div class="daily-bar-slot"><div class="daily-bar" style="height: 4%"></div></div><div class="daily-bar-slot"><div class="daily-bar" style="height: 4%"></div></div><div class="daily-bar-slot"><div class="daily-bar" style="height: 4%"></div></div><div class="daily-bar-slot"><div class="daily-bar" style="height: 4%"></div></div>
                                 </div>
-                                <div style="display: flex; justify-content: space-between; margin-top: 6px; font-size: 10px; color: #94a3b8; padding: 0 6px;">
-                                    <span>Pzt</span><span>Sal</span><span>Çar</span><span>Per</span><span>Cum</span><span>Cmt</span><span>Paz</span>
-                                </div>
+                                <div id="dashboard-daily-labels" class="dashboard-daily-labels"></div>
                             </div>
 
                             <!-- Two small metric cards -->
@@ -1589,9 +1576,9 @@ async function renderHome(active = "home") {
                                 <div style="padding: 12px; background: #fff1f2; border-radius: 12px; border: 1px solid #ffe4e6;">
                                     <div style="display: flex; align-items: center; gap: 6px; color: #be123c; margin-bottom: 6px;">
                                         <div style="width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; background: #ffe4e6; border-radius: 4px;">${icons.ticket || ''}</div>
-                                        <span style="font-size: 12px; font-weight: 500;">Kampanya Gös.</span>
+                                        <span style="font-size: 12px; font-weight: 500;">Aktif Kampanya</span>
                                     </div>
-                                    <div style="font-size: 20px; font-weight: 700; color: var(--text);">—</div>
+                                    <div id="dashboard-active-campaigns" style="font-size: 20px; font-weight: 700; color: var(--text);">—</div>
                                 </div>
                             </div>
                         </div>
@@ -1635,6 +1622,14 @@ async function renderHome(active = "home") {
                     const recent = document.getElementById('dashboard-profile-views-recent');
                     if (total) total.textContent = String(Number(data.totalViews) || 0);
                     if (recent) recent.textContent = `${Number(data.last24Hours) || 0} son 24 saatte`;
+                    renderDailyViews(Array.isArray(data.daily) ? data.daily : []);
+                }).catch(() => {});
+            fetch('/api/campaigns/my', { cache: 'no-store', credentials: 'same-origin', headers: getAuthHeaders() })
+                .then(res => res.ok ? res.json() : null)
+                .then(campaigns => {
+                    const label = document.getElementById('dashboard-active-campaigns');
+                    if (label && Array.isArray(campaigns))
+                        label.textContent = String(campaigns.filter(c => c.status === 'Active').length);
                 }).catch(() => {});
         }
     } else {
@@ -1873,7 +1868,7 @@ async function readAuthResponse(response) {
     return { ok: response.ok, data, message: data.message || data.Message || "" };
 }
 
-function renderForgotPassword() {
+function renderForgotPassword(prefillEmail = "") {
     authShell(`${brand("brand-card")}
         <h1 class="auth-title">Şifremi Unuttum</h1>
         <p class="auth-subtitle">E-posta adresinizi girin, size şifre sıfırlama bağlantısı gönderelim</p>
@@ -1889,6 +1884,7 @@ function renderForgotPassword() {
     });
     const form = document.querySelector('[data-forgot-form]');
     const status = form.querySelector('[data-auth-status]');
+    if (prefillEmail) form.querySelector('input[type="email"]').value = prefillEmail;
     form.addEventListener('submit', async event => {
         event.preventDefault();
         const email = form.querySelector('input[type="email"]').value.trim();
@@ -1931,7 +1927,7 @@ function renderResetPassword() {
 
     authShell(`${brand("brand-card")}
         <h1 class="auth-title">Yeni Şifre Belirle</h1>
-        <p class="auth-subtitle">Şifre en az 6 karakter olmalıdır.</p>
+        <p class="auth-subtitle">${PASSWORD_RULE_HINT}</p>
         <form class="form-stack" data-reset-form novalidate>
             <div class="field password-field"><label>Yeni Şifre</label><div class="input-wrap">${icons.lock}<input type="password" autocomplete="new-password" placeholder="••••••••" data-reset-new required></div></div>
             <div class="field password-field"><label>Yeni Şifre (Tekrar)</label><div class="input-wrap">${icons.lock}<input type="password" autocomplete="new-password" placeholder="••••••••" data-reset-confirm required></div></div>
@@ -1945,7 +1941,7 @@ function renderResetPassword() {
         const newPassword = form.querySelector('[data-reset-new]').value;
         const confirmPassword = form.querySelector('[data-reset-confirm]').value;
         if (newPassword !== confirmPassword) { setAuthStatus(status, "Yeni şifreler eşleşmiyor.", "error"); return; }
-        if (newPassword.length < 6) { setAuthStatus(status, "Şifre en az 6 karakter olmalıdır.", "error"); return; }
+        if (!isPasswordValid(newPassword)) { setAuthStatus(status, PASSWORD_RULE_HINT, "error"); return; }
         const button = form.querySelector('button[type="submit"]');
         button.disabled = true;
         try {
@@ -1987,7 +1983,7 @@ function renderResetPassword() {
     });
 }
 
-function renderAuth(mode = "start") {
+function renderAuth(mode = "start", options = {}) {
     if (typeof registrationMap !== 'undefined' && registrationMap) {
         registrationMap.remove();
         registrationMap = null;
@@ -2020,7 +2016,7 @@ function renderAuth(mode = "start") {
     }
 
     if (mode === "forgot") {
-        renderForgotPassword();
+        renderForgotPassword(options.email || "");
         return;
     }
 
@@ -2149,8 +2145,6 @@ function renderAuth(mode = "start") {
         <div class="auth-actions">
             <button class="primary-button" data-auth="login">Giriş Yap</button>
             <button class="outline-button" data-auth="account">Hesap Oluştur</button>
-            <div class="divider">VEYA</div>
-            <button class="outline-button"><strong style="color:#4285f4">G</strong> Google ile giriş yap</button>
         </div>`, false, false);
     bindAuthButtons();
 }
@@ -2634,6 +2628,33 @@ async function loadDistricts(cityId, loadedCities) {
     return (fallbackCity?.districts || []).map((name, index) => ({ id: `${cityId}-${index}`, name }));
 }
 
+// Daily view bars for the business dashboard. days = [{ date: "yyyy-MM-dd", views }] oldest first.
+function renderDailyViews(days) {
+    const chart = document.getElementById('dashboard-daily-views');
+    const labels = document.getElementById('dashboard-daily-labels');
+    if (!chart || !labels || days.length === 0) return;
+    const max = Math.max(1, ...days.map(day => Number(day.views) || 0));
+    const locale = ({ en: 'en-US', ar: 'ar' })[window.yerbulI18n?.language] || 'tr-TR';
+    const weekday = new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' });
+    chart.replaceChildren(...days.map(day => {
+        const views = Number(day.views) || 0;
+        const slot = document.createElement('div');
+        slot.className = 'daily-bar-slot';
+        slot.title = `${day.date}: ${views}`;
+        const bar = document.createElement('div');
+        bar.className = 'daily-bar' + (views > 0 ? ' has-views' : '');
+        bar.style.height = `${Math.max(4, Math.round(views / max * 100))}%`;
+        slot.appendChild(bar);
+        return slot;
+    }));
+    labels.replaceChildren(...days.map(day => {
+        const label = document.createElement('span');
+        label.textContent = weekday.format(new Date(`${day.date}T00:00:00Z`));
+        return label;
+    }));
+    chart.setAttribute('aria-label', days.map(day => `${day.date}: ${Number(day.views) || 0}`).join(', '));
+}
+
 function bindPasswordRules() {
     document.querySelectorAll("[data-password-input]").forEach((input) => {
         const fieldElement = input.closest(".password-field");
@@ -2642,12 +2663,7 @@ function bindPasswordRules() {
 
         const update = () => {
             const value = input.value;
-            const checks = {
-                length: value.length >= 8,
-                upper: /[A-ZÇĞİÖŞÜ]/.test(value),
-                special: /[^A-Za-z0-9ÇĞİÖŞÜçğıöşü]/.test(value),
-                number: /\d/.test(value)
-            };
+            const checks = passwordChecks(value);
 
             Object.entries(checks).forEach(([rule, passed]) => {
                 const item = rulesElement.querySelector(`[data-rule="${rule}"]`);
@@ -2705,7 +2721,14 @@ function bindLoginButtons() {
                 }
 
                 if (!response.ok) {
-                    const err = await response.json();
+                    const err = await response.json().catch(() => ({}));
+                    if (err.code === "EMAIL_IN_USE") {
+                        const email = (window.registrationData || {}).email || "";
+                        if (confirm(uiSource("Bu e-posta adresi zaten kullanımda. Hesap sizinse şifre sıfırlama bağlantısı istemek ister misiniz?"))) {
+                            renderAuth("forgot", { email });
+                            return;
+                        }
+                    }
                     throw new Error(err.message || "Bir hata oluştu.");
                 }
 
@@ -2795,11 +2818,20 @@ function validateStep(step) {
     return true;
 }
 
+// Same rules as PasswordRules.ValidateStrength on the server.
+const PASSWORD_RULE_HINT = "Şifre en az 8 karakter olmalı ve en az 1 büyük harf, 1 sayı ve 1 özel karakter içermelidir.";
+
+function passwordChecks(value) {
+    return {
+        length: value.length >= 8,
+        upper: /\p{Lu}/u.test(value),
+        special: /[^\p{L}\p{N}]/u.test(value),
+        number: /\p{Nd}/u.test(value)
+    };
+}
+
 function isPasswordValid(value) {
-    return value.length >= 8
-        && /[A-ZÇĞİÖŞÜ]/.test(value)
-        && /[^A-Za-z0-9ÇĞİÖŞÜçğıöşü]/.test(value)
-        && /\d/.test(value);
+    return Object.values(passwordChecks(value)).every(Boolean);
 }
 
 function showStepError(message) {
@@ -4150,6 +4182,10 @@ async function renderProfile() {
             showToast("Yeni şifreler eşleşmiyor.");
             return;
         }
+        if (!isPasswordValid(newPw)) {
+            showToast(PASSWORD_RULE_HINT);
+            return;
+        }
 
         const btn = document.querySelector('button[onclick="window.saveProfilePassword()"]');
         const originalText = btn ? btn.innerText : "";
@@ -5395,12 +5431,16 @@ async function renderCategories() {
                         <h2 style="font-size: 18px; color: var(--text); margin: 0 0 20px 0;">Şu an neye ihtiyacın var?</h2>
                         <div style="display: flex; flex-wrap: wrap; gap: 12px;">
                             ${[
-                                { label: '☕ Kahve içmek istiyorum', cat: 'Kafe' },
-                                { label: '🍽️ Acıktım', cat: 'Restoran' },
-                                { label: '🛍️ Alışveriş yapacağım', cat: 'Alışveriş' },
+                                // Matched by slug or name, so "Kafe" and the seed's "Kafeler" both work.
+                                { label: '☕ Kahve içmek istiyorum', keys: ['kafeler', 'kafe'] },
+                                { label: '🍽️ Acıktım', keys: ['restoranlar', 'restoran'] },
+                                { label: '🛍️ Alışveriş yapacağım', keys: ['alisveris', 'alışveriş', 'market'] },
                                 ].map(n => {
-                                const matchedCat = categories.find(c => c.name === n.cat);
-                                const onclick = matchedCat ? `window.history.pushState({}, '', '/categories?id=${matchedCat.id}'); route();` : `alert(uiSource('Yakında!'))`;
+                                const matchedCat = n.keys.map(key => categories.find(c =>
+                                    String(c.slug || '').toLocaleLowerCase('tr') === key ||
+                                    String(c.name || '').toLocaleLowerCase('tr') === key)).find(Boolean);
+                                if (!matchedCat) return ''; // no matching category: hide instead of a dead button
+                                const onclick = `window.history.pushState({}, '', '/categories?id=${matchedCat.id}'); route();`;
                                 return `
                                 <button onclick="${onclick}" style="background: #fff; border: 1px solid var(--line); padding: 12px 20px; border-radius: 20px; font-size: 14px; font-weight: 500; color: var(--text); cursor: pointer; transition: all 0.2s; box-shadow: 0 2px 8px rgba(0,0,0,0.02);"
                                         onmouseover="this.style.borderColor='var(--primary)'; this.style.color='var(--blue)';"
@@ -6692,8 +6732,12 @@ function bpEditEmail() {
 function bpEditPassword() {
     const current = prompt(window.yerbulI18n?.businessText("Mevcut şifrenizi girin:") || "Mevcut şifrenizi girin:");
     if(!current) return;
-    const newP = prompt(window.yerbulI18n?.businessText("Yeni şifrenizi girin (en az 6 karakter):") || "Yeni şifrenizi girin (en az 6 karakter):");
+    const newP = prompt(window.yerbulI18n?.businessText("Yeni şifrenizi girin (en az 8 karakter, 1 büyük harf, 1 sayı, 1 özel karakter):") || "Yeni şifrenizi girin (en az 8 karakter, 1 büyük harf, 1 sayı, 1 özel karakter):");
     if(!newP) return;
+    if(!isPasswordValid(newP)) {
+        showToast(PASSWORD_RULE_HINT);
+        return;
+    }
     const confirmP = prompt(window.yerbulI18n?.businessText("Yeni şifrenizi tekrar girin:") || "Yeni şifrenizi tekrar girin:");
     if(newP !== confirmP) {
         showToast("Şifreler eşleşmiyor!");

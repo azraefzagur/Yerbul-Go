@@ -9,16 +9,29 @@ using Yerbul.Web.Services.Email;
 
 namespace Yerbul.Web.Services;
 
-/// <summary>Shared password rules for change and reset.</summary>
+/// <summary>
+/// Shared password rules for registration, change and reset. They match the
+/// checklist the sign-up form shows (bindPasswordRules / isPasswordValid in app.js).
+/// </summary>
 public static class PasswordRules {
-    public const int MinLength = 6;
+    public const int MinLength = 8;
     public const int AdminMinLength = 16;
+    public const string StrengthMessage =
+        "Şifre en az 8 karakter olmalı ve en az 1 büyük harf, 1 sayı ve 1 özel karakter içermelidir.";
 
     /// <summary>Returns a user-facing error, or null when the password is acceptable.</summary>
     public static string? Validate(string? newPassword, string? confirmPassword, string role) {
         if (newPassword != confirmPassword) return "Yeni şifreler eşleşmiyor.";
-        if (string.IsNullOrWhiteSpace(newPassword) || newPassword.Length < MinLength) return "Şifre en az 6 karakter olmalıdır.";
-        if (role == "admin" && newPassword.Length < AdminMinLength) return "Admin şifresi en az 16 karakter olmalıdır.";
+        return ValidateStrength(newPassword, role);
+    }
+
+    /// <summary>Strength rules only, for forms without a confirmation field.</summary>
+    public static string? ValidateStrength(string? password, string role) {
+        if (string.IsNullOrWhiteSpace(password) || password.Length < MinLength ||
+            !password.Any(char.IsUpper) || !password.Any(char.IsDigit) ||
+            password.All(char.IsLetterOrDigit))
+            return StrengthMessage;
+        if (role == "admin" && password.Length < AdminMinLength) return "Admin şifresi en az 16 karakter olmalıdır.";
         return null;
     }
 }

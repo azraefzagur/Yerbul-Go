@@ -5448,3 +5448,38 @@ body.menu-modal-open {
         scroll-behavior: auto !important;
     }
 }
+
+/* Business dashboard: last 7 days of profile views */
+.dashboard-daily-views {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    height: 40px;
+    padding: 0 6px;
+}
+.dashboard-daily-views .daily-bar-slot {
+    width: 10%;
+    height: 100%;
+    display: flex;
+    align-items: flex-end;
+}
+.dashboard-daily-views .daily-bar {
+    width: 100%;
+    background: #e2e8f0;
+    border-radius: 3px 3px 0 0;
+}
+.dashboard-daily-views .daily-bar.has-views {
+    background: var(--primary);
+}
+.dashboard-daily-labels {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 6px;
+    font-size: 10px;
+    color: #94a3b8;
+    padding: 0 6px;
+}
+.dashboard-daily-labels span {
+    width: 10%;
+    text-align: center;
+}

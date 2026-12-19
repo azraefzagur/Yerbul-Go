@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Yerbul.Domain.Interfaces;
 using Yerbul.Domain.Entities;
+using Yerbul.Domain;
 using Yerbul.Web.Services;
 using Yerbul.Web.Models;
 using Yerbul.Infrastructure.Data;
@@ -152,7 +153,29 @@ public class BusinessesController : ControllerBase {
                    COUNT(DISTINCT AnonymousViewerKey) AS anonymousUniqueViewers,
                    SUM(CASE WHEN ViewedAt >= DATEADD(DAY, -1, SYSUTCDATETIME()) THEN 1 ELSE 0 END) AS last24Hours
             FROM dbo.BusinessViews WHERE BusinessId = @BusinessId", new { BusinessId = business.Id });
-        return Ok(stats);
+
+        // Last 7 days in Turkey time, oldest first, with empty days filled in.
+        var today = TurkeyClock.Today();
+        var firstDay = today.AddDays(-6);
+        var offsetMinutes = (int)TurkeyClock.TimeZone.GetUtcOffset(DateTime.UtcNow).TotalMinutes;
+        var firstDayUtc = DateTime.SpecifyKind(firstDay.AddMinutes(-offsetMinutes), DateTimeKind.Utc);
+        var counts = (await connection.QueryAsync<(DateTime Day, int Views)>(@"
+            SELECT CAST(DATEADD(MINUTE, @OffsetMinutes, ViewedAt) AS DATE) AS Day, COUNT(*) AS Views
+            FROM dbo.BusinessViews
+            WHERE BusinessId = @BusinessId AND ViewedAt >= @FirstDayUtc
+            GROUP BY CAST(DATEADD(MINUTE, @OffsetMinutes, ViewedAt) AS DATE)",
+            new { BusinessId = business.Id, OffsetMinutes = offsetMinutes, FirstDayUtc = firstDayUtc }))
+            .ToDictionary(row => row.Day.Date, row => row.Views);
+        var daily = Enumerable.Range(0, 7).Select(i => firstDay.AddDays(i))
+            .Select(day => new { date = day.ToString("yyyy-MM-dd"), views = counts.GetValueOrDefault(day) });
+
+        return Ok(new {
+            totalViews = (int)stats.totalViews,
+            knownUniqueViewers = (int)stats.knownUniqueViewers,
+            anonymousUniqueViewers = (int)stats.anonymousUniqueViewers,
+            last24Hours = (int?)stats.last24Hours ?? 0,
+            daily
+        });
     }
 
     [HttpGet("{id:int}/menu")]

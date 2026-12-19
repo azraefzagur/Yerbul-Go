@@ -20,6 +20,8 @@ try {
   Get-ChildItem (Join-Path $repo 'database') -Filter '*.sql' |
     Where-Object { $_.Name -match '^\d{3}_' -and $_.Name -notmatch '^005_' } |
     Sort-Object Name | ForEach-Object {
+      # A USE statement would silently switch away from the isolated database.
+      if (Select-String -Path $_.FullName -Pattern '^\s*USE\s' -Quiet) { throw "Migration $($_.Name) contains a USE statement; refusing to run it." }
       sqlcmd -S localhost -E -C -I -b -d $DatabaseName -i $_.FullName | Out-Null
       if ($LASTEXITCODE -ne 0) { throw "Migration failed: $($_.Name)" }
     }

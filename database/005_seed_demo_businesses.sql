@@ -1,6 +1,5 @@
+-- Runs against the database you connect to (sqlcmd -d / SSMS); no USE on purpose.
 SET QUOTED_IDENTIFIER ON;
-USE YerbulDB;
-GO
 
 -- 1. Insert Demo Businesses
 

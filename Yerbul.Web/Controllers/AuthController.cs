@@ -81,7 +81,13 @@ public class AuthController : ControllerBase {
             if (existingUser.Role != (request.AccountType == "business" ? "business_owner" : "user") ||
                 !BCrypt.Net.BCrypt.Verify(request.Password, existingUser.PasswordHash) ||
                 (!missingProfile && !missingBusiness))
-                return BadRequest(new { Message = "Bu e-posta adresi zaten kullanımda." });
+                return BadRequest(new { Message = "Bu e-posta adresi zaten kullanımda.", Code = "EMAIL_IN_USE" });
+        }
+        else {
+            // New accounts must meet the checklist the sign-up form shows. A
+            // half-finished registration resuming above keeps its original password.
+            var passwordError = PasswordRules.ValidateStrength(request.Password, "user");
+            if (passwordError is not null) return BadRequest(new { Message = passwordError, Code = "PASSWORD_INVALID" });
         }
 
         BusinessGeocodeResult? registrationLocation = null;
