@@ -2012,7 +2012,7 @@ function renderAuth(mode = "start") {
         fetch('/api/categories').then(r => r.json()).then(cats => {
             const grid = document.getElementById('dynamic-interests');
             if(grid) {
-                grid.innerHTML = cats.map(c => interest(c.id, c.name, c.image || 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=500&q=80')).join('');
+                grid.innerHTML = cats.map(c => interest(c.id, c.name, categoryImage(c))).join('');
                 bindInterestCards();
             }
         });
@@ -2136,7 +2136,7 @@ function renderAuth(mode = "start") {
         fetch('/api/categories').then(r => r.json()).then(cats => {
             const grid = document.getElementById('dynamic-interests');
             if(grid) {
-                grid.innerHTML = cats.map(c => interest(c.id, c.name, c.image || 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=500&q=80')).join('');
+                grid.innerHTML = cats.map(c => interest(c.id, c.name, categoryImage(c))).join('');
                 bindInterestCards();
             }
         });
@@ -2187,6 +2187,15 @@ function pillSet(title, items, extra = "", selectedValue = null, groupKey = "") 
         const isActive = val === selectedValue || lbl === selectedValue;
         return `<button class="pill ${isActive ? 'active' : ''}" type="button" data-value="${val}">${lbl}</button>`;
     }).join("")}</div></div>`;
+}
+
+// Sign-up card photo: the database image if set, otherwise the bundled photo
+// for the category slug (wwwroot/assets/categories, see SOURCES.md there).
+const CATEGORY_PHOTOS = ['restoranlar', 'kafeler', 'otel', 'saglik-guzellik', 'market', 'eczane'];
+function categoryImage(category) {
+    if (category?.image) return category.image;
+    const slug = String(category?.slug || '').toLowerCase();
+    return CATEGORY_PHOTOS.includes(slug) ? `/assets/categories/${slug}.jpg` : '/assets/categories/restoranlar.jpg';
 }
 
 function interest(id, name, image, isSelected = false) {
